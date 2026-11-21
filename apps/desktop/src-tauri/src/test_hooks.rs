@@ -129,7 +129,9 @@ pub fn boot<R: Runtime>(
 /// "code": "permission_denied"}]]`. Shorthands: `["permissions", {"microphone": "denied"}]`
 /// sets those permission states in the scripted Mac; `["models", {"state": "pending"}]` puts
 /// every model bundle in that state (pending: nothing downloaded yet);
-/// `["release_download_after", {"ms": 90000}]` releases a held download after that long.
+/// `["release_download_after", {"ms": 90000}]` releases a held download after that long;
+/// `["real_accent", {}]` follows this Mac's own accent colour (and the rest of its `native`
+/// block), polled every 2 s, while everything else stays scripted.
 /// A control that fails is reported and skipped.
 fn launch_controls(harness: &Arc<Harness>) {
     use noter_core_harness::Controls;
@@ -142,6 +144,33 @@ fn launch_controls(harness: &Arc<Harness>) {
         Err(e) => return eprintln!("noter: test hooks: NOTER_TEST_CONTROLS: {e}"),
     };
     for (name, args) in controls {
+        if name == "real_accent" {
+            let follow = harness.clone();
+            std::thread::spawn(move || {
+                let mut last = None;
+                loop {
+                    let native = noter_native::environment(&std::env::temp_dir()).native;
+                    if native.is_some() && native != last {
+                        let set = tauri::async_runtime::block_on(async {
+                            let mut world = follow.control("world_get", Value::Null).await?;
+                            world["app"]["environment"]["native"] = serde_json::to_value(&native)
+                                .map_err(|e| noter_protocol::CoreError::new(noter_protocol::ErrorCode::Internal, e.to_string()))?;
+                            follow
+                                .control("world_set", serde_json::json!({ "world": world }))
+                                .await
+                        });
+                        match set {
+                            Ok(_) => eprintln!("noter: test hooks: real accent {:?}", native.as_ref().map(|n| n.accent_rgb)),
+                            Err(e) => eprintln!("noter: test hooks: real accent: {}", e.message),
+                        }
+                        last = native;
+                    }
+                    std::thread::sleep(std::time::Duration::from_secs(2));
+                }
+            });
+            eprintln!("noter: test hooks: control {name} applied");
+            continue;
+        }
         if name == "release_download_after" {
             let ms = args["ms"].as_u64().unwrap_or(0);
             let later = harness.clone();
