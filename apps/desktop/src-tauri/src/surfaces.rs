@@ -132,6 +132,16 @@ fn make_panel<R: Runtime>(window: &WebviewWindow<R>) {
 
 /// Shows a window; a panel comes forward without becoming key unless `key` (it still never
 /// activates Noter), a plain window takes focus when `key`.
+/// Panels are hidden from screen capture; a test-hooks design pass may set `NOTER_TEST_CAPTURABLE`
+/// to screenshot them on its own instance.
+fn protect_panels() -> bool {
+    #[cfg(all(debug_assertions, feature = "test-hooks"))]
+    if std::env::var_os("NOTER_TEST_CAPTURABLE").is_some() {
+        return false;
+    }
+    true
+}
+
 fn show<R: Runtime>(window: &WebviewWindow<R>, key: bool) {
     let app = window.app_handle().clone();
     let label = window.label().to_string();
@@ -255,7 +265,7 @@ fn window<R: Runtime>(app: &AppHandle<R>, label: WindowLabel) -> Option<WebviewW
             // The first click on a panel of an inactive app acts, instead of only making it key.
             .accept_first_mouse(true)
             // @cpt-end:cpt-noter-algo-core-native-surfaces-panels:p1:inst-first-click
-            .content_protected(true)
+            .content_protected(protect_panels())
             .always_on_top(true)
             .visible_on_all_workspaces(true)
             .focused(false)

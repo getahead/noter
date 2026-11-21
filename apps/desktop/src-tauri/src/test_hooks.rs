@@ -113,6 +113,7 @@ pub fn boot<R: Runtime>(
             let core = harness.core();
             surfaces.attach(&core);
             launch_controls(&harness);
+            open_at_launch(&harness);
             let _ = HARNESS.set(harness);
             Ok(core)
         }
@@ -154,13 +155,21 @@ fn launch_controls(harness: &Arc<Harness>) {
                         let set = tauri::async_runtime::block_on(async {
                             let mut world = follow.control("world_get", Value::Null).await?;
                             world["app"]["environment"]["native"] = serde_json::to_value(&native)
-                                .map_err(|e| noter_protocol::CoreError::new(noter_protocol::ErrorCode::Internal, e.to_string()))?;
+                                .map_err(|e| {
+                                noter_protocol::CoreError::new(
+                                    noter_protocol::ErrorCode::Internal,
+                                    e.to_string(),
+                                )
+                            })?;
                             follow
                                 .control("world_set", serde_json::json!({ "world": world }))
                                 .await
                         });
                         match set {
-                            Ok(_) => eprintln!("noter: test hooks: real accent {:?}", native.as_ref().map(|n| n.accent_rgb)),
+                            Ok(_) => eprintln!(
+                                "noter: test hooks: real accent {:?}",
+                                native.as_ref().map(|n| n.accent_rgb)
+                            ),
                             Err(e) => eprintln!("noter: test hooks: real accent: {}", e.message),
                         }
                         last = native;
@@ -217,6 +226,52 @@ fn launch_controls(harness: &Arc<Harness>) {
             Err(e) => eprintln!("noter: test hooks: control {name}: {}", e.message),
         }
     }
+}
+
+/// `NOTER_TEST_OPEN=settings:<pane>` (pane as the contract spells it: general, audio_and_transcription,
+/// models_and_runtimes, privacy, call_screen_and_menu_bar, hotkeys, repositories, knowledge_sources,
+/// maintenance, performance, updates) or `first_run` opens that window once the app is up, through the
+/// core's own `window_navigate`, so a design pass needs no keystrokes. It is sent twice, 3 s apart:
+/// the first opens the window, the second reaches its loaded page.
+fn open_at_launch(harness: &Arc<Harness>) {
+    use noter_protocol::ipc::{dispatch_json, Caller, CommandCtx};
+    use noter_protocol::model::WindowLabel;
+    let Ok(what) = std::env::var("NOTER_TEST_OPEN") else {
+        return;
+    };
+    let target = match what.split_once(':') {
+        Some(("settings", pane)) => {
+            serde_json::json!({ "type": "settings", "pane": pane, "call_id": null })
+        }
+        None if what == "first_run" => serde_json::json!({ "type": "first_run", "step": null }),
+        _ => {
+            return eprintln!(
+                "noter: test hooks: NOTER_TEST_OPEN={what} is not settings:<pane> or first_run"
+            )
+        }
+    };
+    let core = harness.core();
+    std::thread::spawn(move || {
+        let ctx = CommandCtx {
+            caller: Caller::Window {
+                label: WindowLabel::Main,
+            },
+        };
+        for wait in [2, 3] {
+            std::thread::sleep(std::time::Duration::from_secs(wait));
+            let args = serde_json::json!({ "target": target });
+            let sent = tauri::async_runtime::block_on(dispatch_json(
+                &*core,
+                &ctx,
+                "window_navigate",
+                args,
+                None,
+            ));
+            if let Err(e) = sent {
+                eprintln!("noter: test hooks: NOTER_TEST_OPEN: {}", e.message);
+            }
+        }
+    });
 }
 
 /// `NOTER_TEST_THEME=dark` (or `light`) sets the app's appearance, so a design pass can check dark
