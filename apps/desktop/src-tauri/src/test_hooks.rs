@@ -112,6 +112,7 @@ pub fn boot<R: Runtime>(
         Ok(harness) => {
             let core = harness.core();
             surfaces.attach(&core);
+            launch_controls(&harness);
             let _ = HARNESS.set(harness);
             Ok(core)
         }
@@ -120,6 +121,46 @@ pub fn boot<R: Runtime>(
             Err(format!("test hooks: {e}"))
         }
     }))
+}
+
+/// Launch presets for exploratory testing: `NOTER_TEST_CONTROLS` is a JSON array of
+/// `[name, args]` harness controls run in order once the core is up, e.g.
+/// `[["hold_next_download", {"at_percent": 40}], ["native_fail", {"op": "permission_request",
+/// "code": "permission_denied"}]]`. `["permissions", {"microphone": "denied"}]` sets those
+/// permission states in the scripted Mac. A control that fails is reported and skipped.
+fn launch_controls(harness: &Arc<Harness>) {
+    use noter_core_harness::Controls;
+    use serde_json::Value;
+    let Ok(text) = std::env::var("NOTER_TEST_CONTROLS") else {
+        return;
+    };
+    let controls: Vec<(String, Value)> = match serde_json::from_str(&text) {
+        Ok(controls) => controls,
+        Err(e) => return eprintln!("noter: test hooks: NOTER_TEST_CONTROLS: {e}"),
+    };
+    for (name, args) in controls {
+        let done = tauri::async_runtime::block_on(async {
+            if name != "permissions" {
+                return harness.control(&name, args).await;
+            }
+            let mut world = harness.control("world_get", Value::Null).await?;
+            for list in ["setup", "environment"] {
+                if let Some(rows) = world["app"][list]["permissions"].as_array_mut() {
+                    for row in rows {
+                        let kind = row["kind"].as_str().unwrap_or_default().to_owned();
+                        if let Some(state) = args.get(&kind) {
+                            row["state"] = state.clone();
+                        }
+                    }
+                }
+            }
+            harness.control("world_set", world).await
+        });
+        match done {
+            Ok(_) => eprintln!("noter: test hooks: control {name} applied"),
+            Err(e) => eprintln!("noter: test hooks: control {name}: {}", e.message),
+        }
+    }
 }
 
 /// The chord a test asked to press, once: the file is removed as it is read.
