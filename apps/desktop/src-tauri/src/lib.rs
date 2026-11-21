@@ -243,6 +243,8 @@ pub fn run() {
             // @cpt-end:cpt-noter-flow-ui-first-run-complete-setup:p1:inst-open
             #[cfg(all(debug_assertions, feature = "test-hooks"))]
             test_hooks::watch_hotkey_trigger(app.handle().clone());
+            #[cfg(all(debug_assertions, feature = "test-hooks"))]
+            test_hooks::apply_theme(app.handle());
             #[cfg(all(debug_assertions, feature = "test-hooks", target_os = "macos"))]
             test_hooks::watch_termination_trigger(app.handle().clone());
             // Without a feed the check ends at once and nothing is ever ready.

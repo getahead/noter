@@ -219,6 +219,17 @@ fn launch_controls(harness: &Arc<Harness>) {
     }
 }
 
+/// `NOTER_TEST_THEME=dark` (or `light`) sets the app's appearance, so a design pass can check dark
+/// mode without changing the Mac's own setting.
+pub fn apply_theme<R: Runtime>(app: &AppHandle<R>) {
+    let theme = match std::env::var("NOTER_TEST_THEME").ok().as_deref() {
+        Some("dark") => tauri::Theme::Dark,
+        Some("light") => tauri::Theme::Light,
+        _ => return,
+    };
+    app.set_theme(Some(theme));
+}
+
 /// The chord a test asked to press, once: the file is removed as it is read.
 fn take_trigger(path: &Path) -> Option<String> {
     let chord = std::fs::read_to_string(path).ok()?;
