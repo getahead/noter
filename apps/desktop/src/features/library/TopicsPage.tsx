@@ -164,7 +164,7 @@ export function TopicLine({ bridge, topic: x, stop, merge, last, onContext }: { 
       </td>
       <td className="np-tnum">{x.calls}</td>
       <td className="np-tnum">{x.decisions}</td>
-      <td className="np-tnum">{x.open_items}</td>
+      <td className="np-tnum">{x.open_questions}</td>
       <td>{last}</td>
       {/* the row opens the topic too: the button's click stops here, or it opens twice (issue 1045) */}
       <td onClick={(e) => e.stopPropagation()}>
