@@ -35,12 +35,12 @@ export function CallBanners({ route, bridge, appBanners }: { route: Route; bridg
   const [asked, setAsked] = useState(false);
   const [, redraw] = useState(0);
   const outputs = useOutputs(callId);
-  // the item ids the sections list; before any section lists one, the store's count stands
-  const shown = useMemo(() => {
-    const ids = new Set(outputs?.sections.flatMap((s) => s.items.map((i) => i.id)) ?? []);
-    return ids.size ? ids : undefined;
+  // the items the sections list; before any section lists one, the store's count stands
+  const listed = useMemo(() => {
+    const items = outputs?.sections.flatMap((s) => s.items) ?? [];
+    return items.length ? items : undefined;
   }, [outputs]);
-  const review = useReviewBanner(bridge, callId, shown);
+  const review = useReviewBanner(bridge, callId, listed);
   // @cpt-begin:cpt-noter-flow-ui-call-page-frame-notifications-banner:p1:inst-core-not-asked
   const offer = !!extras?.first_recorded_call && !!call && notAsked && !live && !asked && !closed.has("notify") && appBanners === 0;
   // @cpt-end:cpt-noter-flow-ui-call-page-frame-notifications-banner:p1:inst-core-not-asked
