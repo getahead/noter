@@ -34,14 +34,24 @@ async function ready(ended = false) {
   await bridge.open();
 }
 /** The banner the hook returns for `callId` (the hook runs inside a render). */
-function bannerOf(callId: string) {
+function bannerOf(callId: string, shown?: ReadonlySet<string>) {
   let out: ReturnType<typeof useReviewBanner> = null;
-  const Grab = () => ((out = useReviewBanner(bridge, callId)), null);
+  const Grab = () => ((out = useReviewBanner(bridge, callId, shown)), null);
   renderToString(<Grab />);
   return out as ReturnType<typeof useReviewBanner>;
 }
 
 describe("review banner (PC-R2)", () => {
+  // #1063: after Regenerate the replaced suggestions are not on the page, so they are not counted
+  it("counts only the suggestions the call's sections show", async () => {
+    await ready();
+    const rows = await loadItems(bridge, "call_live");
+    const suggested = rows.filter((r) => r.review === "suggested");
+    expect(bannerOf("call_live")?.text).toBe(`${suggested.length} suggested items to review before sharing`);
+    expect(bannerOf("call_live", new Set([suggested[0]!.id]))?.text).toBe("1 suggested item to review before sharing");
+    expect(bannerOf("call_live", new Set())).toBeNull();
+  });
+
   it("keeps the writing banner before item review when both are present", async () => {
     await ready(true);
     await loadItems(bridge, "call_live");

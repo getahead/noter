@@ -42,9 +42,10 @@ export function applyPendingReview(bridge: Bridge, callId: string): boolean {
 }
 
 // @cpt-flow:cpt-noter-flow-ui-items-review:p1
-/** The banner for `callId`, or null with nothing to review; opening a call reads its items. */
-export function useReviewBanner(bridge: Bridge, callId: string): Banner | null {
-  const waiting = useWindow(bridge, (s) => Object.values(s.entities.item).filter((i) => i.call.id === callId && i.review === "suggested").length);
+/** The banner for `callId`, or null with nothing to review; opening a call reads its items. `shown`: the item ids
+ *  the call's sections list now, so suggestions a Regenerate replaced are never counted (issue 1063). */
+export function useReviewBanner(bridge: Bridge, callId: string, shown?: ReadonlySet<string>): Banner | null {
+  const waiting = useWindow(bridge, (s) => Object.values(s.entities.item).filter((i) => i.call.id === callId && i.review === "suggested" && (!shown || shown.has(i.id))).length);
   useEffect(() => {
     let frame = 0;
     let tries = 0;
