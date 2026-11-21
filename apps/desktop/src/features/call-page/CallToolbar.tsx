@@ -29,7 +29,7 @@ import { shareState } from "./share-logic";
 import { useTypes } from "./cache";
 import { useRegenerate } from "./RegenerateSheet";
 import { registeredViews } from "./views";
-import { callViews, parseCallKey, subtitleOf, VIEW_LABEL } from "./logic";
+import { audioKept, callViews, parseCallKey, subtitleOf, VIEW_LABEL } from "./logic";
 
 export function nativeItemReviewMenuState(focused: boolean, hasActionableSelection: boolean, pendingSuggestions: number) {
   return {
@@ -125,8 +125,8 @@ export function CallToolbar({ route, bridge, base, inspectorOpen, onToggleInspec
   const extras = useExtras(at.callId);
   const [renaming, setRenaming] = useState(false);
   const [exported, setExported] = useState<string | null>(null);
-  const audioKept = !!call && !call.audio_deleted && !extras?.audio_not_stored;
-  const openExport = useExport(bridge, at.callId, audioKept, setExported);
+  const keptAudio = !!call && audioKept(call, extras?.audio_not_stored ?? false);
+  const openExport = useExport(bridge, at.callId, keptAudio, setExported);
   // the status stays 8 s
   useEffect(() => {
     if (!exported) return;
@@ -183,7 +183,7 @@ export function CallToolbar({ route, bridge, base, inspectorOpen, onToggleInspec
           {menu && call && (
             <Popover variant="item-menu" anchor={menu} align="end" label={t("callpage.more")} onClose={() => setMenu(null)}>
               <Menu
-                items={moreItems(call, types, { ...menuActs(bridge, call, () => setRenaming(true)), regenerate: () => openRegenerate(["summary", "decisions", "action_items", "open_questions"]), deleteAudio: audioKept ? () => void deleteAudio(bridge, at.callId) : null })}
+                items={moreItems(call, types, { ...menuActs(bridge, call, () => setRenaming(true)), regenerate: () => openRegenerate(["summary", "decisions", "action_items", "open_questions"]), deleteAudio: keptAudio ? () => void deleteAudio(bridge, at.callId) : null })}
                 onClose={() => setMenu(null)}
               />
             </Popover>
