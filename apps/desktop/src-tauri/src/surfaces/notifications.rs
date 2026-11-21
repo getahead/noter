@@ -5,7 +5,6 @@ use noter_native::PostedNotification;
 use noter_protocol::model::{CallPageTab, DegradedState, NavTarget};
 use std::sync::atomic::AtomicU64;
 
-
 /// What a notification says and where its click goes: NT-3 names the call's transcript, which
 /// `notification_clicked` reads as "show the call window".
 // @cpt-flow:cpt-noter-flow-ui-notifications-receive:p1
