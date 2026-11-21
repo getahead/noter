@@ -1,6 +1,6 @@
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { closeOnEscape, closeOnOutside, measure, placeFloating, Popover, returnFocus } from "./popover";
+import { closeOnEscape, closeOnOutside, measure, placeFloating, Popover, popoverFocus, returnFocus } from "./popover";
 
 describe("Popover (cpt-noter-dod-ui-primitives-controls)", () => {
   it("renders the prototype's popover as a dialog", () => {
@@ -216,5 +216,18 @@ describe("stacked popover Escape", () => {
       expect(close).not.toHaveBeenCalled();
       expect(cancel).not.toHaveBeenCalled();
     } finally { remove(); }
+  });
+});
+
+// #1098: a menu in a popover takes focus on its first item (roving items have tabIndex -1), not the popover box
+describe("popoverFocus", () => {
+  it("puts focus on the first menu item when the popover holds a menu", () => {
+    const item = { focus: vi.fn() };
+    const root = { focus: vi.fn(), querySelector: (sel: string) => (sel.includes('[role^="menuitem"]') ? item : null) };
+    vi.stubGlobal("document", { activeElement: null });
+    popoverFocus(root as never);
+    expect(item.focus).toHaveBeenCalled();
+    expect(root.focus).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 });
