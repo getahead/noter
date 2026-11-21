@@ -126,8 +126,11 @@ pub fn boot<R: Runtime>(
 /// Launch presets for exploratory testing: `NOTER_TEST_CONTROLS` is a JSON array of
 /// `[name, args]` harness controls run in order once the core is up, e.g.
 /// `[["hold_next_download", {"at_percent": 40}], ["native_fail", {"op": "permission_request",
-/// "code": "permission_denied"}]]`. `["permissions", {"microphone": "denied"}]` sets those
-/// permission states in the scripted Mac. A control that fails is reported and skipped.
+/// "code": "permission_denied"}]]`. Shorthands: `["permissions", {"microphone": "denied"}]`
+/// sets those permission states in the scripted Mac; `["models", {"state": "pending"}]` puts
+/// every model bundle in that state (pending: nothing downloaded yet);
+/// `["release_download_after", {"ms": 90000}]` releases a held download after that long.
+/// A control that fails is reported and skipped.
 fn launch_controls(harness: &Arc<Harness>) {
     use noter_core_harness::Controls;
     use serde_json::Value;
@@ -139,14 +142,36 @@ fn launch_controls(harness: &Arc<Harness>) {
         Err(e) => return eprintln!("noter: test hooks: NOTER_TEST_CONTROLS: {e}"),
     };
     for (name, args) in controls {
+        if name == "release_download_after" {
+            let ms = args["ms"].as_u64().unwrap_or(0);
+            let later = harness.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(ms));
+                let _ =
+                    tauri::async_runtime::block_on(later.control("release_download", Value::Null));
+                eprintln!("noter: test hooks: download released after {ms} ms");
+            });
+            eprintln!("noter: test hooks: control {name} applied");
+            continue;
+        }
         let done = tauri::async_runtime::block_on(async {
-            if name != "permissions" {
+            if name != "permissions" && name != "models" {
                 return harness.control(&name, args).await;
             }
             let mut world = harness.control("world_get", Value::Null).await?;
+            if name == "models" {
+                for bundle in world["app"]["setup"]["models"]["bundles"]
+                    .as_array_mut()
+                    .into_iter()
+                    .flatten()
+                {
+                    bundle["state"] = args["state"].clone();
+                    bundle["done_mb"] = 0.into();
+                }
+            }
             for list in ["setup", "environment"] {
                 if let Some(rows) = world["app"][list]["permissions"].as_array_mut() {
-                    for row in rows {
+                    for row in rows.iter_mut().filter(|_| name == "permissions") {
                         let kind = row["kind"].as_str().unwrap_or_default().to_owned();
                         if let Some(state) = args.get(&kind) {
                             row["state"] = state.clone();
@@ -154,7 +179,9 @@ fn launch_controls(harness: &Arc<Harness>) {
                     }
                 }
             }
-            harness.control("world_set", world).await
+            harness
+                .control("world_set", serde_json::json!({ "world": world }))
+                .await
         });
         match done {
             Ok(_) => eprintln!("noter: test hooks: control {name} applied"),
