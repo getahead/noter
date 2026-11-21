@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useRef, type KeyboardEvent } from "react";
 
 import { t } from "../../i18n/format";
+import { updateNativeMenuContext } from "../../core/native-menu";
 import { Icon } from "../../ui/icons";
 import { IconButton } from "../../ui/primitives/icon-button";
 import { KeyCap } from "../../ui/primitives/key-cap";
@@ -35,6 +36,14 @@ export const hotkeyRecorderLabel = (label: string, caps: string, recording: bool
 export const hotkeyConflictDescription = (id: string, message: string | null, recording: boolean) =>
   message && !recording ? `${id}c` : undefined;
 
+/** While a field records, the host releases the app's global shortcuts so a pressed app chord reaches the field
+ *  instead of running its action (it stopped a live recording); they come back when recording ends. */
+export function releaseHotkeysWhile(recording: boolean, send: (context: { recordingShortcut: boolean }) => unknown): (() => void) | undefined {
+  if (!recording) return undefined;
+  send({ recordingShortcut: true });
+  return () => void send({ recordingShortcut: false });
+}
+
 // @cpt-component:cpt-noter-component-ui-hotkey-recorder:p1
 export function HotkeyRecorder({ id, label, variant = "single", caps, disabled, conflict, onRecord, onClear }: HotkeyRecorderProps) {
   const [state, dispatch] = useReducer(recorderReduce, IDLE_RECORDER);
@@ -43,6 +52,7 @@ export function HotkeyRecorder({ id, label, variant = "single", caps, disabled, 
 
   const held = useRef<ChordModifiers | null>(null); // a modifier set collects its keys until they are released
   const recording = state.type === "RECORDING";
+  useEffect(() => releaseHotkeysWhile(recording, (c) => void updateNativeMenuContext(c)), [recording]);
   const message = (state.type === "CONFLICT" || state.type === "INVALID" ? state.message : null) ?? conflict ?? null;
   const settle = async (answer: Promise<HotkeyAnswer> | undefined) => {
     const r = await answer;

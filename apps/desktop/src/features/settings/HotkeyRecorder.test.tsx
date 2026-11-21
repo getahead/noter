@@ -2,7 +2,7 @@ import { renderToString } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 import { find, rendered } from "../../ui/testing";
-import { HotkeyRecorder, hotkeyConflictDescription, hotkeyRecorderLabel } from "./HotkeyRecorder";
+import { HotkeyRecorder, hotkeyConflictDescription, hotkeyRecorderLabel, releaseHotkeysWhile } from "./HotkeyRecorder";
 
 describe("HotkeyRecorder", () => {
   it("shows the chord as key caps on a field named with its row and chord", () => {
@@ -68,5 +68,19 @@ describe("HotkeyRecorder", () => {
     expect(cleared).toEqual(["x"]);
     const field = find(tree, (p, type) => type === "button" && typeof p.onKeyUp === "function");
     (field.props.onKeyUp as (e: unknown) => void)({ code: "ControlLeft", ctrlKey: false, altKey: false, metaKey: false, shiftKey: false });
+  });
+});
+
+// A pressed app chord must reach the field, not run its action (it stopped a live recording):
+// while a field records, the host releases the global shortcuts
+describe("releaseHotkeysWhile", () => {
+  it("asks the host to release the shortcuts while recording and to take them back after", () => {
+    const send = vi.fn();
+    expect(releaseHotkeysWhile(false, send)).toBeUndefined();
+    expect(send).not.toHaveBeenCalled();
+    const stop = releaseHotkeysWhile(true, send);
+    expect(send).toHaveBeenLastCalledWith({ recordingShortcut: true });
+    stop?.();
+    expect(send).toHaveBeenLastCalledWith({ recordingShortcut: false });
   });
 });

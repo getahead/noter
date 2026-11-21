@@ -88,6 +88,9 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
                 }
             }
             WindowEvent::Destroyed => {
+                if window.label() == WindowLabel::Settings.as_str() {
+                    set_hotkeys_suspended(window.app_handle(), false);
+                }
                 window_destroyed(window.label(), window.try_state::<Booted>().as_deref());
                 surfaces::update_activation_for_visible_windows(window.app_handle());
                 if let Some(pending) = window.try_state::<PendingNavigation>() {
@@ -111,6 +114,11 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
                 if let Some(surfaces) = window.try_state::<Arc<surfaces::TauriSurfaces<R>>>() {
                     surfaces.call_window_changed(window);
                 }
+            }
+            // a shortcut recorder never leaves the hotkeys released once Settings is left
+            WindowEvent::Focused(false) if window.label() == WindowLabel::Settings.as_str() =>
+            {
+                set_hotkeys_suspended(window.app_handle(), false);
             }
             // @cpt-state:cpt-noter-state-core-native-surfaces-call-window:p1
             WindowEvent::Focused(focused) => {
@@ -515,12 +523,51 @@ fn window_destroyed(label: &str, booted: Option<&Booted>) {
     reset(label, booted);
 }
 
+/// The chords the core has registered, kept while they are released for a shortcut recorder.
+static REGISTERED: Mutex<std::collections::BTreeSet<String>> =
+    Mutex::new(std::collections::BTreeSet::new());
+/// A shortcut field in Settings is recording: the app's global shortcuts are released, so the
+/// pressed chord reaches the field instead of running its action (issue: a hotkey stopped a
+/// recording while its own shortcut was being recorded).
+static SUSPENDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Releases every registered global shortcut while a shortcut field records, and registers them
+/// again once it stops (or the Settings window loses focus or closes).
+pub fn set_hotkeys_suspended<R: Runtime>(app: &AppHandle<R>, on: bool) {
+    use std::sync::atomic::Ordering;
+    if SUSPENDED.swap(on, Ordering::SeqCst) == on {
+        return;
+    }
+    let chords: Vec<String> = REGISTERED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .cloned()
+        .collect();
+    let shortcuts = TauriShortcuts(app.clone());
+    for chord in chords {
+        if on {
+            let _ = app.global_shortcut().unregister(chord.as_str());
+        } else {
+            let _ = shortcuts.register(&chord);
+        }
+    }
+}
+
 /// The app's global shortcuts, through the Tauri global-shortcut plugin: each registered chord's
 /// press goes to the core as `Caller::Native { surface: hotkey }`.
 struct TauriShortcuts<R: Runtime>(AppHandle<R>);
 
 impl<R: Runtime> ShortcutRegistrar for TauriShortcuts<R> {
     fn register(&self, chord: &str) -> Result<(), ShortcutTaken> {
+        REGISTERED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(chord.to_string());
+        // registered with macOS once the recorder is done
+        if SUSPENDED.load(std::sync::atomic::Ordering::SeqCst) {
+            return Ok(());
+        }
         let pressed = chord.to_string();
         let handler =
             move |app: &AppHandle<R>,
@@ -538,6 +585,10 @@ impl<R: Runtime> ShortcutRegistrar for TauriShortcuts<R> {
     }
 
     fn unregister(&self, chord: &str) {
+        REGISTERED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(chord);
         let _ = self.0.global_shortcut().unregister(chord);
     }
 }
