@@ -13,7 +13,7 @@ import type { IconName } from "../../ui/icons";
 import { Badge, type BadgeProps } from "../../ui/primitives/badge";
 import { PushButton } from "../../ui/primitives/push-button";
 import { accountRowState, expiredNoteText, providerName, testResultText, toolName, usedByText, visibleTestLine, type AccountRowState } from "./account-rows";
-import { signOutAccount, signOutKey, testAccount, testKey } from "./accounts";
+import { removeKeyKey, signOutAccount, signOutKey, testAccount, testKey } from "./accounts";
 import { KeyField, useKeyDraft } from "./KeyField";
 import { AccountSignInSheet } from "./AccountSignInSheet";
 import { useSignIn } from "./signin-store";
@@ -92,7 +92,7 @@ export function KeyFieldRow({ bridge, view, onRemove }: { bridge: Bridge; view: 
   const draft = useKeyDraft(bridge, view.provider);
   const stored = view.status.type === "configured";
   // a refused removal is said here, never swallowed: the key is still stored (issue 1057)
-  const removeFailed = useWindow(bridge, (s) => s.commands[`key:remove:${view.provider}`]?.state) === "ERROR";
+  const removeFailed = useWindow(bridge, (s) => s.commands[removeKeyKey(view.provider)]?.state) === "ERROR";
   const fieldId = view.provider === "anthropic" ? "fr-key-anthropic" : "fr-key-codex";
   const removeId = view.provider === "anthropic" ? "first-run-key-remove-anthropic" : "first-run-key-remove-codex";
   const returnFocus = useRef(false);
