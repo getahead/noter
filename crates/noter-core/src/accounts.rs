@@ -125,8 +125,11 @@ pub(crate) struct Accounts {
     clock: Arc<dyn Clock>,
     state: Mutex<State>,
     /// Told each recomputed view, outside the state lock (the core's no-assistant check).
-    on_view: std::sync::OnceLock<Box<dyn Fn(&AccountsView) + Send + Sync>>,
+    on_view: std::sync::OnceLock<OnView>,
 }
+
+/// What the core is told of each recomputed view.
+type OnView = Box<dyn Fn(&AccountsView) + Send + Sync>;
 
 /// Nothing can answer: no stored key, no signed-in account, no local model (issue 1058).
 pub(crate) fn no_assistant(v: &AccountsView) -> bool {
