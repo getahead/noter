@@ -71,16 +71,16 @@ describe("HotkeyRecorder", () => {
   });
 });
 
-// A pressed app chord must reach the field, not run its action (it stopped a live recording):
-// while a field records, the host releases the global shortcuts
+// #1104: a pressed app chord must reach the field, not run its action (it stopped a live recording):
+// while a field records, the app's hotkeys are paused through the core
 describe("releaseHotkeysWhile", () => {
-  it("asks the host to release the shortcuts while recording and to take them back after", () => {
-    const send = vi.fn();
-    expect(releaseHotkeysWhile(false, send)).toBeUndefined();
-    expect(send).not.toHaveBeenCalled();
-    const stop = releaseHotkeysWhile(true, send);
-    expect(send).toHaveBeenLastCalledWith({ recordingShortcut: true });
+  it("pauses the hotkeys while recording and takes them back after", () => {
+    const pause = vi.fn();
+    expect(releaseHotkeysWhile(false, pause)).toBeUndefined();
+    expect(pause).not.toHaveBeenCalled();
+    const stop = releaseHotkeysWhile(true, pause);
+    expect(pause).toHaveBeenLastCalledWith(true);
     stop?.();
-    expect(send).toHaveBeenLastCalledWith({ recordingShortcut: false });
+    expect(pause).toHaveBeenLastCalledWith(false);
   });
 });

@@ -210,13 +210,6 @@ pub fn app_menu_action<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
 
 /// Updates context-sensitive app-menu availability from the focused main-window page.
 pub fn update_app_menu_context<R: Runtime>(app: &AppHandle<R>, payload: &str) {
-    // a shortcut field in Settings starts or stops recording
-    if let Some(on) = serde_json::from_str::<serde_json::Value>(payload)
-        .ok()
-        .and_then(|v| v["recordingShortcut"].as_bool())
-    {
-        crate::set_hotkeys_suspended(app, on);
-    }
     quit::update_context_menu(app, payload);
 }
 
