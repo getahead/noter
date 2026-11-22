@@ -481,6 +481,14 @@ impl Harness {
         // @cpt-begin:cpt-noter-algo-core-harness-boot:p1:inst-build-core
         let core = Arc::new(Core::open(&dir, deps).map_err(|e| e.to_string())?);
         core.start_first_run();
+        // The core reads the accounts once at launch on its own (issue 1139); reading them here
+        // settles that view before the world is seeded, so a later world_set never races it.
+        let main = CommandCtx {
+            caller: Caller::Window {
+                label: WindowLabel::Main,
+            },
+        };
+        let _ = dispatch_json(&*core, &main, "accounts_get", json!({}), None).await;
         // @cpt-end:cpt-noter-algo-core-harness-boot:p1:inst-build-core
         // @cpt-end:cpt-noter-algo-core-harness-boot:p1:inst-open-store
         let harness = Arc::new(Harness {
