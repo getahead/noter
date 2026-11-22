@@ -408,6 +408,8 @@ impl Harness {
                 nanos()
             ))
         });
+        // a relaunch on a kept data folder finds its models as the last launch left them (1141)
+        let relaunch = options.data_dir.is_some() && dir.join("models").is_dir();
         std::fs::create_dir_all(dir.join("models")).map_err(|e| e.to_string())?;
         // @cpt-end:cpt-noter-algo-core-harness-boot:p1:inst-temp-dir
         let w = if options.fixture {
@@ -422,9 +424,11 @@ impl Harness {
             failure: Mutex::new(None),
         });
         let models = Arc::new(TinyModels::new(&w.app.setup.models, native.clone()));
-        models
-            .place(&dir.join("models"), &w.app.setup.models)
-            .map_err(|e| e.to_string())?;
+        if !relaunch {
+            models
+                .place(&dir.join("models"), &w.app.setup.models)
+                .map_err(|e| e.to_string())?;
+        }
         let skew = Arc::new(AtomicI64::new(0));
         let base: Arc<dyn Clock> = if options.fixed_clock {
             Arc::new(Fixed(w.now))

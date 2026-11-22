@@ -2986,9 +2986,25 @@ async fn a_data_dir_from_the_launch_hooks_keeps_the_core_data_across_launches() 
     )
     .await;
     r.finish().await;
+    // a download left half done: the relaunch must find it, not the fixture's installed models
+    let models = path.join("models");
+    for entry in std::fs::read_dir(&models).unwrap().flatten() {
+        std::fs::remove_dir_all(entry.path()).unwrap();
+    }
+    std::fs::create_dir_all(models.join("whisper-turbo.partial")).unwrap();
     let mut again = start_with(Options::from_env(env).unwrap().unwrap()).await;
     let setup = again.ok("first-run", "setup_status", json!({})).await;
     assert_eq!(setup["steps"][0], json!({"step":"welcome","state":"done"}));
+    let left: Vec<_> = std::fs::read_dir(&models)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        left,
+        vec!["whisper-turbo.partial"],
+        "issue 1141: the relaunch placed models"
+    );
     again.finish().await;
     let relative = Options::from_env(|key| match key {
         "NOTER_TEST_FIXTURE" => Some("none".to_string()),
