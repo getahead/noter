@@ -2966,3 +2966,35 @@ async fn llm_next_refuses_an_unknown_skill_or_both_output_and_fail() {
         );
     }
 }
+
+#[tokio::test]
+// issue 1141: a fresh install restarted mid-download needs its data to outlive the launch.
+async fn a_data_dir_from_the_launch_hooks_keeps_the_core_data_across_launches() {
+    let path = std::env::temp_dir().join(format!("noter-data-dir-{}", std::process::id()));
+    let env = |key: &str| match key {
+        "NOTER_TEST_FIXTURE" => Some("none".to_string()),
+        "NOTER_TEST_DATA_DIR" => Some(path.display().to_string()),
+        _ => None,
+    };
+    let mut r = start_with(Options::from_env(env).unwrap().unwrap()).await;
+    assert_eq!(r.data_dir, path);
+    r.data_dir = PathBuf::new(); // the runner removes its data folder when dropped: keep this one
+    r.ok(
+        "first-run",
+        "setup_set_step",
+        json!({"step":"welcome","state":"done"}),
+    )
+    .await;
+    r.finish().await;
+    let mut again = start_with(Options::from_env(env).unwrap().unwrap()).await;
+    let setup = again.ok("first-run", "setup_status", json!({})).await;
+    assert_eq!(setup["steps"][0], json!({"step":"welcome","state":"done"}));
+    again.finish().await;
+    let relative = Options::from_env(|key| match key {
+        "NOTER_TEST_FIXTURE" => Some("none".to_string()),
+        "NOTER_TEST_DATA_DIR" => Some("noter".to_string()),
+        _ => None,
+    });
+    assert!(relative.unwrap_err().contains("absolute"));
+    let _ = std::fs::remove_dir_all(&path);
+}
