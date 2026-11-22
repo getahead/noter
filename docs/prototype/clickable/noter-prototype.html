@@ -1562,6 +1562,7 @@ button.fr-step__btn:hover { background: var(--sel-unemph); }
 .pe-urow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 12px; border-bottom: 1px solid var(--sep); }
 .pe-urow:last-child { border-bottom: 0; }
 .pe-urow__sample { font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 320px; flex: 0 100 auto; }
+.pe-urow__day { flex: none; }
 .pe-urow__meta { min-width: 8em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
 .pe-picker { display: grid; gap: 6px; }
 .pe-picker__list { display: grid; gap: 1px; max-height: 220px; overflow: auto; }
@@ -8082,7 +8083,7 @@ button.fr-step__btn:hover { background: var(--sel-unemph); }
           : C.emptyState({ variant: 'filtered', title: `No people match “${q}”`, actionLabel: 'Clear Search', action: ['ppl.clearQ'] }))}
         ${nSel >= 2 ? html`<p class="lb-hint" data-proto-chrome>${nSel} selected · right-click for Merge 2 People…</p>` : list.length ? html`<p class="lb-hint" data-proto-chrome>Click selects (⌘-click adds) · double-click or a name opens the Person page</p>` : ''}
         ${unnamed.length ? region('PL-R3', { label: 'Unnamed speakers', cls: 'pe-unnamed' }, html`<h2 class="np-section-h">Unnamed speakers <span class="np-dim">· ${unnamed.length}</span></h2>
-          <div class="pe-unnamed__list">${unnamed.map((u) => html`<div class="pe-urow">${C.speakerLabel(u.label, { static: true })}<span class="np-muted pe-urow__meta">in ${u.call} · ${u.last}</span><span class="np-dim pe-urow__sample" lang="${u.lang}">${u.sample}</span><span class="np-tb__spacer"></span>${P.button('Name…', { size: 'small', anchor: 'pl-name-' + u.id, action: ['ppl.namePop', { anchor: 'pl-name-' + u.id, id: u.id }] })}</div>`)}</div>`) : ''}`;
+          <div class="pe-unnamed__list">${unnamed.map((u) => html`<div class="pe-urow">${C.speakerLabel(u.label, { static: true })}<span class="np-muted pe-urow__meta">in ${u.call}</span><span class="np-muted pe-urow__day">· ${u.last}</span><span class="np-dim pe-urow__sample" lang="${u.lang}">${u.sample}</span><span class="np-tb__spacer"></span>${P.button('Name…', { size: 'small', anchor: 'pl-name-' + u.id, action: ['ppl.namePop', { anchor: 'pl-name-' + u.id, id: u.id }] })}</div>`)}</div>`) : ''}`;
     },
   });
 

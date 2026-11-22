@@ -214,7 +214,8 @@ export function PeopleBody({ status, shown, query, prefs, selection, slow, onOpe
               <div key={`${u.call.id}:${u.speaker_id}`} className="pe-urow" onClickCapture={(e) => (clicked.current = e.currentTarget)}>
                 {/* one row per call until voice profiles group a speaker across calls (owner, #1151) */}
                 <SpeakerLabel text={t("people.unnamed_label", { n: u.n })} variant="unresolved" />
-                <span className="np-muted pe-urow__meta">{t("people.unnamed_meta", { call: u.call.title, date: shortDay(u.call.started_at, prefs) })}</span>
+                <span className="np-muted pe-urow__meta">{t("people.unnamed_meta", { call: u.call.title })}</span>
+                <span className="np-muted pe-urow__day">{t("people.unnamed_day", { date: shortDay(u.call.started_at, prefs) })}</span>
                 {u.sample_text && (
                   <span className="np-dim pe-urow__sample" lang={typeof u.sample_lang === "string" ? u.sample_lang : u.sample_lang?.code}>
                     {t("people.unnamed_sample", { text: u.sample_text })}
