@@ -107,6 +107,8 @@ impl Harness {
         if w.app.capture.phase != CapturePhase::Idle {
             noter_core::testing::seed_capture(&self.core, w.app.capture.clone()).await?;
         }
+        // The launch read saw the accounts before the seeded settings (issue 1139): read again.
+        noter_core::testing::refresh_accounts(&self.core).await;
         Ok(())
     }
 
