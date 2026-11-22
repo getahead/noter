@@ -345,6 +345,12 @@ impl Core {
                 core.native_changed(reading);
             }
         }));
+        // The accounts are read once at launch, so no_assistant (and the footer) is right before
+        // anyone opens Settings (issue 1139).
+        let accounts = self.clone();
+        self.spawn(async move {
+            accounts.refresh_accounts().await;
+        });
         let launch = lock(&self.settings).general.launch_at_login;
         self.apply_login_item(launch);
         self.environment_changed(self.deps.native.environment());
