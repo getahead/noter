@@ -32,7 +32,9 @@ describe("receivedAtOf", () => {
     vi.setSystemTime(61_000);
     expect(receivedAtOf({ version: 7 }), "Today mounted a minute later").toBe(1_000);
     expect(receivedAtOf({ version: 8 })).toBe(61_000);
-    expect(receivedAtOf(undefined)).toBe(61_000);
+    vi.setSystemTime(90_000);
+    expect(receivedAtOf(undefined)).toBe(90_000);
+    expect(receivedAtOf({ version: 8 }), "a stateless clock leaves the stamp alone").toBe(61_000);
     vi.useRealTimers();
   });
 });
