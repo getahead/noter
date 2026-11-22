@@ -638,13 +638,15 @@ async fn exported_markdown_opens_with_the_call_title_date_and_participants() {
 async fn a_refused_export_leaves_no_folder_it_created() {
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("Noter export");
-    let (core, _) = open(dir.path(), Some(out.clone()));
+    let (core, native) = open(dir.path(), Some(out.clone()));
     world(&core);
     let e = export(&core, &["call_new"], (true, false, false))
         .await
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::OutputsNotReady);
     assert!(!out.exists(), "issue 1053: an empty export folder was left");
+    // refused before the panel: a panel that makes the folder it answers never opens (issue 1053)
+    assert!(native.folder_asked.lock().unwrap().is_empty());
 }
 
 #[tokio::test]

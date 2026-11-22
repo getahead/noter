@@ -611,6 +611,11 @@ impl Core {
                     "the audio is no longer kept",
                 ));
             }
+            // A call with nothing to export yet is refused before the panel opens, so no folder
+            // is made for it (issue 1053); the render is dropped, the writer renders again.
+            if want.summary_and_items {
+                render(&self.outputs_for_share(id)?, &scope, ShareFormat::Markdown)?;
+            }
             // @cpt-end:cpt-noter-flow-core-items-today-share:p1:inst-share-fail
             // @cpt-begin:cpt-noter-flow-core-items-today-share:p1:inst-share-export
             let mut audio = vec![];
