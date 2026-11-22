@@ -129,7 +129,7 @@ export function OutputSection({ bridge, call, section, prefs, writing, onRegener
             id: sectionId("failed", section.kind),
             severity: "error",
             text: t("outputs.failed_no_assistant", { section: heading.toLowerCase() }),
-            actions: [{ label: t("mode.open_privacy"), onAction: () => void bridge.core.windowNavigate({ target: { type: "settings", pane: "privacy" } }) }],
+            actions: [{ label: t("outputs.add_assistant"), onAction: () => void bridge.core.windowNavigate({ target: { type: "settings", pane: "models_and_runtimes" } }) }],
           }}
         />
       );

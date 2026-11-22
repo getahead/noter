@@ -117,10 +117,11 @@ describe("OutputSection", () => {
     expect(rejected).not.toContain("timed out");
     bridge.store.setState((s) => ({ whole: { ...s.whole, degraded: { ...s.whole.degraded!, states: [{ type: "no_assistant" }] } } }));
     const none = renderToString(<OutputSection {...props(failed("runtime_unavailable"))} />);
-    expect(none).toContain("no assistant is set up");
+    expect(none).toContain("Couldn&#x27;t write the summary (no assistant is set up)");
     expect(none).not.toContain("timed out");
     expect(none).not.toContain("Try Again");
-    expect(none).toContain("Open Privacy Settings");
+    expect(none).toContain("Add an Assistant…");
+    expect(none).not.toContain("Use Local Model");
   });
 
   it("notices what the regeneration returned: written by the local model, and names updated with a way to regenerate", async () => {
