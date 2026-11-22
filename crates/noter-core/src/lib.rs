@@ -80,8 +80,8 @@ pub use noter_knowledge::{
 /// The one model-download allow-list check: noter-llm's, the egress gate (decision D14).
 pub use noter_llm::allowed_download_url;
 pub use noter_llm::{
-    AccountCli, Adapters, CliAccounts, CliConfig, KeychainLocked, Llm, MemorySecrets, NoAccountCli,
-    OllamaConfig, Scripted, ScriptedAccountCli, Secret, SecretStore, ToolScript,
+    key_account, AccountCli, Adapters, CliAccounts, CliConfig, KeychainLocked, Llm, MemorySecrets,
+    NoAccountCli, OllamaConfig, Scripted, ScriptedAccountCli, Secret, SecretStore, ToolScript,
 };
 use noter_protocol::ipc::Sink;
 pub use notify::{Notification, NotificationKind};
