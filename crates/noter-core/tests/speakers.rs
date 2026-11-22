@@ -740,7 +740,7 @@ async fn a_line_moved_after_a_whole_call_naming_drops_the_must_links_that_touch_
 #[tokio::test]
 async fn undoing_a_naming_removes_the_participant_it_added() {
     let dir = tempfile::tempdir().unwrap();
-    let (core, _events) = open(dir.path());
+    let (core, events) = open(dir.path());
     seed(&core);
     let participants = |core: &Core| -> Vec<String> {
         core.store()
@@ -783,6 +783,23 @@ async fn undoing_a_naming_removes_the_participant_it_added() {
             )
         })
         .unwrap();
+    // the call page reads the call row: the undo sends it again without Dana (issue 1097)
+    events.named("entity:changed");
+    let call_names = |events: &Events| -> Vec<Vec<String>> {
+        events
+            .named("entity:changed")
+            .iter()
+            .filter(|c| c["type"] == "call" && c["call"]["id"] == "call_a")
+            .map(|c| {
+                c["call"]["participants"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|p| p["display_name"].as_str().unwrap().to_string())
+                    .collect()
+            })
+            .collect()
+    };
     core.change_undo(
         &ctx(),
         UndoArgs {
@@ -797,5 +814,11 @@ async fn undoing_a_naming_removes_the_participant_it_added() {
         !participants(&core).contains(&"Dana".to_string()),
         "{:?}",
         participants(&core)
+    );
+    let sent = call_names(&events);
+    assert!(
+        sent.last()
+            .is_some_and(|n| !n.contains(&"Dana".to_string())),
+        "{sent:?}"
     );
 }
