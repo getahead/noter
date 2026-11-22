@@ -144,7 +144,9 @@ test.describe("cpt-noter-seq-first-run-connect-assistant", () => {
   });
 
   test("empty path — No key and no local runtime: Not Now folds the offer, the explanation stays, Finish still leads on", async ({ page }) => {
-    const steer = await openWindow(page, "first-run", { world: (w) => (atAssistants(w), (w.app.accounts.local.running = false), (w.app.accounts.local.cli.installed = false)) });
+    // the fake world says no local runtime; the real core's is scripted away below (#1139)
+    const fake = process.env.NOTER_CORE !== "stdio";
+    const steer = await openWindow(page, "first-run", { world: (w) => (atAssistants(w), fake && ((w.app.accounts.local.running = false), (w.app.accounts.local.cli.installed = false))) });
     // the real core finds Ollama when the step asks it (accounts_get): script it away there; the fake world already says so
     if (process.env.NOTER_CORE === "stdio") {
       await steer.invoke("harness.account_cli", { tool: "ollama", installed: false });
