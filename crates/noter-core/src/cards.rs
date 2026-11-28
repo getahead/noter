@@ -471,12 +471,17 @@ impl Core {
     /// Wakes the stack at a display deadline; the clock decides what is due, so an early or
     /// repeated wake changes nothing.
     fn arm_card_timer(&self, call_id: &CallId, at: i64) {
-        let Some(core) = self.this() else { return };
+        // A weak handle: a pending timer never keeps a shut-down core alive.
+        let Some(core) = self.this.get().cloned() else {
+            return;
+        };
         let wait = (at - self.deps.clock.now().0).max(0) as u64;
         let call = call_id.clone();
         self.spawn(async move {
             tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
-            let _ = core.expire_due(&call);
+            if let Some(core) = core.upgrade() {
+                let _ = core.expire_due(&call);
+            }
         });
     }
 
