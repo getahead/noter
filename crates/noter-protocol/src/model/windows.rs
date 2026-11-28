@@ -162,6 +162,9 @@ pub enum NavTarget {
     },
     /// The **Delete Old Audio…** sheet over the main window's current page (D-17).
     DeleteOldAudio,
+    /// The call screen with its Ask field focused: **Ask About This Call…** in the menu bar and
+    /// ⌃⌥⌘A. The core shows the call window; the main window ignores it.
+    CallAsk,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]

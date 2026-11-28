@@ -1288,7 +1288,7 @@ Four contracts, all defined in `crates/noter-protocol`. The first is the one the
 | Event | `playback:state` | Payload `PlaybackState`. | frozen |
 | Event | `window:call` | Payload `CallWindowState`. | frozen |
 | Event | `app:presenting` | Payload `PresentingState`. | frozen |
-| Event | `nav:request` | The core asks the main or Settings window to navigate (notification click, menu). Payload `NavTarget`. | frozen |
+| Event | `nav:request` | The core asks the main or Settings window to navigate (notification click, menu), or the call screen to focus its Ask field (`call_ask`: **Ask About This Call…** in the menu bar and ⌃⌥⌘A; the core shows the call window and the main window ignores the target). Payload `NavTarget`. | frozen |
 
 Every whole-state event payload has a `version`. `entity:changed`, `outputs:progress`, `jobs:progress`, `signin:progress` and `nav:request` are not whole-state events: they describe one record, one step or one request.
 
@@ -3026,6 +3026,7 @@ Items of the DESIGN checklist that do not apply, with the reason; everything els
 
 ## Change Log
 
+- 2026-11-28: `NavTarget` gains `call_ask` (owner decision): Ask About This Call from the menu bar and its hotkey open the call screen with the Ask field focused, carried on `nav:request` instead of a new event.
 - 2026-11-29: `role_review_rate` and `RoleReview.rating` (owner decision): the Call page's **Useful** and **Not useful** on an agent's review, stored on the review's `summaries` row and counted in `AgentStats.useful_share` with card ratings.
 - 2026-11-28: Copilot contract before the M4 freeze (owner decisions): `cards_subscribe` is also allowed from the main window; `card_pin` accepts expired and dismissed cards (DESIGN.md D27); a pinned card names its item (`CardView.item_id`) and `CardKeysState` carries the card-key modifiers; copilot card rows are exempt from change rows (principle "One writer, one log"); `context_chip_set` stays draft when the group is frozen; "Why now" and the expanded quote are not part of v1.
 - 2026-11-28: Agents contract before the M4 freeze (owner decisions): skill versions, comparison and file import (`agent_skill_versions`, `agent_skill_version_get`, `agent_skill_import`, `AgentSkill.change_id`, table `agent_skill_versions`), the switched-off notice (`dismissed_pct`, `change_id`, `acknowledged`, `agent_switched_off_ack`) and an atomic share save (`agents_set_shares`).
