@@ -4,7 +4,7 @@ import { FakeCore } from "./fake-core";
 import { createCore, type AgentMutation, type AgentSharesMutation, type AgentSkill, type AgentSkillVersionBody, type AgentSkillVersions, type AgentView, type AgentsView, type AskMsg, type CardMsg, type RoleReview, type CardMutation, type CardsSnapshot, type CopilotStatus, type CaptureState, type ItemView, type LevelsMsg, type TranscriptMsg } from "../bindings";
 
 const cores: FakeCore[] = [];
-const core = (window: "main" | "call-screen" | "settings" = "call-screen") => {
+const core = (window: "main" | "call-screen" | "settings" | "first-run" = "call-screen") => {
   const fake = new FakeCore({ window });
   cores.push(fake);
   return fake;
@@ -295,6 +295,23 @@ describe("fake core stream and record parity", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(messages.map((m) => m.event.type)).toEqual(["started", "done"]);
     expect(messages.at(-1)?.event).toMatchObject({ answer: { found: false, citations: [], answer_md: "I could not find this in your calls." } });
+  });
+});
+
+describe("fake core held download", () => {
+  // As harness.hold_next_download on the real core: the download waits at a percent until released.
+  it("holds the next download at a percent until it is released", async () => {
+    vi.useFakeTimers();
+    const fake = core("first-run").holdNextDownload(62);
+    for (const b of fake.world.app.setup.models.bundles) Object.assign(b, { state: "pending", done_mb: 0, selected: true });
+    await fake.invoke("models_download", { action: "start", bundles: null });
+    await vi.advanceTimersByTimeAsync(5_000);
+    const { models } = fake.world.app.setup;
+    expect(models.bundles.every((b) => b.state === "downloading")).toBe(true);
+    expect(Math.round((100 * models.done_mb) / models.total_mb)).toBe(62);
+    fake.releaseDownload();
+    expect(models.bundles.every((b) => b.state === "ready")).toBe(true);
+    expect(models.done_mb).toBe(models.total_mb);
   });
 });
 

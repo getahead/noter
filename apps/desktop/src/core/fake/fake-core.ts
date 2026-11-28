@@ -174,6 +174,22 @@ export class FakeCore implements Transport {
     return this;
   }
 
+  /**
+   * The next `models_download` start/resume stops at this percent until `releaseDownload()`,
+   * like `harness.hold_next_download` and `harness.release_download` on the real core.
+   */
+  holdDownloadAt: number | null = null;
+  /** Finishes the held download; set by the handler while one is held. */
+  heldDownload: (() => void) | null = null;
+  holdNextDownload(atPercent: number): this {
+    this.holdDownloadAt = atPercent;
+    return this;
+  }
+  releaseDownload(): void {
+    this.heldDownload?.();
+    this.heldDownload = null;
+  }
+
   /** The next call of `cmd` rejects with this error (stories: "Key rejected", "Search failed", …). */
   failNext(cmd: CommandName, code: ErrorCode, detail: ErrorDetail | null = null): this {
     const list = this.failures.get(cmd) ?? [];
