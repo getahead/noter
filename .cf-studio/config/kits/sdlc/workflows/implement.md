@@ -45,7 +45,7 @@ DO:
   LOAD {cf-studio-path}/config/rules/code-skills.md as the controller's skill guidance
   CONTINUE NoterDispatchFeatureAuthor
 RULES:
-  ALWAYS capture the pre-authoring diff and retain only the authorized phase's changes as the review scope
+  ALWAYS capture the pre-authoring file state, including existing untracked paths and contents in the approved scope
   ALWAYS include the source FEATURE, scoped inputs, CODE rules, and applicable skill criteria in the synthesized author prompt
   ALWAYS require the failing test first and apply the FEATURE's trace markers
   NEVER report completion on an empty or unverifiable author result
@@ -58,7 +58,9 @@ DO:
   RUN GitWriteDispatchPolicyResolve
   LOAD {cf-studio-path}/.core/skills/studio/agents/cf-generate-author-worker.md as the shared author contract
   RUN SubAgentDispatch for cf-generate-coder-smart with mode=create, kind=code, the approved paths, governing FEATURE, and resolved Git policy
-  RUN capture paths_written from the author manifest and confirm each path is within the approved scope and present in the authored diff
+  RUN capture paths_written from the author manifest and confirm each path is within the approved scope and changed relative to the pre-authoring state
+  SET AUTHORED_DIFF = only the approved changes relative to that state, including staged and unstaged edits
+  RUN include approved new untracked files as additions in AUTHORED_DIFF without staging them or changing the index
   CONTINUE NoterValidateFeature
 RULES:
   ALWAYS synthesize the shared author contract, FEATURE, CODE rules, and scoped skill criteria before dispatch
@@ -84,7 +86,9 @@ UNIT NoterFeatureReview
 PURPOSE: Pass only the validated FEATURE diff to read-only semantic review.
 DO:
   SET REVIEW_TARGET_PATHS = the authorized changed paths reported by the author and confirmed against the current diff
+  SET REVIEW_DIFF = AUTHORED_DIFF
   REQUIRE REVIEW_TARGET_PATHS is not empty
+  REQUIRE the current authorized source changes still match REVIEW_DIFF after validation
   LOAD {cf-studio-path}/config/kits/sdlc/workflows/code-review.md
   CONTINUE NoterReadOnlyCodeReview
 RULES:
