@@ -51,6 +51,7 @@
 .agents/skills/cf-prompting-planning/SKILL.md
 .agents/skills/cf-prompting-review/SKILL.md
 .agents/skills/cf-sdlc-change-impact-analysis/SKILL.md
+.agents/skills/cf-sdlc-code-review/SKILL.md
 .agents/skills/cf-sdlc-decompose/SKILL.md
 .agents/skills/cf-sdlc-doc-adr/SKILL.md
 .agents/skills/cf-sdlc-doc-design/SKILL.md
@@ -154,6 +155,7 @@
 .claude/skills/cf-prompting-planning/SKILL.md
 .claude/skills/cf-prompting-review/SKILL.md
 .claude/skills/cf-sdlc-change-impact-analysis/SKILL.md
+.claude/skills/cf-sdlc-code-review/SKILL.md
 .claude/skills/cf-sdlc-decompose/SKILL.md
 .claude/skills/cf-sdlc-doc-adr/SKILL.md
 .claude/skills/cf-sdlc-doc-design/SKILL.md
@@ -302,6 +304,7 @@
 .cursor/commands/cf-prompting-planning.md
 .cursor/commands/cf-prompting-review.md
 .cursor/commands/cf-sdlc-change-impact-analysis.md
+.cursor/commands/cf-sdlc-code-review.md
 .cursor/commands/cf-sdlc-decompose.md
 .cursor/commands/cf-sdlc-doc-adr.md
 .cursor/commands/cf-sdlc-doc-design.md
@@ -406,6 +409,7 @@
 .github/prompts/cf-prompting-planning.prompt.md
 .github/prompts/cf-prompting-review.prompt.md
 .github/prompts/cf-sdlc-change-impact-analysis.prompt.md
+.github/prompts/cf-sdlc-code-review.prompt.md
 .github/prompts/cf-sdlc-decompose.prompt.md
 .github/prompts/cf-sdlc-doc-adr.prompt.md
 .github/prompts/cf-sdlc-doc-design.prompt.md
@@ -512,6 +516,7 @@
 .windsurf/workflows/cf-prompting-planning.md
 .windsurf/workflows/cf-prompting-review.md
 .windsurf/workflows/cf-sdlc-change-impact-analysis.md
+.windsurf/workflows/cf-sdlc-code-review.md
 .windsurf/workflows/cf-sdlc-decompose.md
 .windsurf/workflows/cf-sdlc-doc-adr.md
 .windsurf/workflows/cf-sdlc-doc-design.md
