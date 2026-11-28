@@ -468,6 +468,7 @@ impl Core {
         }
         drop(state);
         self.transcript_hub().end_stream(call_id.as_str(), reason);
+        self.cards_call_ended(call_id, reason);
     }
     // @cpt-end:cpt-noter-flow-core-live-transcript-subscribe:p1:inst-end-stream
 

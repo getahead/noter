@@ -47,6 +47,8 @@ design: docs/DESIGN-core.md
 
 - [ ] `p5` - `cpt-noter-feature-core-copilot`
 
+**Status (card half delivered, loop half open)**: the `cards` table, the card lifecycle, the stack of three stable numbers with holds, the held queue and 90 s expiry, admitting a tick's validated candidates (`Core::admit_cards`), and the commands `cards_subscribe`, `card_pin`, `card_dismiss`, `card_unpin`, `card_undo_last`, `card_set_held`, `card_rate`, `card_shown` and `context_chip_set` (`feature_disabled`). All of it sits behind `CoreDeps::features.copilot`. Still open, for the loop: signals and topic facts, tick scheduling, council fan-out, degrade rules, card key registration, the microphone `used` match, and `copilot_catch_up`, `copilot_ask_about_call`, `copilot_mute`, `copilot_mute_agent` and `copilot_raise_budget`.
+
 ## 1. Feature Context
 
 ### 1.1 Overview

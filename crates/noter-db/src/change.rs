@@ -331,6 +331,23 @@ impl Store {
         })
     }
 
+    /// Rows the core keeps about its own live work (copilot cards: their stack state, outcome
+    /// and feedback) in one immediate transaction without change rows: History has no card
+    /// entity, and a change a card action makes to a user record still goes through `write_with`.
+    pub fn write_unlogged<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&Transaction<'_>) -> Result<T, CoreError> + Send + 'static,
+    ) -> Result<T, CoreError> {
+        self.on_writer(move |conn| {
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(internal)?;
+            let value = f(&tx)?;
+            tx.commit().map_err(internal)?;
+            Ok(value)
+        })
+    }
+
     /// Delete records of one entity, with their cascades, in one transaction that writes one
     /// change row per deleted record: never undoable and without record content (PRD › Deletion).
     /// Returns each deleted id with its change id; an id that was not stored is skipped.

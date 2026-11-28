@@ -1336,4 +1336,69 @@ impl CoreApi for Core {
     async fn log_ui(&self, ctx: &CommandCtx, args: UiLogArgs) -> Result<Ack, CoreError> {
         log::log_ui(self, ctx, args)
     }
+
+    async fn cards_subscribe(
+        &self,
+        ctx: &CommandCtx,
+        args: CardsSubscribeArgs,
+        channel: Sink<CardMsg>,
+    ) -> Result<CardsSnapshot, CoreError> {
+        self.subscribe_cards(ctx, args, channel)
+    }
+
+    async fn card_pin(&self, ctx: &CommandCtx, args: CardArgs) -> Result<CardMutation, CoreError> {
+        self.pin_card(ctx, args)
+    }
+
+    async fn card_dismiss(
+        &self,
+        ctx: &CommandCtx,
+        args: CardArgs,
+    ) -> Result<CardMutation, CoreError> {
+        self.dismiss_card(ctx, args)
+    }
+
+    async fn card_unpin(
+        &self,
+        ctx: &CommandCtx,
+        args: CardArgs,
+    ) -> Result<CardMutation, CoreError> {
+        self.unpin_card(ctx, args)
+    }
+
+    async fn card_undo_last(
+        &self,
+        ctx: &CommandCtx,
+        args: CallIdArgs,
+    ) -> Result<CardMutation, CoreError> {
+        self.undo_last_card(ctx, args)
+    }
+
+    async fn card_set_held(&self, _ctx: &CommandCtx, args: CardHeldArgs) -> Result<Ack, CoreError> {
+        self.hold_card(args)
+    }
+
+    async fn card_rate(
+        &self,
+        _ctx: &CommandCtx,
+        args: CardRateArgs,
+    ) -> Result<CardMutation, CoreError> {
+        self.rate_card(args)
+    }
+
+    async fn card_shown(&self, _ctx: &CommandCtx, args: CardShownArgs) -> Result<Ack, CoreError> {
+        self.card_painted(args)
+    }
+
+    async fn context_chip_set(
+        &self,
+        _ctx: &CommandCtx,
+        _args: ContextChipArgs,
+    ) -> Result<ContextChipView, CoreError> {
+        // Screen context is v1.x: no packet carries it in v1, with or without the copilot flag.
+        Err(CoreError::new(
+            ErrorCode::FeatureDisabled,
+            "screen context is not available",
+        ))
+    }
 }
