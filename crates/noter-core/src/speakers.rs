@@ -22,7 +22,8 @@ use crate::{internal, object, Core};
 
 /// Change rows with these reasons (people and topic merges too) are one action: the `change_id`
 /// the commands return undoes every row of their batch.
-const ACTION_REASONS: [&str; 6] = [
+const ACTION_REASONS: [&str; 7] = [
+    "account_bind_agents",
     "speaker_name",
     "term_fix",
     "people_merge",

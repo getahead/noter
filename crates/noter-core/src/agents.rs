@@ -3,8 +3,8 @@
 //! committed configuration; an in-flight tick keeps the one it read.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::Mutex;
+use std::io::{ErrorKind, Write};
+use std::path::{Path, PathBuf};
 
 use noter_db::rusqlite::{self, Connection, OptionalExtension};
 use noter_db::{Insert, Logged, Mutation};
@@ -166,6 +166,49 @@ impl Row {
 struct Snapshot {
     rows: Vec<Row>,
     modes: HashMap<String, (CouncilMode, CouncilMode)>,
+}
+
+/// A replacement may reach disk before its SQLite transaction commits.
+#[derive(Serialize, Deserialize)]
+struct PendingSkill {
+    rev: u32,
+    previous: Option<Vec<u8>>,
+}
+
+fn optional_file(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+fn stage_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut file = std::fs::File::create(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
+fn settle_skill_file(file: &Path, rev: u32) -> Result<(), CoreError> {
+    let journal = file.with_extension("md.pending");
+    let Some(bytes) = optional_file(&journal).map_err(internal)? else {
+        return Ok(());
+    };
+    let pending: PendingSkill = serde_json::from_slice(&bytes).map_err(internal)?;
+    if rev == pending.rev {
+        if let Some(previous) = pending.previous {
+            let staged = file.with_extension("md.restore.tmp");
+            stage_file(&staged, &previous).map_err(internal)?;
+            std::fs::rename(&staged, file).map_err(internal)?;
+        } else {
+            match std::fs::remove_file(file) {
+                Ok(()) => {}
+                Err(e) if e.kind() == ErrorKind::NotFound => {}
+                Err(e) => return Err(internal(e)),
+            }
+        }
+    }
+    std::fs::remove_file(&journal).map_err(internal)
 }
 
 fn bad(e: serde_json::Error) -> rusqlite::Error {
@@ -548,6 +591,55 @@ fn row_values(
     .optional()
 }
 
+pub(crate) fn validate_budget_total(tx: &rusqlite::Transaction<'_>) -> Result<(), CoreError> {
+    let total: i64 = tx
+        .query_row(
+            "SELECT COALESCE(SUM(budget_share), 0) FROM agents",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(internal)?;
+    if total > 100 {
+        return Err(invalid("budget_share", ValidationRule::OutOfRange));
+    }
+    Ok(())
+}
+
+/// Switch only the named agents inside the account preference's logged transaction.
+pub(crate) fn bind_agents_runtime(
+    tx: &rusqlite::Transaction<'_>,
+    ids: &[AgentId],
+    provider: AccountProvider,
+) -> Result<Vec<Logged>, CoreError> {
+    let runtime = column(&account_runtime(provider));
+    let mut logged = Vec::with_capacity(ids.len());
+    for id in ids {
+        let exists: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM agents WHERE id = ?1)",
+                [id.as_str()],
+                |r| r.get(0),
+            )
+            .map_err(internal)?;
+        if !exists {
+            return Err(not_found());
+        }
+        let (_, _, change) = noter_db::apply_mutation(
+            tx,
+            &Mutation {
+                entity_type: "agent",
+                table: "agents",
+                id: id.0.clone(),
+                base_rev: None,
+                bump_rev: true,
+                values: vec![("runtime", runtime.clone())],
+            },
+        )?;
+        logged.push(change);
+    }
+    Ok(logged)
+}
+
 impl Core {
     fn agents_snapshot(&self) -> Result<Snapshot, CoreError> {
         // @cpt-begin:cpt-noter-algo-core-agents-effective:p1:inst-effective-read
@@ -583,6 +675,9 @@ impl Core {
             .store()
             .read(|c| c.query_row("SELECT EXISTS(SELECT 1 FROM agents)", [], |r| r.get(0)))?;
         if seeded {
+            for row in self.agents_snapshot()?.rows {
+                settle_skill_file(&self.skill_file(&row)?, row.skill_rev)?;
+            }
             return Ok(());
         }
         let all_types: Vec<CallTypeId> = self
@@ -782,7 +877,10 @@ impl Core {
     }
 
     /// Publish whole changed agents after commit (`entity:changed`).
-    fn publish_agents<'a>(&self, ids: impl IntoIterator<Item = &'a str>) -> Result<(), CoreError> {
+    pub(crate) fn publish_agents<'a>(
+        &self,
+        ids: impl IntoIterator<Item = &'a str>,
+    ) -> Result<(), CoreError> {
         // @cpt-begin:cpt-noter-algo-core-agents-write:p1:inst-write-publish
         for id in ids {
             match self.agent_view(id)? {
@@ -797,9 +895,8 @@ impl Core {
         // @cpt-end:cpt-noter-algo-core-agents-write:p1:inst-write-publish
     }
 
-    /// History moved an agent row: publish it, and bring its skill file in line with the
-    /// restored body (an undone removal or skill save).
-    pub(crate) fn agent_reversed(&self, id: &str) -> Result<(), CoreError> {
+    /// History restored an agent or a saved skill. Restore the file and publish the agent.
+    pub(crate) fn agent_skill_reversed(&self, id: &str) -> Result<(), CoreError> {
         let row = self
             .agents_snapshot()?
             .rows
@@ -807,17 +904,14 @@ impl Core {
             .find(|r| r.id == id);
         if let Some(row) = &row {
             let file = self.skill_file(row)?;
-            // An undone removal (the folder is archived) or an undone skill save (the file holds
-            // another body) gets the restored body; a file the user deleted stays missing.
-            let restore = match std::fs::read_to_string(&file) {
-                Ok(body) => body != row.skill_md,
-                Err(_) => file.parent().is_some_and(|dir| !dir.exists()),
-            };
-            if restore {
+            let bytes = row.skill_md.as_bytes();
+            if optional_file(&file).map_err(internal)?.as_deref() != Some(bytes) {
                 if let Some(dir) = file.parent() {
                     std::fs::create_dir_all(dir).map_err(internal)?;
                 }
-                std::fs::write(&file, &row.skill_md).map_err(internal)?;
+                let staged = file.with_extension("md.restore.tmp");
+                stage_file(&staged, bytes).map_err(internal)?;
+                std::fs::rename(&staged, &file).map_err(internal)?;
             }
         }
         self.publish_agents([id])
@@ -1008,23 +1102,10 @@ impl Core {
             values.push(("enabled", json!(enabled)));
         }
         // @cpt-end:cpt-noter-algo-core-agents-write:p1:inst-write-fields
-        // @cpt-begin:cpt-noter-algo-core-agents-write:p1:inst-write-shares
-        if let Some(share) = p.budget_share {
-            // Disabled agents count too; account runs report no dollar cost but keep a share.
-            // shortcut: checked before the write, so two concurrent edits of different agents
-            // could pass 100 %; only the main window edits, one at a time. Check inside the
-            // transaction if another writer appears.
-            let others: u32 = rows
-                .iter()
-                .filter(|r| r.id != row.id)
-                .map(|r| u32::from(r.budget_share))
-                .sum();
-            if share > 100 || others + u32::from(share) > 100 {
-                return Err(invalid("budget_share", ValidationRule::OutOfRange));
-            }
+        let share = p.budget_share;
+        if let Some(share) = share {
             values.push(("budget_share", json!(share)));
         }
-        // @cpt-end:cpt-noter-algo-core-agents-write:p1:inst-write-shares
         if values.is_empty() {
             return Err(invalid("patch", ValidationRule::Required));
         }
@@ -1048,15 +1129,26 @@ impl Core {
         };
         // @cpt-begin:cpt-noter-flow-core-agents-runtime-fix:p1:inst-fix-return
         // The view's status is recomputed from the credentials now, after the commit.
-        let written = self
-            .store()
-            .write(mutation, self.change_meta(ctx, summary, "agent_update"))?;
+        let meta = self.change_meta(ctx, summary, "agent_update");
+        let written = self.store().write_with(meta, move |tx| {
+            let (_, _, change) = noter_db::apply_mutation(tx, &mutation)?;
+            // @cpt-begin:cpt-noter-algo-core-agents-write:p1:inst-write-shares
+            if share.is_some() {
+                validate_budget_total(tx)?;
+            }
+            // @cpt-end:cpt-noter-algo-core-agents-write:p1:inst-write-shares
+            Ok(((), vec![change]))
+        })?;
         // @cpt-begin:cpt-noter-flow-core-agents-create:p1:inst-updated-result
         self.publish_agents([row.id.as_str()])?;
         let agent = self.agent_view(&row.id)?.ok_or_else(not_found)?;
         Ok(AgentMutation {
             agent,
-            change_id: written.change_id,
+            change_id: written
+                .change_ids
+                .into_iter()
+                .next()
+                .ok_or_else(|| internal("the agent update logged nothing"))?,
         })
         // @cpt-end:cpt-noter-flow-core-agents-create:p1:inst-updated-result
         // @cpt-end:cpt-noter-flow-core-agents-runtime-fix:p1:inst-fix-return
@@ -1116,17 +1208,16 @@ impl Core {
         ctx: &CommandCtx,
         args: AgentIdArgs,
     ) -> Result<DeleteResult, CoreError> {
+        let _files = lock(&self.agent_skill_files);
         // @cpt-begin:cpt-noter-flow-core-agents-council:p1:inst-council-remove
         let row = self.agent_row(&args.agent_id)?;
         if row.builtin {
             // A built-in agent can be disabled, not removed.
             return Err(invalid("agent_id", ValidationRule::InvalidFormat));
         }
-        let dir = self
-            .skill_file(&row)?
-            .parent()
-            .map(PathBuf::from)
-            .ok_or_else(not_found)?;
+        let file = self.skill_file(&row)?;
+        settle_skill_file(&file, row.skill_rev)?;
+        let dir = file.parent().map(PathBuf::from).ok_or_else(not_found)?;
         let archived = self.data_dir.join(ROLES).join(".archive").join(format!(
             "{}-{}",
             row.id,
@@ -1202,8 +1293,10 @@ impl Core {
     // @cpt-dod:cpt-noter-dod-core-agents-skills-status:p1
     pub(crate) fn agent_skill(&self, args: AgentIdArgs) -> Result<AgentSkill, CoreError> {
         // @cpt-begin:cpt-noter-flow-core-agents-skill:p1:inst-skill-read
+        let _files = lock(&self.agent_skill_files);
         let row = self.agent_row(&args.agent_id)?;
         let file = self.skill_file(&row)?;
+        settle_skill_file(&file, row.skill_rev)?;
         let (body_md, missing) = match std::fs::read_to_string(&file) {
             Ok(body) => (body, false),
             // @cpt-begin:cpt-noter-flow-core-agents-skill:p1:inst-skill-missing
@@ -1256,26 +1349,25 @@ impl Core {
         summary: Option<String>,
         body: String,
     ) -> Result<AgentSkill, CoreError> {
+        let _files = lock(&self.agent_skill_files);
         let row = self.agent_row(&agent_id)?;
         let file = self.skill_file(&row)?;
+        settle_skill_file(&file, row.skill_rev)?;
         // @cpt-begin:cpt-noter-algo-core-agents-skill-write:p1:inst-file-rev
         if rev.is_some_and(|r| r.0 != row.skill_rev) {
             return Err(conflict(row.skill_rev));
         }
         // @cpt-end:cpt-noter-algo-core-agents-skill-write:p1:inst-file-rev
         // @cpt-begin:cpt-noter-algo-core-agents-skill-write:p1:inst-file-stage
-        // One staging file per save, so concurrent saves never rename each other's text.
-        let staged = file.with_extension(format!("md.{}.tmp", ulid::Ulid::generate()));
+        let staged = file.with_extension("md.tmp");
         file.parent()
             .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::write(&staged, &body))
+            .and_then(|()| stage_file(&staged, body.as_bytes()))
             .map_err(internal)?;
         // @cpt-end:cpt-noter-algo-core-agents-skill-write:p1:inst-file-stage
         let summary = summary.unwrap_or_else(|| format!("Edited the {} skill", row.name));
         let meta = self.change_meta(ctx, summary, "agent_skill_save");
         let (id, after, from, to) = (row.id.clone(), body.clone(), staged.clone(), file.clone());
-        let replaced = std::sync::Arc::new(Mutex::new(None::<String>));
-        let previous = replaced.clone();
         // @cpt-begin:cpt-noter-algo-core-agents-skill-write:p1:inst-file-commit
         let committed = self.store().write_with(meta, move |tx| {
             let current: Option<(u32, String)> = tx
@@ -1295,10 +1387,17 @@ impl Core {
                 [&id, &after],
             )
             .map_err(internal)?;
-            // The rename is atomic; the previous body stays in the change row for Undo, with
-            // its revision, so an undone save is a revision of its own again.
+            let previous = optional_file(&to).map_err(internal)?;
+            let pending = PendingSkill {
+                rev: current,
+                previous,
+            };
+            let journal = serde_json::to_vec(&pending).map_err(internal)?;
+            let journal_stage = to.with_extension("md.pending.tmp");
+            stage_file(&journal_stage, &journal).map_err(internal)?;
+            std::fs::rename(&journal_stage, to.with_extension("md.pending")).map_err(internal)?;
+            // On restart the database revision says whether the replacement committed.
             std::fs::rename(&from, &to).map_err(internal)?;
-            *lock(&previous) = Some(before.clone());
             let logged = Logged {
                 entity_type: "agent",
                 entity_id: id,
@@ -1314,17 +1413,26 @@ impl Core {
         });
         // @cpt-end:cpt-noter-algo-core-agents-skill-write:p1:inst-file-commit
         // @cpt-begin:cpt-noter-algo-core-agents-skill-write:p1:inst-file-failure
-        let committed = committed.inspect_err(|_| {
-            match lock(&replaced).take() {
-                // The commit failed after the replace: the last committed body comes back.
-                Some(before) => {
-                    let _ = std::fs::write(&file, before);
-                }
-                None => {
-                    let _ = std::fs::remove_file(&staged);
+        let rev = committed
+            .as_ref()
+            .map_or(row.skill_rev, |saved| saved.value);
+        if let Err(e) = settle_skill_file(&file, rev) {
+            self.log(crate::object(json!({
+                "level": "warn", "module": "agents", "step": "recover_skill", "code": e.code
+            })));
+        }
+        if committed.is_err() {
+            for path in [staged, file.with_extension("md.pending.tmp")] {
+                if let Err(e) = std::fs::remove_file(path) {
+                    if e.kind() != ErrorKind::NotFound {
+                        self.log(crate::object(json!({
+                            "level": "warn", "module": "agents", "step": "clean_skill_stage"
+                        })));
+                    }
                 }
             }
-        })?;
+        }
+        let committed = committed?;
         // @cpt-end:cpt-noter-algo-core-agents-skill-write:p1:inst-file-failure
         // @cpt-begin:cpt-noter-algo-core-agents-skill-write:p1:inst-file-return
         // @cpt-begin:cpt-noter-flow-core-agents-skill:p1:inst-skill-result
@@ -1373,40 +1481,6 @@ impl Core {
             defaults,
         };
         Ok(select(&snap, &self.accounts.view(), &conditions))
-    }
-
-    /// `account_bind_agents`: switch existing agents to the account, under the caller's batch.
-    /// An unknown agent is `not_found` before anything is written.
-    pub(crate) fn bind_agents_runtime(
-        &self,
-        meta: noter_db::ChangeMeta,
-        ids: &[AgentId],
-        provider: AccountProvider,
-    ) -> Result<(), CoreError> {
-        let rows = self.agents_snapshot()?.rows;
-        if ids
-            .iter()
-            .any(|id| !rows.iter().any(|r| r.id == id.as_str()))
-        {
-            return Err(not_found());
-        }
-        if ids.is_empty() {
-            return Ok(());
-        }
-        let runtime = column(&account_runtime(provider));
-        let mutations = ids
-            .iter()
-            .map(|id| Mutation {
-                entity_type: "agent",
-                table: "agents",
-                id: id.0.clone(),
-                base_rev: None,
-                bump_rev: true,
-                values: vec![("runtime", runtime.clone())],
-            })
-            .collect();
-        self.store().write_batch(mutations, meta)?;
-        self.publish_agents(ids.iter().map(AgentId::as_str))
     }
 
     /// D4, from the post-call pipeline: the agent stops running on this call type, logged and
