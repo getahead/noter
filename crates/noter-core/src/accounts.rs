@@ -431,12 +431,13 @@ impl Accounts {
             .map(drop)
     }
 
-    /// One undoable change: the account's `default_for_new_agents`.
-    pub(crate) fn set_default(
+    /// One undoable batch for the selected agents and their account's default preference.
+    pub(crate) fn bind_agents(
         &self,
         meta: ChangeMeta,
         provider: AccountProvider,
         default_for_new_agents: bool,
+        agent_ids: Vec<AgentId>,
     ) -> Result<ChangeId, CoreError> {
         let mut state = lock(&self.state);
         let Some(connection) = state.connections.get(&provider) else {
@@ -453,7 +454,19 @@ impl Accounts {
                 ..connection.clone()
             },
         );
-        self.write_connections(&mut state, meta, connections)
+        let before = to_value(&state.connections)?;
+        let after = to_value(&connections)?;
+        let written = self.store.write_with(meta, move |tx| {
+            let mut changes = crate::agents::bind_agents_runtime(tx, &agent_ids, provider)?;
+            changes.push(crate::settings::put(tx, ROW, &before, &after, None)?);
+            Ok(((), changes))
+        })?;
+        state.connections = connections;
+        written
+            .change_ids
+            .into_iter()
+            .last()
+            .ok_or_else(|| crate::internal("the account binding logged nothing"))
     }
 
     /// Reads the metadata again after History restored the row.

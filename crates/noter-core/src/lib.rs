@@ -226,6 +226,8 @@ pub struct Core {
     capture_guard: tokio::sync::watch::Sender<noter_jobs::CaptureGuardState>,
     /// `noter.db`, `logs/`, `audio/` and the user's `skills/` live here.
     data_dir: std::path::PathBuf,
+    /// Orders skill-file writes and recovery against History and agent removal.
+    agent_skill_files: Mutex<()>,
     log: log::Logger,
     /// The app snapshot's slices, kept whole; a window's snapshot is a copy.
     app: Mutex<AppSnapshot>,
@@ -532,6 +534,7 @@ impl Core {
             jobs,
             capture_guard,
             data_dir: data_dir.to_path_buf(),
+            agent_skill_files: Mutex::new(()),
             log,
             app: Mutex::new(snapshot),
             hubs: Mutex::new(vec![]),

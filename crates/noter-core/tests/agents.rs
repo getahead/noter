@@ -363,7 +363,8 @@ async fn cpt_noter_seq_agents_add_agent() {
         agent(&w, "agt_frontend").await.runtime,
         RuntimeChoice::ClaudeApiKey
     );
-    w.core
+    let bound = w
+        .core
         .account_bind_agents(&main(), bind(vec![id("agt_frontend")]))
         .await
         .unwrap();
@@ -382,6 +383,21 @@ async fn cpt_noter_seq_agents_add_agent() {
         .await
         .unwrap();
     assert_eq!(finance.agent.runtime, RuntimeChoice::ChatgptAccount);
+    w.core
+        .change_undo(
+            &main(),
+            UndoArgs {
+                target: UndoTarget::Change {
+                    change_id: bound.change_id,
+                },
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        agent(&w, "agt_frontend").await.runtime,
+        RuntimeChoice::ClaudeApiKey
+    );
 }
 
 // cpt-noter-seq-agents-tune-council: Designer leaves 1:1 only; reorder; fused live and parallel
@@ -827,7 +843,7 @@ async fn a_skill_save_is_versioned_and_a_failed_replace_keeps_the_last_saved_bod
     let undone = w.core.agent_skill_get(&main(), pm.clone()).await.unwrap();
     assert_eq!(undone.rev, first.rev);
 
-    // Undoing an unrelated edit leaves a skill file the user deleted missing.
+    // Undoing an unrelated edit leaves the user's direct file edit alone.
     let renamed = update(
         &w,
         "agt_pm",
@@ -838,11 +854,29 @@ async fn a_skill_save_is_versioned_and_a_failed_replace_keeps_the_last_saved_bod
     )
     .await
     .unwrap();
-    std::fs::remove_file(dir.path().join("skills/roles/pm/SKILL.md")).unwrap();
+    std::fs::write(&file, "# Edited outside Noter").unwrap();
     w.core
         .change_undo(
             &main(),
             UndoArgs {
+                target: UndoTarget::Change {
+                    change_id: renamed.change_id.clone(),
+                },
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        "# Edited outside Noter"
+    );
+
+    // Undoing an unrelated edit also leaves a skill file the user deleted missing.
+    std::fs::remove_file(&file).unwrap();
+    w.core
+        .change_redo(
+            &main(),
+            RedoArgs {
                 target: UndoTarget::Change {
                     change_id: renamed.change_id,
                 },
@@ -850,7 +884,151 @@ async fn a_skill_save_is_versioned_and_a_failed_replace_keeps_the_last_saved_bod
         )
         .await
         .unwrap();
-    assert!(!dir.path().join("skills/roles/pm/SKILL.md").exists());
+    assert!(!file.exists());
+}
+
+#[tokio::test]
+async fn reopening_rolls_back_an_interrupted_skill_replace() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = open(dir.path());
+    let pm = AgentIdArgs {
+        agent_id: id("agt_pm"),
+    };
+    let original = w.core.agent_skill_get(&main(), pm.clone()).await.unwrap();
+    drop(w);
+
+    let skill = dir.path().join("skills/roles/pm/SKILL.md");
+    let pending = skill.with_extension("md.pending");
+    std::fs::write(
+        &pending,
+        json!({"rev": original.rev.0, "previous": original.body_md.as_bytes()}).to_string(),
+    )
+    .unwrap();
+    std::fs::write(&skill, "# Interrupted save").unwrap();
+
+    let w = open(dir.path());
+    assert_eq!(w.core.agent_skill_get(&main(), pm).await.unwrap(), original);
+    assert!(!pending.exists());
+}
+
+#[tokio::test]
+async fn account_binding_rolls_back_agents_when_the_preference_write_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = open(dir.path());
+    sign_in(&w, AccountProvider::Chatgpt).await;
+    let conn = noter_db::rusqlite::Connection::open(dir.path().join("noter.db")).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER block_account_change BEFORE INSERT ON changes
+         WHEN NEW.reason = 'account_bind_agents' AND NEW.entity_type = 'setting'
+         BEGIN SELECT RAISE(ABORT, 'account write failed'); END;",
+    )
+    .unwrap();
+    w.core
+        .account_bind_agents(
+            &main(),
+            AccountBindArgs {
+                provider: AccountProvider::Chatgpt,
+                agent_ids: vec![id("agt_frontend")],
+                default_for_new_agents: true,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(
+        agent(&w, "agt_frontend").await.runtime,
+        RuntimeChoice::ClaudeApiKey
+    );
+}
+
+#[tokio::test]
+async fn concurrent_agent_shares_cannot_exceed_the_total_cap() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = open(dir.path());
+    let conn = noter_db::rusqlite::Connection::open(dir.path().join("noter.db")).unwrap();
+    conn.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let launched = Arc::new(std::sync::Barrier::new(3));
+    let mut updates = vec![];
+    for name in ["agt_teamlead", "agt_architect"] {
+        let current = agent(&w, name).await;
+        let core = w.core.clone();
+        let launched = launched.clone();
+        let runtime = tokio::runtime::Handle::current();
+        updates.push(std::thread::spawn(move || {
+            launched.wait();
+            runtime.block_on(core.agent_update(
+                &main(),
+                AgentUpdateArgs {
+                    agent_id: current.id,
+                    rev: current.rev,
+                    patch: AgentPatch {
+                        budget_share: Some(current.budget_share + 15),
+                        ..AgentPatch::default()
+                    },
+                },
+            ))
+        }));
+    }
+    launched.wait();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    conn.execute_batch("COMMIT").unwrap();
+    let mut accepted = 0;
+    for update in updates {
+        match update.join().unwrap() {
+            Ok(_) => accepted += 1,
+            Err(error) => assert_eq!(
+                rule(&error),
+                Some(("budget_share".into(), ValidationRule::OutOfRange))
+            ),
+        }
+    }
+    assert_eq!(accepted, 1);
+    assert_eq!(view(&w).await.budget_total_pct, 97);
+}
+
+#[tokio::test]
+async fn undo_cannot_restore_a_share_that_no_longer_fits_the_total_cap() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = open(dir.path());
+    let reduced = update(
+        &w,
+        "agt_teamlead",
+        AgentPatch {
+            budget_share: Some(0),
+            ..AgentPatch::default()
+        },
+    )
+    .await
+    .unwrap();
+    let architect = agent(&w, "agt_architect").await;
+    update(
+        &w,
+        architect.id.as_str(),
+        AgentPatch {
+            budget_share: Some(architect.budget_share + 19),
+            ..AgentPatch::default()
+        },
+    )
+    .await
+    .unwrap();
+
+    let before = view(&w).await;
+    let err = w
+        .core
+        .change_undo(
+            &main(),
+            UndoArgs {
+                target: UndoTarget::Change {
+                    change_id: reduced.change_id,
+                },
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(
+        rule(&err),
+        Some(("budget_share".into(), ValidationRule::OutOfRange))
+    );
+    assert_eq!(view(&w).await.agents, before.agents);
 }
 
 #[tokio::test]

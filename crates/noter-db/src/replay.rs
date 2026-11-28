@@ -35,6 +35,8 @@ pub struct Reversed {
     pub skipped: u32,
     /// The entities whose rows moved, as `(entity_type, entity_id)`; a setting is its key.
     pub touched: Vec<(String, String)>,
+    /// Restored agents or agents whose skill text moved. Only these need a skill file update.
+    pub agent_skills: BTreeSet<String>,
 }
 
 /// Whether a change of this entity can be replayed at all: hotkeys and the setup state live
@@ -250,6 +252,7 @@ fn reverse_tx(
     let mut skipped = 0;
     let mut conflict_skipped = false;
     let mut touched = BTreeSet::new();
+    let mut agent_skills = BTreeSet::new();
     let mut settings_moved = false;
     for latest in &chosen {
         // @cpt-begin:cpt-noter-algo-core-history-undo-replay:p1:inst-replay-check-later
@@ -286,6 +289,16 @@ fn reverse_tx(
             Err(error) => return Err(error),
         }
         settings_moved |= matches!(act, Act::Setting { .. });
+        if latest.entity_type == "agent" {
+            let skill_moved = match &act {
+                Act::Insert { .. } => true,
+                Act::Update { sets, .. } => sets.iter().any(|(field, _)| field == "skill_md"),
+                _ => false,
+            };
+            if skill_moved {
+                agent_skills.insert(latest.entity_id.clone());
+            }
+        }
         match dir {
             Direction::Undo => {
                 // @cpt-begin:cpt-noter-state-core-history-undo-change:p1:inst-st-undo
@@ -333,6 +346,7 @@ fn reverse_tx(
         done,
         skipped,
         touched: touched.into_iter().collect(),
+        agent_skills,
     })
 }
 

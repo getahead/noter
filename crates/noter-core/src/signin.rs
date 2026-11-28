@@ -551,16 +551,20 @@ impl Core {
         // @cpt-end:cpt-noter-flow-core-credentials-privacy-bind-signout:p1:inst-bind-validate
         // @cpt-begin:cpt-noter-flow-core-credentials-privacy-bind-signout:p1:inst-bind-write
         let summary = format!("Set {:?} as the default for new agents", args.provider);
-        let mut meta = self.change_meta(ctx, summary, "account_bind_agents");
-        // The agents' switch and the preference undo together, as one batch.
-        meta.batch_id = Some(BatchId::new(format!("bat_{}", ulid::Ulid::generate())));
-        self.bind_agents_runtime(meta.clone(), &args.agent_ids, args.provider)?;
-        let change_id =
-            self.accounts
-                .set_default(meta, args.provider, args.default_for_new_agents)?;
+        let meta = self.change_meta(ctx, summary, "account_bind_agents");
+        let mut ids = args.agent_ids;
+        ids.sort_unstable_by(|left, right| left.as_str().cmp(right.as_str()));
+        ids.dedup();
+        let change_id = self.accounts.bind_agents(
+            meta,
+            args.provider,
+            args.default_for_new_agents,
+            ids.clone(),
+        )?;
         // @cpt-end:cpt-noter-flow-core-credentials-privacy-bind-signout:p1:inst-bind-write
         // @cpt-begin:cpt-noter-flow-core-credentials-privacy-bind-signout:p1:inst-bind-return
         let accounts = self.accounts.observe(None);
+        self.publish_agents(ids.iter().map(AgentId::as_str))?;
         Ok(AccountBindResult {
             accounts,
             change_id,
