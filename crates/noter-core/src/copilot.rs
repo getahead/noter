@@ -349,7 +349,10 @@ impl Core {
         }
         let stamped = self.publish(event_names::COPILOT_STATUS, &mut status);
         app.copilot = Some(stamped.clone());
+        drop(app);
         // shortcut: the card stream's `Status` message comes with the card half's hub.
+        // The menu bar's Mute Copilot check and muted glyph follow the status.
+        self.refresh_tray();
         stamped
         // @cpt-end:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-return
     }

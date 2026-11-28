@@ -406,6 +406,19 @@ fn every_menu_item_runs_its_command_with_the_live_call() {
             "window_navigate",
             json!({ "target": { "type": "last_summary" } }),
         ),
+        // cpt-noter-seq-menu-bar-mute-copilot: unchecked mutes this call, checked unmutes.
+        (
+            TrayAction::MuteCopilot,
+            false,
+            "copilot_mute",
+            json!({ "call_id": call, "scope": { "type": "this_call" } }),
+        ),
+        (
+            TrayAction::MuteCopilot,
+            true,
+            "copilot_mute",
+            json!({ "call_id": call, "scope": { "type": "off" } }),
+        ),
         (
             TrayAction::OpenSettings,
             false,

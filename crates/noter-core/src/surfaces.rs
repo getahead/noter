@@ -412,14 +412,19 @@ impl Core {
     /// every second for the clock, the countdowns and the states that change without an event.
     /// It takes the app, settings, hotkeys and downloads locks: no caller may hold one.
     pub fn refresh_tray(&self) {
-        let (capture, hidden, detected, degraded) = {
+        let (capture, hidden, detected, degraded, copilot) = {
             let app = self.app();
             let detected = app.detection.detection.is_some();
+            // Only the live call's status, and only while the copilot flag is on.
+            let copilot = app.copilot.clone().filter(|c| {
+                app.features.copilot && c.call_id.is_some() && c.call_id == app.capture.call_id
+            });
             (
                 app.capture.clone(),
                 app.presenting.hidden,
                 detected,
                 app.degraded.states.clone(),
+                copilot,
             )
         };
         let (privacy, title, layout) = {
@@ -468,6 +473,7 @@ impl Core {
             last_summary: last_summary
                 .as_ref()
                 .map(|s| (s.title.as_str(), s.local_start)),
+            copilot: copilot.as_ref(),
         });
         // @cpt-end:cpt-noter-flow-core-native-surfaces-menu-bar:p1:inst-glyph
         // @cpt-end:cpt-noter-flow-core-native-surfaces-menu-bar:p1:inst-build-menu

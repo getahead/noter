@@ -89,6 +89,16 @@ pub fn tray_command(
             ("app_set_hidden_for_presenting", json!({ "hidden": false }))
         }
         // @cpt-end:cpt-noter-flow-ui-menu-bar-start:p1:inst-case-hide
+        // @cpt-begin:cpt-noter-flow-core-copilot-controls:p1:inst-control-mute
+        // Checked (muted): Unmute; otherwise mute this call, as the mute hotkey does.
+        TrayAction::MuteCopilot => {
+            let scope = if checked { "off" } else { "this_call" };
+            (
+                "copilot_mute",
+                json!({ "call_id": call()?, "scope": { "type": scope } }),
+            )
+        }
+        // @cpt-end:cpt-noter-flow-core-copilot-controls:p1:inst-control-mute
         // @cpt-begin:cpt-noter-flow-ui-menu-bar-check-state:p1:inst-if-finish
         // @cpt-begin:cpt-noter-flow-ui-menu-bar-check-state:p1:inst-finish-setup
         // The first-run window opens at the step where setup stopped.
@@ -109,7 +119,7 @@ pub fn tray_command(
     // @cpt-end:cpt-noter-flow-ui-menu-bar-control-recording:p1:inst-match-item
 }
 
-const ACTIONS: [TrayAction; 21] = [
+const ACTIONS: [TrayAction; 22] = [
     TrayAction::StartDetected,
     TrayAction::FinishSetup,
     TrayAction::KeepRecording,
@@ -128,6 +138,7 @@ const ACTIONS: [TrayAction; 21] = [
     TrayAction::OpenLastSummary,
     TrayAction::HideForPresenting,
     TrayAction::ShowAfterPresenting,
+    TrayAction::MuteCopilot,
     TrayAction::OpenNoter,
     TrayAction::OpenSettings,
     TrayAction::QuitNoter,
@@ -149,7 +160,7 @@ pub fn glyph_image(glyph: TrayGlyph, hidden: bool) -> Image<'static> {
         (TrayGlyph::Paused, false) => tauri::include_image!("icons/tray/paused.png"),
         (TrayGlyph::Paused, true) => tauri::include_image!("icons/tray/paused-hidden.png"),
         // @cpt-begin:cpt-noter-algo-ui-menu-bar-glyph:p1:inst-case-muted
-        // Drawn once the copilot can mute (M4, behind its flag); the core never asks for it yet.
+        // While the live call's copilot is muted (M4, behind its flag).
         (TrayGlyph::CopilotMuted, false) => tauri::include_image!("icons/tray/muted.png"),
         (TrayGlyph::CopilotMuted, true) => tauri::include_image!("icons/tray/muted-hidden.png"),
         // @cpt-end:cpt-noter-algo-ui-menu-bar-glyph:p1:inst-case-muted

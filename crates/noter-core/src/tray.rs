@@ -38,6 +38,8 @@ pub enum TrayAction {
     OpenLastSummary,
     HideForPresenting,
     ShowAfterPresenting,
+    /// **Mute Copilot** in MB-R4 (M4, behind the copilot flag); checked while muted.
+    MuteCopilot,
     OpenNoter,
     OpenSettings,
     QuitNoter,
@@ -115,6 +117,8 @@ pub(crate) struct TrayInputs<'a> {
     pub next_event: Option<(&'a str, i64)>,
     /// The latest call whose outputs are ready: its title and start as a local wall clock (ms).
     pub last_summary: Option<(&'a str, i64)>,
+    /// The live call's copilot status, only while the copilot flag is on (M4).
+    pub copilot: Option<&'a CopilotStatus>,
 }
 
 /// "23:14", or "1:02:03" past an hour.
@@ -197,11 +201,14 @@ pub(crate) fn tray_model(i: &TrayInputs) -> TrayModel {
     // @cpt-begin:cpt-noter-state-ui-menu-bar-status-item:p1:inst-idle-recording
     // @cpt-begin:cpt-noter-state-ui-menu-bar-status-item:p1:inst-recording-paused
     // @cpt-begin:cpt-noter-state-ui-menu-bar-status-item:p1:inst-paused-recording
-    // The muted glyph (inst-case-muted) waits for the copilot (M4, behind its flag).
+    let muted = live && i.copilot.is_some_and(|c| c.muted.is_some());
     let glyph = match phase {
         // @cpt-begin:cpt-noter-algo-ui-menu-bar-glyph:p1:inst-case-paused
         CapturePhase::Paused => TrayGlyph::Paused,
         // @cpt-end:cpt-noter-algo-ui-menu-bar-glyph:p1:inst-case-paused
+        // @cpt-begin:cpt-noter-algo-ui-menu-bar-glyph:p1:inst-case-muted
+        CapturePhase::Starting | CapturePhase::Recording if muted => TrayGlyph::CopilotMuted,
+        // @cpt-end:cpt-noter-algo-ui-menu-bar-glyph:p1:inst-case-muted
         // @cpt-begin:cpt-noter-algo-ui-menu-bar-glyph:p1:inst-case-recording
         CapturePhase::Starting | CapturePhase::Recording => TrayGlyph::Recording,
         // @cpt-end:cpt-noter-algo-ui-menu-bar-glyph:p1:inst-case-recording
@@ -419,7 +426,8 @@ pub(crate) fn tray_model(i: &TrayInputs) -> TrayModel {
     // @cpt-end:cpt-noter-algo-ui-menu-bar-build-menu:p1:inst-mbr3
     entries.push(TrayEntry::Separator);
 
-    // MB-R4: the copilot's items wait for it (M4, behind its flag).
+    // MB-R4; shortcut: of the copilot's items only Mute Copilot (checked while muted, for this
+    // call) so far; Catch Me Up, Ask About This Call… and the ▸ submenu scopes are to come.
     // @cpt-begin:cpt-noter-algo-ui-menu-bar-build-menu:p1:inst-mbr4
     if live {
         let recording = phase == CapturePhase::Recording;
@@ -430,6 +438,17 @@ pub(crate) fn tray_model(i: &TrayInputs) -> TrayModel {
             recording,
             mark,
         ));
+        // @cpt-begin:cpt-noter-flow-core-copilot-controls:p1:inst-control-mute
+        if let Some(copilot) = i.copilot {
+            entries.push(TrayEntry::Item(TrayItem {
+                action: TrayAction::MuteCopilot,
+                label: "Mute Copilot".into(),
+                enabled: true,
+                checked: Some(copilot.muted.is_some()),
+                key: key(HotkeyAction::MuteCopilot),
+            }));
+        }
+        // @cpt-end:cpt-noter-flow-core-copilot-controls:p1:inst-control-mute
         entries.push(TrayEntry::Separator);
     }
     // @cpt-end:cpt-noter-algo-ui-menu-bar-build-menu:p1:inst-mbr4
@@ -518,6 +537,8 @@ mod tests {
         speakers: usize,
         elapsed_ms: i64,
         last_summary: Option<(&'static str, i64)>,
+        /// The live call's copilot status while the flag is on (M4).
+        copilot: Option<CopilotStatus>,
     }
 
     fn idle() -> State {
@@ -541,6 +562,7 @@ mod tests {
             speakers: 0,
             elapsed_ms: 0,
             last_summary: None,
+            copilot: None,
         }
     }
 
@@ -570,6 +592,7 @@ mod tests {
             now: NOW,
             next_event: None,
             last_summary: s.last_summary,
+            copilot: s.copilot.as_ref(),
         })
     }
 
@@ -932,5 +955,57 @@ mod tests {
         s.capture.title = None;
         let m = model(&s);
         assert_eq!(m.lines()[..2], ["Recording · 01:01", "Cloud, redacted"]);
+    }
+
+    fn copilot(muted: bool) -> CopilotStatus {
+        CopilotStatus {
+            version: StateVersion(2),
+            call_id: Some(CallId::new("call_x")),
+            flag_on: true,
+            single_agent: true,
+            mode: EffectiveMode::CloudRedacted,
+            council: CouncilMode::Fused,
+            muted: muted.then_some(MuteState {
+                scope: MuteScope::ThisCall,
+                until: None,
+            }),
+            budget: BudgetState {
+                spent_usd: 0.0,
+                cap_usd: 1.0,
+                level: BudgetLevel::Ok,
+                on_account: false,
+            },
+            agents: vec![],
+            card_keys: CardKeysState {
+                registered: false,
+                dismiss_keys: false,
+                conflicts: vec![],
+            },
+            listening: true,
+        }
+    }
+
+    // cpt-noter-seq-menu-bar-mute-copilot: Mute Copilot sits in MB-R4 only with the copilot on;
+    // its check and the muted glyph follow `copilot:status`.
+    #[test]
+    fn mute_copilot_follows_the_copilot_status_behind_its_flag() {
+        let mut s = recording();
+        assert!(!menu(&model(&s)).iter().any(|l| l.contains("Mute Copilot")));
+        s.copilot = Some(copilot(false));
+        let shown = model(&s);
+        assert!(menu(&shown).contains(&"[Mute Copilot Ctrl+Alt+Super+K]".to_string()));
+        assert_eq!(shown.glyph, TrayGlyph::Recording);
+        s.copilot = Some(copilot(true));
+        let muted = model(&s);
+        assert!(menu(&muted).contains(&"[✓ Mute Copilot Ctrl+Alt+Super+K]".to_string()));
+        assert_eq!(muted.glyph, TrayGlyph::CopilotMuted);
+        // Paused wins over muted; idle shows neither.
+        s.capture.phase = CapturePhase::Paused;
+        assert_eq!(model(&s).glyph, TrayGlyph::Paused);
+        let mut idle = idle();
+        idle.copilot = Some(copilot(true));
+        let m = model(&idle);
+        assert_eq!(m.glyph, TrayGlyph::Idle);
+        assert!(!menu(&m).iter().any(|l| l.contains("Mute Copilot")));
     }
 }
