@@ -231,6 +231,7 @@ export function useCopilot(bridge: Bridge, o: { callId: string | null; live: boo
   };
   // @cpt-end:cpt-noter-flow-ui-copilot-catch-up-ask:p1:inst-ask-send
   // @cpt-begin:cpt-noter-flow-ui-copilot-card-action:p1:inst-pinned
+  // shortcut: a pin's card is found by its title, since ItemView names no card; upgrade when the contract links them.
   const unpin = async (item: ItemView) => {
     const card = [...(cards?.visible ?? []), ...(cards?.earlier ?? [])].find((c) => c.state === "pinned" && c.title === item.text);
     if (!card) return;
