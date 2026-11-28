@@ -1377,8 +1377,17 @@ impl Core {
     ) -> Result<(), Stop> {
         // @cpt-begin:cpt-noter-algo-core-agents-effective:p1:inst-write-reviews
         let call_type = CallTypeId(head.call_type.clone());
+        // A failed review never fails the call's outputs: errors are logged and the run goes on.
         let council =
-            self.effective_council(&call_type, CouncilPhase::PostCall, &[], head.sensitive)?;
+            match self.effective_council(&call_type, CouncilPhase::PostCall, &[], head.sensitive) {
+                Ok(council) => council,
+                Err(e) => {
+                    self.log(object(json!({
+                    "level": "warn", "module": "postcall", "code": e.code, "step": "role_reviews"
+                })));
+                    return Ok(());
+                }
+            };
         let core = self.this.get().and_then(Weak::upgrade);
         let (Some(core), false, false) = (core, council.agents.is_empty(), packet.items.is_empty())
         else {
@@ -1403,8 +1412,15 @@ impl Core {
             let Ok((agent, review)) = joined else {
                 continue;
             };
-            match review {
-                Ok(g) => rows.extend(self.review_rows(call, &agent, &g)?),
+            match review.map(|g| self.review_rows(call, &agent, &g)) {
+                Ok(Ok(review)) => rows.extend(review),
+                Ok(Err(e)) => {
+                    self.log(object(json!({
+                        "level": "warn", "module": "postcall", "code": e.code,
+                        "agent": agent.agent.id
+                    })));
+                    failure.get_or_insert(e.code);
+                }
                 Err(None) => return Err(Stop::Cancelled),
                 Err(Some(code)) => {
                     self.log(object(json!({
@@ -1420,12 +1436,15 @@ impl Core {
                 code,
                 local_fallback_available: self.local_fallback(),
             },
-            _ => {
-                if !rows.is_empty() {
-                    ctx.commit_batch(rows, vec![], None).await?;
-                }
-                SectionState::Ready
-            }
+            (true, None) => SectionState::Ready,
+            (false, _) => match ctx.commit_batch(rows, vec![], None).await {
+                Ok(_) => SectionState::Ready,
+                Err(Stop::Failed(e)) => SectionState::Failed {
+                    code: e.code,
+                    local_fallback_available: self.local_fallback(),
+                },
+                Err(stop) => return Err(stop),
+            },
         };
         self.postcall.set(call, kind, state.clone());
         self.progress(call, kind, state);
@@ -1470,6 +1489,8 @@ impl Core {
         req.settings.local_only = agent.agent.runtime == RuntimeChoice::Local;
         req.settings.model = Some(agent.agent.model.clone());
         req.settings.effort = agent.agent.effort;
+        // After the call the agent's own permitted tools apply; live ticks get none (`select`).
+        req.settings.tools = agent.agent.tools.clone();
         req.settings.pseudonyms = lock(&self.settings).privacy.pseudonymise_names;
         let done = self.llm().run_once(req).await.map_err(|f| code_of(&f))?;
         let out: RoleReviewOutput =

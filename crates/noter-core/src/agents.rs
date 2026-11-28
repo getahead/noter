@@ -436,6 +436,8 @@ struct Conditions<'a> {
     muted: &'a [AgentId],
     local_only: bool,
     flag: bool,
+    /// Several agents (`FeatureFlags.council`); off is the single-agent copilot (PM-01, D9).
+    council: bool,
     defaults: (CouncilMode, CouncilMode),
 }
 
@@ -476,6 +478,10 @@ fn select(snap: &Snapshot, v: &AccountsView, k: &Conditions<'_>) -> EffectiveCou
         muted: vec![],
     };
     for (order, row) in assigned {
+        if !k.council && !council.agents.is_empty() {
+            // Single-agent copilot: the first eligible agent in council order runs alone.
+            break;
+        }
         let mut agent = view_of(row, order, v);
         if k.muted.iter().any(|m| m.as_str() == row.id) {
             council.muted.push(agent);
@@ -1356,13 +1362,14 @@ impl Core {
                 ),
             )
         };
-        let flag = self.app().features.copilot;
+        let features = self.app().features;
         let conditions = Conditions {
             call_type,
             phase,
             muted,
             local_only: local_mode || local_only,
-            flag,
+            flag: features.copilot,
+            council: features.council,
             defaults,
         };
         Ok(select(&snap, &self.accounts.view(), &conditions))

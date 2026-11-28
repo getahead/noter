@@ -117,6 +117,7 @@ fn conditions<'a>(call_type: &'a CallTypeId, muted: &'a [AgentId]) -> Conditions
         muted,
         local_only: false,
         flag: true,
+        council: true,
         defaults: (CouncilMode::Fused, CouncilMode::Parallel),
     }
 }
@@ -235,4 +236,16 @@ fn a_skill_resets_to_its_role_or_template_text() {
 fn shares_of_the_built_in_roles_leave_room_for_added_agents() {
     let total: u32 = BUILT_IN.iter().map(|r| u32::from(r.budget_share)).sum();
     assert_eq!(total, 82);
+}
+
+#[test]
+fn with_the_council_off_the_first_eligible_agent_runs_alone() {
+    let v = accounts(false);
+    let one = CallTypeId("one_on_one".into());
+    let mut single = conditions(&one, &[]);
+    single.council = false;
+    let council = select(&snapshot(), &v, &single);
+    assert_eq!(ids(&council), ["agt_teamlead"]);
+    // Nothing beyond that one is reported: the paused Architect comes after it.
+    assert!(council.paused.is_empty() && council.muted.is_empty());
 }
