@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.28.0](https://github.com/getahead/noter/compare/v0.27.1...v0.28.0) (2026-11-28)
+
+
+### Features
+
+* **studio:** integrate workflow skill guidance ([#1291](https://github.com/getahead/noter/issues/1291)) ([a394a58](https://github.com/getahead/noter/commit/a394a583dac35a25a07b692a63c8161eb370e052))
+* **transcript:** split stored lines between speakers ([#1292](https://github.com/getahead/noter/issues/1292)) ([98d1d1b](https://github.com/getahead/noter/commit/98d1d1b3443b3b5c631c4cbadc97fade992fee82))
+
+
+### Bug fixes
+
+* **diarization:** safely rerun a call archive ([#1289](https://github.com/getahead/noter/issues/1289)) ([9c4c67e](https://github.com/getahead/noter/commit/9c4c67e62ed1361fb14f960bbbd0bfa26b512c89))
+
 ## [0.27.1](https://github.com/getahead/noter/compare/v0.27.0...v0.27.1) (2026-11-27)
 
 
