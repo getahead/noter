@@ -157,3 +157,33 @@ test.describe("cpt-noter-seq-menu-bar-mute-copilot", () => {
     await expect(cardsIn(page)).toHaveCount(3);
   });
 });
+
+// The deferred card steps of two M1 stories (DECOMPOSITION discrepancy 4): their flag-on proof is M4's.
+test.describe("cpt-noter-seq-floating-panel-display-unplugged", () => {
+  test.skip(!FAKE, "fake world only: qa's m4-copilot-loop covers the real core");
+
+  test("UI — card steps: in the floating panel the same cards keep their numbers, as many as the height fits", async ({ page }) => {
+    const steer = await openCall(page);
+    await expect(cardsIn(page)).toHaveCount(3);
+    await steer.invoke("window_set_call_layout", { preference: "floating" }, "call-screen");
+    await expect(page.locator('[data-region="FP-R4"]')).toBeVisible();
+    await expect(page.locator('[data-region="FP-R2"]')).toContainText("Council");
+    const first = cardsIn(page).first();
+    await expect(first.locator(".cw-num")).toHaveText("1");
+    await expect(first).toHaveAttribute("data-layout", "floating");
+  });
+});
+
+test.describe("cpt-noter-seq-floating-panel-collapse-strip", () => {
+  test.skip(!FAKE, "fake world only: qa's m4-copilot-loop covers the real core");
+
+  test("UI — card steps: the collapsed strip peeks the newest card; its Pin sends card_pin", async ({ page }) => {
+    const steer = await openCall(page);
+    await steer.invoke("window_set_call_layout", { preference: "floating" }, "call-screen");
+    await steer.invoke("window_set_collapsed", { collapsed: true }, "call-screen");
+    const line = page.locator('[data-region="FP-C2"]');
+    await expect(line.locator('[data-variant="peek"]')).toContainText("On 2 Oct");
+    await line.getByRole("button", { name: "Pin" }).click();
+    await expect.poll(() => sent(page, "card_pin")).toEqual([{ card_id: "card_1" }]);
+  });
+});

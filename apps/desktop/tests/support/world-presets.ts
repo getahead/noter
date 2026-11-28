@@ -36,6 +36,12 @@ export function idle(w: World): void {
   });
 }
 
+/** The copilot flag off: the call window's M1 layout, where the transcript fills the window (no council column). */
+export function copilotOff(w: World): void {
+  w.copilot.flag_on = false;
+  if (w.app.copilot) w.app.copilot.flag_on = false;
+}
+
 /** A call app starts using the microphone: the record prompt appears. */
 export function detect(w: World, app: { app_name: string; bundle_id: string }, blocked: CallDetection["blocked"] = null): CallDetection {
   const at = Date.now();
