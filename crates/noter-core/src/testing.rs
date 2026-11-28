@@ -341,9 +341,11 @@ pub fn effective_council(
     core.effective_council(call_type, phase, muted, local_only)
 }
 
-/// Turns the copilot flag on or off, as a build with the copilot enabled would.
+/// Turns the copilot and its council (several agents) on or off, as a build with them would.
 pub fn set_copilot_flag(core: &Core, on: bool) {
-    crate::lock(&core.app).features.copilot = on;
+    let features = &mut crate::lock(&core.app).features;
+    features.copilot = on;
+    features.council = on;
 }
 
 /// The post-call pipeline's D4 switch-off for one agent and call type, logged and undoable.
