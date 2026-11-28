@@ -1,4 +1,3 @@
-// @cpt-dod:cpt-noter-dod-core-agents-validation:p1
 use super::*;
 
 fn cli(tool: CliTool, installed: bool) -> CliInfo {
