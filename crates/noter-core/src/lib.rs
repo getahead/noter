@@ -3,6 +3,7 @@
 //! Every later feature plugs its service in through [`CoreDeps`] and this crate.
 
 mod accounts;
+mod agents;
 mod app;
 mod archive;
 mod ask;
@@ -410,6 +411,12 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "pending archive transcript file",
         sql: include_str!("../migrations/0017_archive_file_pending.sql"),
     },
+    Migration {
+        owner: "noter-core",
+        version: 18,
+        name: "agents and council modes",
+        sql: include_str!("../migrations/0018_agents.sql"),
+    },
 ];
 
 impl Core {
@@ -562,6 +569,7 @@ impl Core {
         core.check_index();
         core.start_hotkeys().map_err(BootError::Load)?;
         core.retry_audio_removals();
+        core.seed_agents().map_err(BootError::Load)?;
         core.init_call_window();
         core.refresh_tray();
         Ok(core)

@@ -153,9 +153,9 @@ async fn the_scope_check_runs_before_the_core() {
     assert_eq!(ok["banners"], json!([]));
     let later = dispatch_json(
         &core,
-        &from(WindowLabel::Main),
-        "agents_get",
-        json!({}),
+        &from(WindowLabel::Settings),
+        "storage_move",
+        json!({ "path": null }),
         None,
     )
     .await;

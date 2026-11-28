@@ -327,3 +327,37 @@ pub async fn mcp_run_under(
         "the run did not start a tool server",
     ))
 }
+
+pub use crate::agents::{CouncilAgent, CouncilPhase, EffectiveCouncil};
+
+/// The effective council the copilot loop and the post-call reviews read (core-agents).
+pub fn effective_council(
+    core: &Core,
+    call_type: &noter_protocol::CallTypeId,
+    phase: CouncilPhase,
+    muted: &[noter_protocol::AgentId],
+    local_only: bool,
+) -> Result<EffectiveCouncil, CoreError> {
+    core.effective_council(call_type, phase, muted, local_only)
+}
+
+/// Turns the copilot flag on or off, as a build with the copilot enabled would.
+pub fn set_copilot_flag(core: &Core, on: bool) {
+    crate::lock(&core.app).features.copilot = on;
+}
+
+/// The post-call pipeline's D4 switch-off for one agent and call type, logged and undoable.
+pub fn switch_agent_off(core: &Core, agent: &str, call_type: &str) -> Result<(), CoreError> {
+    core.switch_agent_off(agent, call_type)
+}
+
+/// Replaces the registry with the world's agents and council modes (the harness empties the
+/// `agents` and `council_modes` tables first). A `switched_off` status seeds that switch-off.
+pub fn seed_agents(core: &Core, view: &noter_protocol::model::AgentsView) -> Result<(), CoreError> {
+    core.seed_agent_views(view)
+}
+
+/// Deletes an agent's skill file, for the "skill file missing" path.
+pub fn remove_skill_file(core: &Core, agent: &noter_protocol::AgentId) -> Result<(), CoreError> {
+    core.remove_skill_file(agent)
+}

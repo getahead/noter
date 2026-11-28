@@ -224,6 +224,7 @@ impl Core {
                     settings_keys.insert(id.clone());
                 }
                 "glossary" => glossary = true,
+                "agent" => self.agent_reversed(id)?,
                 // @cpt-begin:cpt-noter-flow-core-items-today-tick:p1:inst-tick-undo
                 "item" => {
                     if let Some(item) = self.item_view(id)? {
@@ -503,7 +504,7 @@ fn change_row(r: Raw) -> Result<ChangeRow, CoreError> {
         "item" => EntityKind::Item,
         "summary" => EntityKind::Summary,
         "topic" => EntityKind::Topic,
-        "agent" => EntityKind::Agent,
+        "agent" | "council_mode" => EntityKind::Agent,
         "source" => EntityKind::Source,
         "glossary" => EntityKind::Glossary,
         "setting" => EntityKind::Setting,
