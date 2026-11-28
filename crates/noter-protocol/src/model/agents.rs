@@ -21,6 +21,12 @@ pub enum AgentStatus {
     SwitchedOff {
         call_type: CallTypeId,
         after_calls: u16,
+        /// 0..100: the share of its cards dismissed over those calls.
+        dismissed_pct: u8,
+        /// The logged switch, for Undo; `None` when History no longer has it.
+        change_id: Option<ChangeId>,
+        /// The one-time notice was shown (`agent_switched_off_ack`).
+        acknowledged: bool,
     },
     Disabled,
 }
@@ -148,6 +154,26 @@ pub struct AgentsReorderArgs {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct AgentShare {
+    pub agent_id: AgentId,
+    pub rev: Rev,
+    /// 0..100.
+    pub budget_share: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct AgentSharesArgs {
+    pub shares: Vec<AgentShare>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct AgentSharesMutation {
+    pub agents: AgentsView,
+    /// One History batch: Undo restores every share.
+    pub batch_id: BatchId,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct AgentSkill {
     pub agent_id: AgentId,
     pub rev: Rev,
@@ -155,6 +181,50 @@ pub struct AgentSkill {
     pub is_default: bool,
     /// The skill file is missing on disk.
     pub missing: bool,
+    /// Set by save, reset and import: History's Undo brings the previous version back.
+    pub change_id: Option<ChangeId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct AgentCallTypeArgs {
+    pub agent_id: AgentId,
+    pub call_type: CallTypeId,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum SkillVersionKind {
+    /// The shipped text of a built-in agent or a template; a reset adds another.
+    BuiltIn,
+    UserEdit,
+    Imported,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct AgentSkillVersion {
+    pub rev: Rev,
+    pub kind: SkillVersionKind,
+    pub created_at: TimestampMs,
+    pub current: bool,
+}
+
+/// Newest first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct AgentSkillVersions {
+    pub agent_id: AgentId,
+    pub versions: Vec<AgentSkillVersion>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct AgentSkillVersionArgs {
+    pub agent_id: AgentId,
+    pub rev: Rev,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct AgentSkillVersionBody {
+    pub version: AgentSkillVersion,
+    pub body_md: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]

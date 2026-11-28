@@ -176,7 +176,63 @@
     "council": [
       {
         "agents": [],
+        "call_type": "one_on_one",
+        "live": "fused",
+        "post_call": "parallel"
+      },
+      {
+        "agents": [],
+        "call_type": "standup",
+        "live": "fused",
+        "post_call": "parallel"
+      },
+      {
+        "agents": [
+          "agt_pm",
+          "agt_architect",
+          "agt_designer",
+          "agt_backend",
+          "agt_frontend",
+          "agt_teamlead"
+        ],
         "call_type": "planning",
+        "live": "fused",
+        "post_call": "parallel"
+      },
+      {
+        "agents": [],
+        "call_type": "presentation_demo",
+        "live": "fused",
+        "post_call": "parallel"
+      },
+      {
+        "agents": [
+          "agt_pm",
+          "agt_architect",
+          "agt_designer",
+          "agt_backend",
+          "agt_frontend",
+          "agt_teamlead"
+        ],
+        "call_type": "cross_team",
+        "live": "fused",
+        "post_call": "parallel"
+      },
+      {
+        "agents": [],
+        "call_type": "vendor",
+        "live": "fused",
+        "post_call": "parallel"
+      },
+      {
+        "agents": [],
+        "call_type": "interview",
+        "live": "fused",
+        "post_call": "parallel"
+      },
+      {
+        "agents": [],
+        "call_type": "incident",
         "live": "fused",
         "post_call": "parallel"
       }
@@ -323,7 +379,7 @@
       "transcription_language": null,
       "version": 1
     },
-    "contract_version": "2.40",
+    "contract_version": "2.41",
     "copilot": {
       "agents": [
         {
