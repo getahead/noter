@@ -852,7 +852,6 @@ impl Core {
 
     // @cpt-flow:cpt-noter-flow-core-agents-create:p1
     // @cpt-algo:cpt-noter-algo-core-agents-write:p1
-    // @cpt-dod:cpt-noter-dod-core-agents-registry:p1
     pub(crate) fn create_agent(
         &self,
         ctx: &CommandCtx,
