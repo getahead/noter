@@ -1,21 +1,30 @@
 // Responsibilities from the core native surfaces feature.
 use super::*;
-use noter_core::{TrayAction, TrayEntry, TrayGlyph, TrayModel};
+use noter_core::{TrayAction, TrayEntry, TrayGlyph, TrayItem, TrayModel};
 use noter_protocol::model::NavTarget;
+use noter_protocol::CallTypeId;
 use noter_protocol::PermissionKind;
 use tauri::image::Image;
-use tauri::menu::{CheckMenuItem, MenuItem, MenuItemKind, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
 
 /// The core command a menu bar item runs, with its arguments from the current snapshot; `None`
 /// when the item needs a call that is gone, or is the host's own (Quit Noter). `checked` is the
-/// item's checkmark as the menu showed it.
+/// item's checkmark as the menu showed it; `call_type` is the live call's type (**For All
+/// <Type> Calls**).
 pub fn tray_command(
     action: TrayAction,
     checked: bool,
     snap: &AppSnapshot,
+    call_type: Option<&CallTypeId>,
 ) -> Option<(&'static str, Value)> {
     let call = || snap.capture.call_id.clone();
     let navigate = |target: Option<NavTarget>| ("window_navigate", json!({ "target": target }));
+    let mute = |scope: Value| {
+        Some((
+            "copilot_mute",
+            json!({ "call_id": call()?, "scope": scope }),
+        ))
+    };
     // @cpt-begin:cpt-noter-flow-ui-menu-bar-control-recording:p1:inst-match-item
     // @cpt-begin:cpt-noter-flow-ui-menu-bar-start:p1:inst-match-start
     Some(match action {
@@ -90,14 +99,11 @@ pub fn tray_command(
         }
         // @cpt-end:cpt-noter-flow-ui-menu-bar-start:p1:inst-case-hide
         // @cpt-begin:cpt-noter-flow-core-copilot-controls:p1:inst-control-mute
-        // Checked (muted): Unmute; otherwise mute this call, as the mute hotkey does.
-        TrayAction::MuteCopilot => {
-            let scope = if checked { "off" } else { "this_call" };
-            (
-                "copilot_mute",
-                json!({ "call_id": call()?, "scope": { "type": scope } }),
-            )
-        }
+        TrayAction::CatchMeUp => ("copilot_catch_up", json!({ "call_id": call()? })),
+        TrayAction::MuteTenMinutes => mute(json!({ "type": "for_minutes", "minutes": 10 }))?,
+        TrayAction::MuteThisCall => mute(json!({ "type": "this_call" }))?,
+        TrayAction::MuteCallType => mute(json!({ "type": "call_type", "call_type": call_type? }))?,
+        TrayAction::Unmute => mute(json!({ "type": "off" }))?,
         // @cpt-end:cpt-noter-flow-core-copilot-controls:p1:inst-control-mute
         // @cpt-begin:cpt-noter-flow-ui-menu-bar-check-state:p1:inst-if-finish
         // @cpt-begin:cpt-noter-flow-ui-menu-bar-check-state:p1:inst-finish-setup
@@ -119,7 +125,7 @@ pub fn tray_command(
     // @cpt-end:cpt-noter-flow-ui-menu-bar-control-recording:p1:inst-match-item
 }
 
-const ACTIONS: [TrayAction; 22] = [
+const ACTIONS: [TrayAction; 26] = [
     TrayAction::StartDetected,
     TrayAction::FinishSetup,
     TrayAction::KeepRecording,
@@ -138,7 +144,11 @@ const ACTIONS: [TrayAction; 22] = [
     TrayAction::OpenLastSummary,
     TrayAction::HideForPresenting,
     TrayAction::ShowAfterPresenting,
-    TrayAction::MuteCopilot,
+    TrayAction::CatchMeUp,
+    TrayAction::Unmute,
+    TrayAction::MuteTenMinutes,
+    TrayAction::MuteThisCall,
+    TrayAction::MuteCallType,
     TrayAction::OpenNoter,
     TrayAction::OpenSettings,
     TrayAction::QuitNoter,
@@ -167,6 +177,10 @@ pub fn glyph_image(glyph: TrayGlyph, hidden: bool) -> Image<'static> {
     }
 }
 
+fn item_shape(i: &TrayItem) -> String {
+    format!("{:?} {:?} {:?}", i.action, i.checked.is_some(), i.key)
+}
+
 /// Two menus with the same items, keys and separators in the same order: the open menu can take
 /// the new texts in place (macOS keeps showing the menu it opened).
 pub fn same_shape(a: &TrayModel, b: &TrayModel) -> bool {
@@ -176,8 +190,10 @@ pub fn same_shape(a: &TrayModel, b: &TrayModel) -> bool {
             .map(|e| match e {
                 TrayEntry::Line(_) => "line".into(),
                 TrayEntry::Separator => "-".into(),
-                TrayEntry::Item(i) => {
-                    format!("{:?} {:?} {:?}", i.action, i.checked.is_some(), i.key)
+                TrayEntry::Item(i) => item_shape(i),
+                TrayEntry::Submenu { label, items } => {
+                    let items: Vec<String> = items.iter().map(item_shape).collect();
+                    format!("{label} [{}]", items.join(", "))
                 }
             })
             .collect()
@@ -322,7 +338,9 @@ impl<R: Runtime> TauriSurfaces<R> {
             let Ok(snap) = core.app_snapshot(&ctx, NoArgs {}).await else {
                 return;
             };
-            let Some((name, args)) = tray_command(action, checked, &snap) else {
+            let call_type = core.copilot_call_type();
+            let Some((name, args)) = tray_command(action, checked, &snap, call_type.as_ref())
+            else {
                 return;
             };
             // @cpt-begin:cpt-noter-flow-ui-menu-bar-start:p1:inst-case-open-call
@@ -402,6 +420,27 @@ impl<R: Runtime> TauriSurfaces<R> {
         true
     }
 
+    /// One item: a checkbox item when it has a checkmark, its id its action's name.
+    fn menu_item(app: &AppHandle<R>, item: &TrayItem) -> tauri::Result<MenuItemKind<R>> {
+        let id = format!("{:?}", item.action);
+        debug_assert!(
+            action_of(&id).is_some(),
+            "tray action {id} has no click handler"
+        );
+        let (label, key) = (&item.label, item.key.as_deref());
+        Ok(match item.checked {
+            Some(checked) => MenuItemKind::Check(CheckMenuItem::with_id(
+                app,
+                id,
+                label,
+                item.enabled,
+                checked,
+                key,
+            )?),
+            None => MenuItemKind::MenuItem(MenuItem::with_id(app, id, label, item.enabled, key)?),
+        })
+    }
+
     pub(super) fn menu(&self, tray: &TrayModel) -> tauri::Result<Menu<R>> {
         let app = &self.app;
         let menu = Menu::new(app)?;
@@ -411,26 +450,13 @@ impl<R: Runtime> TauriSurfaces<R> {
                     menu.append(&MenuItem::new(app, line, false, None::<&str>)?)?;
                 }
                 TrayEntry::Separator => menu.append(&PredefinedMenuItem::separator(app)?)?,
-                TrayEntry::Item(item) => {
-                    let id = format!("{:?}", item.action);
-                    debug_assert!(
-                        action_of(&id).is_some(),
-                        "tray action {id} has no click handler"
-                    );
-                    let (label, key) = (&item.label, item.key.as_deref());
-                    match item.checked {
-                        Some(checked) => menu.append(&CheckMenuItem::with_id(
-                            app,
-                            id,
-                            label,
-                            item.enabled,
-                            checked,
-                            key,
-                        )?)?,
-                        None => {
-                            menu.append(&MenuItem::with_id(app, id, label, item.enabled, key)?)?
-                        }
+                TrayEntry::Item(item) => menu.append(&Self::menu_item(app, item)?)?,
+                TrayEntry::Submenu { label, items } => {
+                    let submenu = Submenu::new(app, label, true)?;
+                    for item in items {
+                        submenu.append(&Self::menu_item(app, item)?)?;
                     }
+                    menu.append(&submenu)?;
                 }
             }
         }
@@ -442,17 +468,30 @@ impl<R: Runtime> TauriSurfaces<R> {
         for (entry, kind) in tray.entries.iter().zip(menu.items()?) {
             match (entry, kind) {
                 (TrayEntry::Line(line), MenuItemKind::MenuItem(i)) => i.set_text(line)?,
-                (TrayEntry::Item(item), MenuItemKind::MenuItem(i)) => {
-                    i.set_text(&item.label)?;
-                    i.set_enabled(item.enabled)?;
-                }
-                (TrayEntry::Item(item), MenuItemKind::Check(i)) => {
-                    i.set_text(&item.label)?;
-                    i.set_enabled(item.enabled)?;
-                    i.set_checked(item.checked == Some(true))?;
+                (TrayEntry::Item(item), kind) => Self::update_item(item, kind)?,
+                (TrayEntry::Submenu { items, .. }, MenuItemKind::Submenu(sub)) => {
+                    for (item, kind) in items.iter().zip(sub.items()?) {
+                        Self::update_item(item, kind)?;
+                    }
                 }
                 _ => {}
             }
+        }
+        Ok(())
+    }
+
+    fn update_item(item: &TrayItem, kind: MenuItemKind<R>) -> tauri::Result<()> {
+        match kind {
+            MenuItemKind::MenuItem(i) => {
+                i.set_text(&item.label)?;
+                i.set_enabled(item.enabled)?;
+            }
+            MenuItemKind::Check(i) => {
+                i.set_text(&item.label)?;
+                i.set_enabled(item.enabled)?;
+                i.set_checked(item.checked == Some(true))?;
+            }
+            _ => {}
         }
         Ok(())
     }

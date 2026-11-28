@@ -136,6 +136,8 @@ pub(crate) struct Copilot {
     council: Mutex<Council>,
     /// shortcut: candidates wait here until the card half's admit entry point merges.
     handed: Mutex<Vec<TickOutput>>,
+    /// The live call's type and its label for the menu bar, readable without `live`.
+    call_type: Mutex<Option<(CallTypeId, Option<String>)>>,
 }
 
 impl WholeState for CopilotStatus {
@@ -396,7 +398,9 @@ impl Core {
             Some(live) => live,
             None => {
                 let started = self.copilot_start(call_id);
-                slot.insert(started)
+                let live = slot.insert(started);
+                self.refresh_call_type(live);
+                live
             }
         };
         if c.sensitive && !live.sensitive {
@@ -452,6 +456,7 @@ impl Core {
 
     // @cpt-begin:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-lifecycle
     fn copilot_stop(&self, live: &mut Live) {
+        *lock(&self.copilot.call_type) = None;
         live.sched.stop();
         live.cancel.cancel();
         if let Some(s) = live.session.take() {
@@ -477,6 +482,27 @@ impl Core {
         app.copilot = Some(stamped);
     }
     // @cpt-end:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-lifecycle
+
+    /// The live call's type, for the menu bar's **For All <Type> Calls**.
+    pub fn copilot_call_type(&self) -> Option<CallTypeId> {
+        lock(&self.copilot.call_type).as_ref().map(|t| t.0.clone())
+    }
+
+    pub(crate) fn copilot_call_type_label(&self) -> Option<String> {
+        lock(&self.copilot.call_type)
+            .as_ref()
+            .and_then(|t| t.1.clone())
+    }
+
+    /// Reads the live call's type again and keeps its label for the menu bar.
+    fn refresh_call_type(&self, live: &mut Live) {
+        let id = self.call_type_of(&live.call_id);
+        let label = (self.call_types_now().call_types.into_iter())
+            .find(|t| t.id == id)
+            .map(|t| t.label);
+        *lock(&self.copilot.call_type) = Some((id.clone(), label));
+        live.call_type = id;
+    }
 
     fn call_type_of(&self, call_id: &CallId) -> CallTypeId {
         let id = call_id.as_str().to_string();
@@ -772,7 +798,7 @@ impl Core {
                 return;
             }
             live.last_tick_ms = self.deps.clock.now().0;
-            live.call_type = self.call_type_of(&live.call_id);
+            self.refresh_call_type(live);
             live.cancel = Cancel::default();
             self.tick_prep(live, &council, batch)
         };
@@ -1122,7 +1148,7 @@ impl Core {
         }
         let now = self.deps.clock.now();
         let (call_type, generation) = self.with_live(args.call_id.as_ref(), |core, live| {
-            live.call_type = core.call_type_of(&live.call_id);
+            core.refresh_call_type(live);
             Ok((live.call_type.clone(), live.generation))
         })?;
         if matches!(&args.scope, MuteScope::CallType { call_type: t } if *t != call_type) {

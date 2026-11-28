@@ -432,6 +432,7 @@ impl Core {
             (s.privacy.mode, s.menu_bar.title, s.call_screen.layout)
         };
         let hotkeys = lock(&self.hotkeys).bindings.clone();
+        let call_type_label = self.copilot_call_type_label();
         let start_blocked = self.start_guard(CapturePhase::Idle).is_err();
         let speakers = capture
             .call_id
@@ -474,6 +475,7 @@ impl Core {
                 .as_ref()
                 .map(|s| (s.title.as_str(), s.local_start)),
             copilot: copilot.as_ref(),
+            call_type_label: call_type_label.as_deref(),
         });
         // @cpt-end:cpt-noter-flow-core-native-surfaces-menu-bar:p1:inst-glyph
         // @cpt-end:cpt-noter-flow-core-native-surfaces-menu-bar:p1:inst-build-menu

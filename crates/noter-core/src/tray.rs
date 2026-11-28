@@ -38,8 +38,13 @@ pub enum TrayAction {
     OpenLastSummary,
     HideForPresenting,
     ShowAfterPresenting,
-    /// **Mute Copilot** in MB-R4 (M4, behind the copilot flag); checked while muted.
-    MuteCopilot,
+    /// MB-R4's copilot items (M4, behind the copilot flag).
+    CatchMeUp,
+    Unmute,
+    /// The **Mute Copilot ▸** options: 10 minutes, this call, every call of its type.
+    MuteTenMinutes,
+    MuteThisCall,
+    MuteCallType,
     OpenNoter,
     OpenSettings,
     QuitNoter,
@@ -62,6 +67,11 @@ pub enum TrayEntry {
     Line(String),
     Item(TrayItem),
     Separator,
+    /// A titled submenu of items (**Mute Copilot ▸**).
+    Submenu {
+        label: String,
+        items: Vec<TrayItem>,
+    },
 }
 
 /// Everything the status item shows.
@@ -119,6 +129,8 @@ pub(crate) struct TrayInputs<'a> {
     pub last_summary: Option<(&'a str, i64)>,
     /// The live call's copilot status, only while the copilot flag is on (M4).
     pub copilot: Option<&'a CopilotStatus>,
+    /// The live call's type as the user reads it ("Planning"); `None` while unclassified.
+    pub call_type_label: Option<&'a str>,
 }
 
 /// "23:14", or "1:02:03" past an hour.
@@ -426,8 +438,8 @@ pub(crate) fn tray_model(i: &TrayInputs) -> TrayModel {
     // @cpt-end:cpt-noter-algo-ui-menu-bar-build-menu:p1:inst-mbr3
     entries.push(TrayEntry::Separator);
 
-    // MB-R4; shortcut: of the copilot's items only Mute Copilot (checked while muted, for this
-    // call) so far; Catch Me Up, Ask About This Call… and the ▸ submenu scopes are to come.
+    // MB-R4. shortcut: **Ask About This Call…** waits for a way to open the call screen with Ask
+    // focused (a contract change); then it joins after Catch Me Up.
     // @cpt-begin:cpt-noter-algo-ui-menu-bar-build-menu:p1:inst-mbr4
     if live {
         let recording = phase == CapturePhase::Recording;
@@ -440,13 +452,58 @@ pub(crate) fn tray_model(i: &TrayInputs) -> TrayModel {
         ));
         // @cpt-begin:cpt-noter-flow-core-copilot-controls:p1:inst-control-mute
         if let Some(copilot) = i.copilot {
-            entries.push(TrayEntry::Item(TrayItem {
-                action: TrayAction::MuteCopilot,
-                label: "Mute Copilot".into(),
+            let catch_up = key(HotkeyAction::CatchMeUp);
+            let mute_key = key(HotkeyAction::MuteCopilot);
+            entries.push(entry(
+                TrayAction::CatchMeUp,
+                "Catch Me Up",
+                recording && !muted,
+                catch_up,
+            ));
+            // Unmute takes one choice: directly in MB-R4 while muted (PM-59).
+            if muted {
+                entries.push(entry(TrayAction::Unmute, "Unmute", true, mute_key.clone()));
+            }
+            let scope = copilot.muted.as_ref().map(|m| &m.scope);
+            let option = |action, label: String, on: bool, key: Option<String>| TrayItem {
+                action,
+                label,
                 enabled: true,
-                checked: Some(copilot.muted.is_some()),
-                key: key(HotkeyAction::MuteCopilot),
-            }));
+                checked: Some(on),
+                key,
+            };
+            let mut items = vec![
+                option(
+                    TrayAction::MuteTenMinutes,
+                    "For 10 Minutes".into(),
+                    matches!(scope, Some(MuteScope::ForMinutes { .. })),
+                    None,
+                ),
+                option(
+                    TrayAction::MuteThisCall,
+                    "For This Call".into(),
+                    matches!(scope, Some(MuteScope::ThisCall)),
+                    mute_key.clone().filter(|_| !muted),
+                ),
+            ];
+            if let Some(kind) = i.call_type_label {
+                items.push(option(
+                    TrayAction::MuteCallType,
+                    format!("For All {kind} Calls"),
+                    matches!(scope, Some(MuteScope::CallType { .. })),
+                    None,
+                ));
+            }
+            if muted {
+                items.push(TrayItem {
+                    checked: None,
+                    ..option(TrayAction::Unmute, "Unmute".into(), false, None)
+                });
+            }
+            entries.push(TrayEntry::Submenu {
+                label: "Mute Copilot".into(),
+                items,
+            });
         }
         // @cpt-end:cpt-noter-flow-core-copilot-controls:p1:inst-control-mute
         entries.push(TrayEntry::Separator);
@@ -539,6 +596,7 @@ mod tests {
         last_summary: Option<(&'static str, i64)>,
         /// The live call's copilot status while the flag is on (M4).
         copilot: Option<CopilotStatus>,
+        call_type_label: Option<&'static str>,
     }
 
     fn idle() -> State {
@@ -563,6 +621,7 @@ mod tests {
             elapsed_ms: 0,
             last_summary: None,
             copilot: None,
+            call_type_label: None,
         }
     }
 
@@ -593,6 +652,7 @@ mod tests {
             next_event: None,
             last_summary: s.last_summary,
             copilot: s.copilot.as_ref(),
+            call_type_label: s.call_type_label,
         })
     }
 
@@ -603,24 +663,30 @@ mod tests {
             .map(|e| match e {
                 TrayEntry::Line(l) => l.clone(),
                 TrayEntry::Separator => "-".into(),
-                TrayEntry::Item(i) => {
-                    let check = match i.checked {
-                        Some(true) => "✓ ",
-                        _ => "",
-                    };
-                    let key = i
-                        .key
-                        .as_deref()
-                        .map(|k| format!(" {k}"))
-                        .unwrap_or_default();
-                    if i.enabled {
-                        format!("[{check}{}{key}]", i.label)
-                    } else {
-                        format!("({}{key})", i.label)
-                    }
+                TrayEntry::Submenu { label, items } => {
+                    let items: Vec<String> = items.iter().map(item_text).collect();
+                    format!("{label} ▸ {}", items.join(" "))
                 }
+                TrayEntry::Item(i) => item_text(i),
             })
             .collect()
+    }
+
+    fn item_text(i: &TrayItem) -> String {
+        let check = match i.checked {
+            Some(true) => "✓ ",
+            _ => "",
+        };
+        let key = i
+            .key
+            .as_deref()
+            .map(|k| format!(" {k}"))
+            .unwrap_or_default();
+        if i.enabled {
+            format!("[{check}{}{key}]", i.label)
+        } else {
+            format!("({}{key})", i.label)
+        }
     }
 
     const SURFACES: [&str; 7] = [
@@ -985,25 +1051,66 @@ mod tests {
         }
     }
 
-    // cpt-noter-seq-menu-bar-mute-copilot: Mute Copilot sits in MB-R4 only with the copilot on;
-    // its check and the muted glyph follow `copilot:status`.
+    fn muted(scope: MuteScope) -> Option<CopilotStatus> {
+        let mut c = copilot(true);
+        c.muted = Some(MuteState { scope, until: None });
+        Some(c)
+    }
+
+    fn mb_r4(m: &TrayModel) -> Vec<String> {
+        let all = menu(m);
+        let at = all
+            .iter()
+            .position(|l| l.starts_with("[Mark Moment"))
+            .unwrap();
+        let end = all[at..].iter().position(|l| l == "-").unwrap() + at;
+        all[at..end].to_vec()
+    }
+
+    // cpt-noter-seq-menu-bar-mute-copilot: MB-R4 carries Catch Me Up, Unmute while muted and the
+    // Mute Copilot submenu only with the copilot on; the ✓ and the muted glyph follow the status.
     #[test]
-    fn mute_copilot_follows_the_copilot_status_behind_its_flag() {
+    fn mb_r4_carries_the_copilot_items_behind_its_flag() {
         let mut s = recording();
-        assert!(!menu(&model(&s)).iter().any(|l| l.contains("Mute Copilot")));
+        assert_eq!(mb_r4(&model(&s)), vec!["[Mark Moment Ctrl+Alt+Super+M]"]);
         s.copilot = Some(copilot(false));
-        let shown = model(&s);
-        assert!(menu(&shown).contains(&"[Mute Copilot Ctrl+Alt+Super+K]".to_string()));
-        assert_eq!(shown.glyph, TrayGlyph::Recording);
-        s.copilot = Some(copilot(true));
-        let muted = model(&s);
-        assert!(menu(&muted).contains(&"[✓ Mute Copilot Ctrl+Alt+Super+K]".to_string()));
-        assert_eq!(muted.glyph, TrayGlyph::CopilotMuted);
-        // Paused wins over muted; idle shows neither.
+        s.call_type_label = Some("Planning");
+        let on = model(&s);
+        assert_eq!(on.glyph, TrayGlyph::Recording);
+        assert_eq!(
+            mb_r4(&on),
+            vec![
+                "[Mark Moment Ctrl+Alt+Super+M]",
+                "[Catch Me Up Ctrl+Alt+Super+C]",
+                "Mute Copilot ▸ [For 10 Minutes] [For This Call Ctrl+Alt+Super+K] [For All Planning Calls]",
+            ]
+        );
+        s.copilot = muted(MuteScope::ThisCall);
+        let off = model(&s);
+        assert_eq!(off.glyph, TrayGlyph::CopilotMuted);
+        assert_eq!(
+            mb_r4(&off),
+            vec![
+                "[Mark Moment Ctrl+Alt+Super+M]",
+                "(Catch Me Up Ctrl+Alt+Super+C)",
+                "[Unmute Ctrl+Alt+Super+K]",
+                "Mute Copilot ▸ [For 10 Minutes] [✓ For This Call] [For All Planning Calls] [Unmute]",
+            ]
+        );
+        s.copilot = muted(MuteScope::ForMinutes { minutes: 10 });
+        assert!(mb_r4(&model(&s))[3].contains("[✓ For 10 Minutes]"));
+        s.copilot = muted(MuteScope::CallType {
+            call_type: CallTypeId("planning".into()),
+        });
+        assert!(mb_r4(&model(&s))[3].contains("[✓ For All Planning Calls]"));
+        // An unclassified call has no type to name: no "For All … Calls".
+        s.call_type_label = None;
+        assert!(!mb_r4(&model(&s))[3].contains("For All"));
+        // Paused wins over muted; idle shows neither the glyph nor the items.
         s.capture.phase = CapturePhase::Paused;
         assert_eq!(model(&s).glyph, TrayGlyph::Paused);
         let mut idle = idle();
-        idle.copilot = Some(copilot(true));
+        idle.copilot = muted(MuteScope::ThisCall);
         let m = model(&idle);
         assert_eq!(m.glyph, TrayGlyph::Idle);
         assert!(!menu(&m).iter().any(|l| l.contains("Mute Copilot")));
