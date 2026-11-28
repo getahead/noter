@@ -35,7 +35,9 @@ import {
   type EventPayloads,
   type FakeWorld,
   type HandoffView,
+  type KeyOutcome,
   type PlaybackState,
+  type RuntimeChoice,
   type StreamEndReason,
   type Transport,
   type WindowLabel,
@@ -104,12 +106,14 @@ export interface HandlerState {
   /** Agents whose skill file is missing on disk (scenarios add ids; a reset or import removes them). */
   missingSkills: Set<string>;
   shareWarningSeen: boolean;
+  /** The account runtime new agents take (`account_bind_agents` with `default_for_new_agents`). */
+  newAgentRuntime: RuntimeChoice | null;
   /** Providers whose personal-use confirmation is recorded; the core keeps it on its one connection until sign-out. */
   personalUse: Set<AccountProvider>;
 }
 
 function createHandlerState(): HandlerState {
-  return { counter: 0, lastCardAction: null, handoffEdits: new Map(), handoffRevs: new Map([["itm_replay", 1]]), handoffTargets: new Map(), handoffGenerating: new Map(), skills: new Map(), missingSkills: new Set(), shareWarningSeen: false, personalUse: new Set() };
+  return { counter: 0, lastCardAction: null, handoffEdits: new Map(), handoffRevs: new Map([["itm_replay", 1]]), handoffTargets: new Map(), handoffGenerating: new Map(), skills: new Map(), missingSkills: new Set(), shareWarningSeen: false, newAgentRuntime: null, personalUse: new Set() };
 }
 
 interface OpenChannel {
@@ -336,6 +340,31 @@ export class FakeCore implements Transport {
     coresByWorld.get(this.world)?.delete(this);
   }
 
+  private handlerCtx(send?: (message: unknown) => void): HandlerCtx<CommandName> {
+    return {
+      window: this.window,
+      world: this.world,
+      fake: this,
+      send,
+      emit: (e: EventName, p: unknown) => this.emit(e, p as never),
+      publish: (e: StateEvent) => this.publish(e),
+    } as unknown as HandlerCtx<CommandName>;
+  }
+
+  /**
+   * A native card key (1–3), for scenarios: as the core, it pins (or dismisses) the visible card
+   * with that number and answers on the card stream with `key_feedback`; `no_card` when no card
+   * has the number. `null` while the card keys are not registered.
+   */
+  cardKey(callId: string, key: number, dismiss: boolean): KeyOutcome | null {
+    if (!this.world.copilot.card_keys.registered) return null;
+    const card = this.world.cards.find((c) => c.call_id === callId && c.number === key && c.state !== "pinned");
+    if (card) void (this.handlers[dismiss ? "card_dismiss" : "card_pin"] as Handler<"card_pin">)({ card_id: card.id }, this.handlerCtx() as never);
+    const outcome: KeyOutcome = !card ? "no_card" : dismiss ? "dismissed" : "pinned";
+    this.push("cards_subscribe", { event: { type: "key_feedback", key, outcome, card_id: card?.id ?? null } });
+    return outcome;
+  }
+
   async invoke(cmd: CommandName, args: unknown, onMessage?: (message: unknown) => void): Promise<unknown> {
     const spec = COMMANDS[cmd];
     if (!spec) throw coreError("not_found", `unknown command ${String(cmd)}`);
@@ -348,17 +377,9 @@ export class FakeCore implements Transport {
     if (forced) throw forced;
     const handler = this.handlers[cmd] as Handler<CommandName> | undefined;
     if (!handler) throw coreError("not_implemented", `fake core has no handler for ${cmd}`);
-    const ctx = {
-      window: this.window,
-      world: this.world,
-      fake: this,
-      send: onMessage,
-      emit: (e: EventName, p: unknown) => this.emit(e, p as never),
-      publish: (e: StateEvent) => this.publish(e),
-    } as unknown as HandlerCtx<CommandName>;
     let result: unknown;
     try {
-      result = await handler(args as never, ctx);
+      result = await handler(args as never, this.handlerCtx(onMessage));
     } catch (e) {
       // The real core reads args as JSON and refuses malformed input with `invalid_input`;
       // a handler crashing on missing fields is the fake's equivalent.

@@ -183,6 +183,8 @@ export function captureHandlers(fake: Core.FakeCore): Core.Handlers {
     const detail = world.call_details.find((d) => d.call.id === a.call_id)?.call;
     for (const c of [row, detail]) if (c) c.privacy = a.sensitive ? "sensitive" : "normal";
     if (detail ?? row) emit("entity:changed", { type: "call", call: (detail ?? row)! });
+    // The live call's copilot goes local with it: the status names the new mode.
+    if (capturing && a.sensitive) shared.copilot(fake, (c) => void (c.mode = "sensitive_local"));
     if (capturing || cap.call_id === a.call_id) return shared.setCapture(fake, { sensitive: a.sensitive });
     if (!row) throw coreError("not_found", `call ${a.call_id}`);
     return cap;

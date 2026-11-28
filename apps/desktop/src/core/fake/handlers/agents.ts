@@ -43,7 +43,7 @@ export function agentsHandlers(fake: Core.FakeCore): Core.Handlers {
     const names = { security_reviewer: "Security reviewer", qa: "QA", customer: "Customer", finance: "Finance", blank: "New agent" } as const;
     const name = a.name?.trim() || names[a.template];
     const base = world.agents.agents[0];
-    const ag: Bindings.AgentView = { ...base, id: newId("agt"), rev: 1, name, badge: "person.crop.circle", builtin: false, enabled: false, order: world.agents.agents.length + 1, tools: [], call_types: [], budget_share: 0, status: { type: "disabled" }, skill_path: `skills/roles/${name.toLowerCase().replace(/\W+/g, "-")}/SKILL.md`, stats: { cards_7d: 0, useful_share: null } };
+    const ag: Bindings.AgentView = { ...base, runtime: fake.handlerState.newAgentRuntime ?? base.runtime, id: newId("agt"), rev: 1, name, badge: "person.crop.circle", builtin: false, enabled: false, order: world.agents.agents.length + 1, tools: [], call_types: [], budget_share: 0, status: { type: "disabled" }, skill_path: `skills/roles/${name.toLowerCase().replace(/\W+/g, "-")}/SKILL.md`, stats: { cards_7d: 0, useful_share: null } };
     world.agents.agents.push(ag);
     emit("entity:changed", { type: "agent", agent: ag });
     return { agent: ag, change_id: shared.logChange(fake, world, { entity: { kind: "agent", id: ag.id, label: ag.name }, summary: `Added agent ${ag.name}` }) };
@@ -55,14 +55,18 @@ export function agentsHandlers(fake: Core.FakeCore): Core.Handlers {
       const rt = world.agents.runtimes.find((r) => r.runtime === a.patch.runtime);
       if (!rt?.available) throw coreError("runtime_unavailable", "runtime", { type: "runtime", runtime: a.patch.runtime, reason: rt?.reason ?? "no_key", fix: null });
     }
+    const before = ag.runtime;
     const share = a.patch.budget_share;
     if (share != null && world.agents.agents.reduce((n, x) => n + (x === ag ? share : x.budget_share), 0) > 100) throw shareError();
     Object.assign(ag, Object.fromEntries(Object.entries(a.patch).filter(([, v]) => v != null)));
     // Ticking a self-switched-off call type again is Turn On.
     if (ag.status.type === "switched_off" && a.patch.call_types?.includes(ag.status.call_type)) ag.status = { type: "ok" };
     ag.rev += 1;
+    // A runtime that is available takes the agent off pause (the one-click fix); Undo brings both back.
+    if (a.patch.runtime) shared.refreshAgents(world);
     emit("entity:changed", { type: "agent", agent: ag });
-    return { agent: ag, change_id: shared.logChange(fake, world, { entity: { kind: "agent", id: ag.id, label: ag.name }, summary: `Changed ${ag.name}` }) };
+    const runtime = a.patch.runtime ? { field: "runtime", before, after: ag.runtime } : {};
+    return { agent: ag, change_id: shared.logChange(fake, world, { entity: { kind: "agent", id: ag.id, label: ag.name }, summary: `Changed ${ag.name}`, ...runtime }) };
   },
   agents_reorder: (a, { world }) => {
     const ids = new Set(world.agents.agents.map((x) => x.id));

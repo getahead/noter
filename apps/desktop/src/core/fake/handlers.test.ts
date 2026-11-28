@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FakeCore } from "./fake-core";
-import { createCore, type AgentMutation, type AgentSharesMutation, type AgentSkill, type AgentSkillVersionBody, type AgentSkillVersions, type AgentView, type AgentsView, type AskMsg, type RoleReview, type CardMutation, type CardsSnapshot, type CopilotStatus, type CaptureState, type ItemView, type LevelsMsg, type TranscriptMsg } from "../bindings";
+import { createCore, type AgentMutation, type AgentSharesMutation, type AgentSkill, type AgentSkillVersionBody, type AgentSkillVersions, type AgentView, type AgentsView, type AskMsg, type CardMsg, type RoleReview, type CardMutation, type CardsSnapshot, type CopilotStatus, type CaptureState, type ItemView, type LevelsMsg, type TranscriptMsg } from "../bindings";
 
 const cores: FakeCore[] = [];
 const core = (window: "main" | "call-screen" | "settings" = "call-screen") => {
@@ -295,6 +295,122 @@ describe("fake core stream and record parity", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(messages.map((m) => m.event.type)).toEqual(["started", "done"]);
     expect(messages.at(-1)?.event).toMatchObject({ answer: { found: false, citations: [], answer_md: "I could not find this in your calls." } });
+  });
+});
+
+describe("fake core copilot parity", () => {
+  const cardStream = async (fake: FakeCore) => {
+    const events: CardMsg["event"][] = [];
+    await fake.invoke("cards_subscribe", { call_id: "call_live" }, (m) => void events.push((m as CardMsg).event));
+    return events;
+  };
+
+  it("answers a card key as the core does: nothing while unregistered, then pin, dismiss and no_card", async () => {
+    const fake = core("call-screen");
+    const events = await cardStream(fake);
+    fake.world.copilot.card_keys.registered = false;
+    expect(fake.cardKey("call_live", 1, false)).toBeNull();
+    fake.world.copilot.card_keys.registered = true;
+    expect(fake.cardKey("call_live", 1, false)).toBe("pinned");
+    expect(fake.world.cards.find((c) => c.id === "card_1")?.state).toBe("pinned");
+    expect(fake.cardKey("call_live", 3, true)).toBe("dismissed");
+    expect(fake.cardKey("call_live", 3, true)).toBe("no_card");
+    expect(events.filter((e) => e.type === "key_feedback")).toEqual([
+      { type: "key_feedback", key: 1, outcome: "pinned", card_id: "card_1" },
+      { type: "key_feedback", key: 3, outcome: "dismissed", card_id: "card_3" },
+      { type: "key_feedback", key: 3, outcome: "no_card", card_id: null },
+    ]);
+  });
+
+  it("streams Catch-up: its first line, then the finished card", async () => {
+    vi.useFakeTimers();
+    const fake = core("call-screen");
+    const events = await cardStream(fake);
+    await fake.invoke("copilot_catch_up", { call_id: "call_live" });
+    await vi.advanceTimersByTimeAsync(800);
+    expect(events.at(-1)).toMatchObject({ type: "added", card: { kind: "catch_up", state: "streaming", body: null } });
+    await vi.advanceTimersByTimeAsync(1_500);
+    const done = events.at(-1);
+    expect(done).toMatchObject({ type: "updated", card: { kind: "catch_up", state: "shown" } });
+    expect(done?.type === "updated" && done.card.body).toBeTruthy();
+  });
+
+  it("expires a shown card when its display time runs out, but not a held one", async () => {
+    vi.useFakeTimers();
+    const fake = core("call-screen");
+    const at = Date.now();
+    const [one, two] = fake.world.cards;
+    Object.assign(one, { expires_at: at + 1_000 });
+    Object.assign(two, { expires_at: at + 1_000, state: "held" });
+    const events = await cardStream(fake);
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(events).toContainEqual({ type: "expired", card_id: one.id, reason: "timeout" });
+    expect(one).toMatchObject({ state: "expired", number: null });
+    expect(two).toMatchObject({ state: "held", number: 2 });
+  });
+
+  it("refuses solicited help while the copilot cannot run", async () => {
+    const fake = core("call-screen");
+    const ask = () => fake.invoke("copilot_catch_up", { call_id: "call_live" });
+    fake.world.app.degraded.states.push({ type: "copilot_off", call_id: "call_live", reason: "sensitive_no_local_model" });
+    await expect(ask()).rejects.toMatchObject({ code: "copilot_off" });
+    fake.world.app.degraded.states.pop();
+    fake.world.copilot.council = "off";
+    await expect(fake.invoke("copilot_ask_about_call", { call_id: "call_live", question: "Who owns it?" })).rejects.toMatchObject({ code: "copilot_off" });
+    fake.world.copilot.council = "fused";
+    fake.world.copilot.budget.level = "paused";
+    await expect(ask()).rejects.toMatchObject({ code: "budget_paused" });
+  });
+
+  it("names the sensitive mode in the status when the live call is made sensitive", async () => {
+    const fake = core("call-screen");
+    const heard: CopilotStatus[] = [];
+    await fake.listen("copilot:status", (p) => void heard.push(p as CopilotStatus));
+    await fake.invoke("capture_set_sensitive", { call_id: "call_live", sensitive: true });
+    expect(heard.at(-1)?.mode).toBe("sensitive_local");
+  });
+
+  it("ends a timed mute by itself", async () => {
+    vi.useFakeTimers();
+    const fake = core("call-screen");
+    const heard: CopilotStatus[] = [];
+    await fake.listen("copilot:status", (p) => void heard.push(p as CopilotStatus));
+    await fake.invoke("copilot_mute", { call_id: "call_live", scope: { type: "for_minutes", minutes: 1 } });
+    expect(heard.at(-1)?.muted).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(heard.at(-1)?.muted).toBeNull();
+  });
+});
+
+describe("fake core agents and credentials", () => {
+  const designer = (fake: FakeCore) => fake.world.agents.agents.find((a) => a.id === "agt_designer")!;
+
+  it("takes a paused agent off pause when its key arrives", async () => {
+    const fake = core("settings");
+    await fake.invoke("api_key_set", { provider: "codex", key: "sk-codex-12345678" });
+    expect(fake.world.agents.runtimes.find((r) => r.runtime === "codex_api_key")).toMatchObject({ available: true, reason: null });
+    expect(designer(fake).status).toEqual({ type: "ok" });
+  });
+
+  it("offers the signed-in account of the same tool as the fix, and the fix can be undone", async () => {
+    const fake = core("main");
+    fake.world.app.accounts.accounts.find((a) => a.provider === "chatgpt")!.cli.installed = true;
+    await fake.invoke("account_use_existing", { provider: "chatgpt", personal_use_confirmed: true });
+    expect(fake.world.agents.runtimes.find((r) => r.runtime === "chatgpt_account")?.available).toBe(true);
+    const agent = designer(fake);
+    expect(agent.status).toMatchObject({ type: "paused", fix: "chatgpt_account" });
+    const fixed = (await fake.invoke("agent_update", { agent_id: agent.id, rev: agent.rev, patch: { runtime: "chatgpt_account" } })) as AgentMutation;
+    expect(fixed.agent).toMatchObject({ runtime: "chatgpt_account", status: { type: "ok" } });
+    await fake.invoke("change_undo", { target: { type: "change", change_id: fixed.change_id } });
+    expect(designer(fake)).toMatchObject({ runtime: "codex_api_key", status: { type: "paused", fix: "chatgpt_account" } });
+  });
+
+  it("creates a new agent on the account that was made the default for new agents", async () => {
+    const fake = core("main");
+    await fake.invoke("account_use_existing", { provider: "claude", personal_use_confirmed: true });
+    await fake.invoke("account_bind_agents", { provider: "claude", agent_ids: [], default_for_new_agents: true });
+    const { agent } = (await fake.invoke("agent_create", { template: "qa", name: null })) as AgentMutation;
+    expect(agent.runtime).toBe("claude_account");
   });
 });
 

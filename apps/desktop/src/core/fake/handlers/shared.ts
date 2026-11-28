@@ -158,6 +158,13 @@ export function isSpeakerChange(row: ChangeRow): boolean {
 // @cpt-algo:cpt-noter-algo-core-history-undo-replay:p1
 export function replayChanges(world: World, rows: ChangeRow[], value: "before" | "after", emit: HandlerCtx<"change_undo">["emit"], fake: FakeCore): void {
   rows.forEach((r) => {
+    const agent = r.entity.kind === "agent" && r.field === "runtime" ? world.agents.agents.find((a) => a.id === r.entity.id) : undefined;
+    if (agent && r[value]) {
+      agent.runtime = r[value] as AgentView["runtime"];
+      agent.rev += 1;
+      refreshAgents(world);
+      emit("entity:changed", { type: "agent", agent });
+    }
     const call = r.entity.kind === "call" && r.field === "title" ? world.calls.find((c) => c.id === r.entity.id) : undefined;
     if (call) {
       call.title = r[value] ?? "";
@@ -480,6 +487,27 @@ export function copilot(fake: FakeCore, change: (c: CopilotStatus) => void): Cop
   change(fake.world.copilot);
   fake.publish("copilot:status");
   return fake.world.copilot;
+}
+
+/** As the core derives them: each runtime's availability from the credentials, and each agent's pause from its runtime. */
+export function refreshAgents(world: World): void {
+  const { keys, accounts } = world.app.accounts;
+  const key = (p: string) => keys.find((k) => k.provider === p)?.status.type === "configured";
+  const account = (p: string) => accounts.find((a) => a.provider === p)?.status.type === "signed_in";
+  const up = { claude_api_key: key("anthropic"), codex_api_key: key("codex"), claude_account: account("claude"), chatgpt_account: account("chatgpt"), local: null };
+  for (const r of world.agents.runtimes) {
+    const ok = up[r.runtime];
+    if (ok) Object.assign(r, { available: true, reason: null });
+    else if (ok === false && r.available) Object.assign(r, { available: false, reason: r.runtime.endsWith("_account") ? "account_signed_out" : "no_key" });
+  }
+  // The one-click fix is the signed-in account of the same tool.
+  const fixes = { claude_api_key: "claude_account", codex_api_key: "chatgpt_account" } as const;
+  for (const ag of world.agents.agents) {
+    if (ag.status.type !== "ok" && ag.status.type !== "paused") continue;
+    const runtime = world.agents.runtimes.find((r) => r.runtime === ag.runtime);
+    const fix = fixes[ag.runtime as keyof typeof fixes];
+    ag.status = !runtime || runtime.available ? { type: "ok" } : { type: "paused", reason: runtime.reason ?? "no_key", fix: fix && up[fix] ? fix : null };
+  }
 }
 
 export const defaultSkill = (a: AgentView) => `---\nname: ${a.name}\n---\n\nYou are the ${a.name} of the council. Ask one question at a time; cite the call.`;

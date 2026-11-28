@@ -163,6 +163,7 @@ export function settingsHandlers(fake: Core.FakeCore): Core.Handlers {
       throw coreError("key_rejected");
     }
     key.status = { type: "configured", verified_at: shared.now() };
+    shared.refreshAgents(world);
     publish("accounts:changed");
     return world.app.accounts;
   },
@@ -170,6 +171,7 @@ export function settingsHandlers(fake: Core.FakeCore): Core.Handlers {
     const key = world.app.accounts.keys.find((k) => k.provider === a.provider);
     if (!key) throw coreError("not_found");
     key.status = { type: "not_set" };
+    shared.refreshAgents(world);
     publish("accounts:changed");
     return world.app.accounts;
   },
@@ -244,6 +246,7 @@ export function settingsHandlers(fake: Core.FakeCore): Core.Handlers {
     if (a.personal_use_confirmed) confirmed().add(a.provider);
     if (a.provider === "claude" && !confirmed().has("claude")) throw coreError("personal_use_not_confirmed");
     acc.status = { type: "signed_in", identity: { email: "you@example.com", plan: a.provider === "claude" ? "Max" : "Plus" }, since: shared.now() };
+    shared.refreshAgents(world);
     publish("accounts:changed");
     return world.app.accounts;
   },
@@ -257,6 +260,9 @@ export function settingsHandlers(fake: Core.FakeCore): Core.Handlers {
       ag.runtime = runtime;
       return { id: ag.id, name: ag.name, badge: ag.badge };
     });
+    if (a.default_for_new_agents) fake.handlerState.newAgentRuntime = runtime;
+    else if (fake.handlerState.newAgentRuntime === runtime) fake.handlerState.newAgentRuntime = null;
+    shared.refreshAgents(world);
     publish("accounts:changed");
     return { accounts: world.app.accounts, change_id: shared.logChange(fake, world, { entity: { kind: "setting", id: "runtimes", label: "Agents' runtime" }, summary: `Moved ${a.agent_ids.length} agents to your ${a.provider} account` }) };
   },
@@ -272,6 +278,8 @@ export function settingsHandlers(fake: Core.FakeCore): Core.Handlers {
     acc.status = { type: "not_signed_in" };
     acc.agents = [];
     confirmed().delete(a.provider);
+    if (fake.handlerState.newAgentRuntime === (a.provider === "claude" ? "claude_account" : "chatgpt_account")) fake.handlerState.newAgentRuntime = null;
+    shared.refreshAgents(world);
     publish("accounts:changed");
     return world.app.accounts;
   },

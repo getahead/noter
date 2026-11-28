@@ -5,12 +5,32 @@ import * as shared from "./shared";
 
 export function copilotHandlers(fake: Core.FakeCore): Core.Handlers {
   const newId = (prefix: string) => shared.nextId(fake, prefix);
+  // A shown card leaves the stack when its display time runs out; held and pinned cards stay.
+  const expire = (card: Bindings.CardView) => {
+    if (card.state !== "shown" || card.number === null || card.expires_at === null || card.expires_at > shared.now()) return;
+    Object.assign(card, { state: "expired", number: null });
+    shared.pushCards(fake, { event: { type: "expired", card_id: card.id, reason: "timeout" } });
+  };
+  // Only display times still ahead are watched: the fixture's cards are a picture of one moment.
+  const watch = (card: Bindings.CardView) => {
+    const left = (card.expires_at ?? 0) - shared.now();
+    if (left > 0 && card.number !== null) fake.later(left, () => expire(card));
+  };
+  // Why no model run may start now, as the core's tick guard answers a solicited request.
+  const guard = (world: Core.FakeCore["world"], callId: string) => {
+    shared.requireLive(world.app.capture, callId);
+    const { muted, council, budget } = world.copilot;
+    const off = world.app.degraded.states.some((d) => d.type === "copilot_off" && d.call_id === callId);
+    if (muted || council === "off" || off) throw coreError("copilot_off");
+    if (budget.level === "paused") throw coreError("budget_paused");
+  };
   return {
   // ── Copilot (draft) ──────────────────────────────────────────────────
   cards_subscribe: (a, { world, fake, send }) => {
     const isLive = world.app.capture.call_id === a.call_id && shared.live(world.app.capture);
     const sub = isLive ? newId("sub") : null;
     if (sub) fake.openChannel(sub, "cards_subscribe", send as (m: unknown) => void, 0);
+    if (sub) world.cards.filter((c) => c.call_id === a.call_id).forEach(watch);
     return {
       subscription_id: sub,
       call_id: a.call_id,
@@ -81,18 +101,24 @@ export function copilotHandlers(fake: Core.FakeCore): Core.Handlers {
     return shared.ack;
   },
   copilot_catch_up: (a, { world, fake }) => {
-    shared.requireLive(world.app.capture, a.call_id);
-    if (world.copilot.muted) throw coreError("copilot_off");
+    guard(world, a.call_id);
     const card: Bindings.CardView = { ...world.cards[0], id: newId("card"), call_id: a.call_id, number: 1, kind: "catch_up", solicited: true, provenance: null, state: "streaming", title: "Last 5 minutes: drawer scope kept at 480 pt; reconnect owner still open.", created_at: shared.now(), used: false };
     fake.later(800, () => {
       world.cards.unshift(card);
       shared.pushCards(fake, { event: { type: "added", card } });
+    });
+    // The first line streams, then the card is completed (a solicited card is never dropped late).
+    fake.later(2_000, () => {
+      Object.assign(card, { state: "shown", body: "Marta asked who owns the reconnect path; nobody took it yet.", expires_at: shared.now() + 90_000 });
+      shared.pushCards(fake, { event: { type: "updated", card } });
+      watch(card);
     });
     return shared.ack;
   },
   copilot_ask_about_call: (a, { world, fake }) => {
     shared.requireLive(world.app.capture, a.call_id);
     if (!a.question.trim()) throw coreError("invalid_input", "question", { type: "validation", field: "question", rule: "required" });
+    guard(world, a.call_id);
     const card: Bindings.CardView = { ...world.cards[0], id: newId("card"), call_id: a.call_id, number: 1, kind: "answer", solicited: true, state: "shown", title: "Dmitri S. owns the replay buffer (VSTOR-9912).", provenance: { type: "this_call", span: { call_id: a.call_id, channel: "sys", t0_ms: 1_361_000, t1_ms: 1_367_000 } }, created_at: shared.now(), used: false };
     fake.later(1200, () => {
       world.cards.unshift(card);
@@ -100,11 +126,18 @@ export function copilotHandlers(fake: Core.FakeCore): Core.Handlers {
     });
     return shared.ack;
   },
-  copilot_mute: (a, { fake }) =>
-    shared.copilot(fake, (c) => {
-      c.muted = a.scope.type === "off" ? null : { scope: a.scope, until: a.scope.type === "for_minutes" ? shared.now() + a.scope.minutes * shared.MIN : null };
-      c.card_keys.registered = c.muted === null && shared.live(fake.world.app.capture) && !fake.world.app.presenting.hidden;
-    }),
+  copilot_mute: (a, { fake }) => {
+    const set = (muted: Bindings.MuteState | null) =>
+      shared.copilot(fake, (c) => {
+        c.muted = muted;
+        c.card_keys.registered = muted === null && shared.live(fake.world.app.capture) && !fake.world.app.presenting.hidden;
+      });
+    const until = a.scope.type === "for_minutes" ? shared.now() + a.scope.minutes * shared.MIN : null;
+    const muted = a.scope.type === "off" ? null : { scope: a.scope, until };
+    // A timed mute ends by itself, unless another mute replaced it meanwhile.
+    if (until !== null) fake.later(until - shared.now(), () => fake.world.copilot.muted?.until === until && set(null));
+    return set(muted);
+  },
   copilot_mute_agent: (a, { fake }) =>
     shared.copilot(fake, (c) => {
       const row = c.agents.find((x) => x.agent.id === a.agent_id);
