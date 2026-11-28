@@ -779,9 +779,17 @@ async fn a_skill_save_is_versioned_and_a_failed_replace_keeps_the_last_saved_bod
         (after.rev, after.missing, after.body_md.as_str()),
         (saved.rev, true, "# PM\n\nMine.\n")
     );
-    assert!(!dir.path().join("skills/roles/pm/SKILL.md.tmp").exists());
+    let staged = std::fs::read_dir(dir.path().join("skills/roles/pm")).unwrap();
+    assert!(staged
+        .flatten()
+        .all(|e| !e.file_name().to_string_lossy().ends_with(".tmp")));
 
-    // History holds the previous body: Undo of the save restores the file.
+    // History holds the previous body: Undo of the save rewrites the file with it.
+    std::fs::write(
+        dir.path().join("skills/roles/pm/SKILL.md"),
+        "# PM\n\nMine.\n",
+    )
+    .unwrap();
     let page = w
         .core
         .history_list(
@@ -796,9 +804,9 @@ async fn a_skill_save_is_versioned_and_a_failed_replace_keeps_the_last_saved_bod
     let change = page
         .rows
         .iter()
-        .find(|c| c.field.as_deref() == Some("skill_md"))
+        .find(|c| c.summary == "Edited the Product manager skill")
         .unwrap();
-    assert_eq!(change.after.as_deref(), Some("# PM\n\nMine.\n"));
+    assert_eq!(change.entity.kind, EntityKind::Agent);
     w.core
         .change_undo(
             &main(),
@@ -815,6 +823,34 @@ async fn a_skill_save_is_versioned_and_a_failed_replace_keeps_the_last_saved_bod
             .unwrap()
             .starts_with("# Product manager")
     );
+    // The undone save takes its revision back, so a save from the old editor is a conflict.
+    let undone = w.core.agent_skill_get(&main(), pm.clone()).await.unwrap();
+    assert_eq!(undone.rev, first.rev);
+
+    // Undoing an unrelated edit leaves a skill file the user deleted missing.
+    let renamed = update(
+        &w,
+        "agt_pm",
+        AgentPatch {
+            name: Some("PM".into()),
+            ..AgentPatch::default()
+        },
+    )
+    .await
+    .unwrap();
+    std::fs::remove_file(dir.path().join("skills/roles/pm/SKILL.md")).unwrap();
+    w.core
+        .change_undo(
+            &main(),
+            UndoArgs {
+                target: UndoTarget::Change {
+                    change_id: renamed.change_id,
+                },
+            },
+        )
+        .await
+        .unwrap();
+    assert!(!dir.path().join("skills/roles/pm/SKILL.md").exists());
 }
 
 #[tokio::test]

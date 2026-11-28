@@ -258,7 +258,7 @@ Switch-off is per call type, not a global disable. Persistent configuration and 
 
 ### Registry and council modes
 
-- [x] `p5` - **ID**: `cpt-noter-dod-core-agents-registry`
+- [ ] `p5` - **ID**: `cpt-noter-dod-core-agents-registry`
 
 The system **MUST** seed the six built-in roles, add disabled template agents with their own skills, preserve built-ins on remove, enforce share totals and revisions, store order and phase modes per call type, and log every mutation. Configuration changes **MUST** reach the next live tick within a minute without replacing cards already raised.
 
