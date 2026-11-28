@@ -2,7 +2,7 @@
 // status names, its banner, the key legend, the floating capacity, card age and the held-arrival queue.
 import type { CardKind, CardView, CopilotOffReason, CopilotStatus, DegradedState, Modifiers } from "../../core/bindings";
 import type { MsgKey } from "../../i18n/en";
-import { t } from "../../i18n/format";
+import { locale, t } from "../../i18n/format";
 import { modifierCaps } from "../settings/accelerator";
 
 export type Surface = "FLAG_OFF" | "LISTENING" | "ACTIVE" | "MUTED" | "BUDGET_PAUSED" | "SENSITIVE_OFF" | "NO_RUNTIME";
@@ -61,7 +61,7 @@ export function copilotSurface(s: CopilotStatus | null, off: CopilotOffReason | 
 
 // @cpt-begin:cpt-noter-algo-ui-copilot-status:p1:inst-budget
 /** Spend and cap in the locale's currency; an account's usage limit is not a dollar charge. */
-export const money = (usd: number): string => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" }).format(usd);
+export const money = (usd: number): string => new Intl.NumberFormat(locale(), { style: "currency", currency: "USD" }).format(usd);
 export function budgetText(s: CopilotStatus): { text: string; warn: boolean } | null {
   const { spent_usd, cap_usd, level, on_account } = s.budget;
   if (on_account || spent_usd === null || cap_usd === null) return null;
@@ -113,6 +113,7 @@ export function cardLegend(s: CopilotStatus | null, surface: Surface, modifiers:
   // @cpt-begin:cpt-noter-algo-ui-copilot-status:p1:inst-no-keys
   if (!s || !modifiers || !s.card_keys.registered || presenting || (surface !== "ACTIVE" && surface !== "LISTENING")) return null;
   // @cpt-end:cpt-noter-algo-ui-copilot-status:p1:inst-no-keys
+  // a conflict names its chord, such as ⌃⌥⌘3: its last character is the card number
   const taken = new Set(s.card_keys.conflicts.map((c) => c.slice(-1)));
   const free = ["1", "2", "3"].filter((n) => !taken.has(n));
   if (!free.length) return null;
