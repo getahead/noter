@@ -374,7 +374,7 @@ test.describe("cpt-noter-seq-floating-panel-display-unplugged", () => {
   });
 
   test("UI — other path: by hand — ⋯ › Use Floating Panel, then Move to Display 2 and ⋯ › Open Call Screen on Display 2", async ({ page }) => {
-    await startLive(page);
+    await startLive(page, still); // the fake's scripted mark (00:23:50, 6 s after subscribing) would land between the before/after reads on a slow run
     const marked = await markMoment(page);
 
     await toFloating(page);
