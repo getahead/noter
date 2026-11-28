@@ -851,6 +851,7 @@ impl Harness {
                         | "today"
                         | "changes"
                         | "topics"
+                        | "agents"
                 )
             {
                 continue;
@@ -895,6 +896,9 @@ impl Harness {
         {
             self.clear_calls()?;
             self.seed_calls(&wanted)?;
+        }
+        if !topics_only && accepted["agents"] != wanted["agents"] {
+            self.seed_agents(&parsed)?;
         }
         if current["topics"] != wanted["topics"] {
             self.replace_topics(&parsed.topics)?;
@@ -1164,6 +1168,19 @@ impl Controls for Harness {
                 // `{ speaker_id, as_call }`: the speaker's stored voice becomes the one the scripted
                 // engine reports for `as_call`'s speakers, sealed as the core seals centroids.
                 "speaker_voice" => self.seed_speaker_voice(args),
+                "agent_skill_missing" => {
+                    let agent = args["agent_id"].as_str().ok_or_else(|| {
+                        CoreError::new(
+                            ErrorCode::InvalidInput,
+                            "harness.agent_skill_missing needs { agent_id }",
+                        )
+                    })?;
+                    noter_core::testing::remove_skill_file(
+                        &self.core,
+                        &noter_protocol::AgentId::new(agent),
+                    )
+                    .map(|()| json!({}))
+                }
                 "push" => self.push(args).await,
                 // `{}`: the next self-test waits for scenario events instead of its timed script.
                 "hold_next_self_test" => {

@@ -1,0 +1,1410 @@
+//! FEATURE cpt-noter-feature-core-agents: the council registry, role skills, runtime status and
+//! council modes per call type. Every read is one snapshot, so the next live tick sees a
+//! committed configuration; an in-flight tick keeps the one it read.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use noter_db::rusqlite::{self, Connection, OptionalExtension};
+use noter_db::{Insert, Logged, Mutation};
+use noter_protocol::error::{RuntimeUnavailableReason, ValidationRule};
+use noter_protocol::ipc::CommandCtx;
+use noter_protocol::model::*;
+use noter_protocol::*;
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+
+use crate::{internal, invalid, lock, Core};
+
+const COLUMNS: &str = "id, rev, name, badge, builtin, template, skill_path, skill_md, skill_rev, \
+     runtime, model, effort, tools, call_types, budget_share, enabled, ord, switched_off_call_types";
+
+/// Role skills live under the data folder, one directory per agent id (never a user name).
+const ROLES: &str = "skills/roles";
+
+/// Tools an agent may hold: the core's read-only noter-mcp tools. Writing tools stay with the
+/// router and the proposal flow, so an agent can never bypass either.
+const PERMITTED_TOOLS: [&str; 7] = [
+    "mcp__noter__search_calls",
+    "mcp__noter__search_documents",
+    "mcp__noter__get_transcript_span",
+    "mcp__noter__get_person",
+    "mcp__noter__get_decisions",
+    "mcp__noter__get_open_items",
+    "mcp__noter__get_screen_context",
+];
+
+/// The local two-agent policy for calls that must stay on this Mac (PRD › Routing policy).
+const LOCAL_AGENTS: [&str; 2] = ["agt_teamlead", "agt_architect"];
+
+/// D4 counts the last ten calls of a type.
+const SWITCH_OFF_CALLS: u16 = 10;
+
+struct Role {
+    id: &'static str,
+    name: &'static str,
+    badge: &'static str,
+    budget_share: u8,
+    skill: &'static str,
+}
+
+/// The six built-in roles (PRD › Role council). Their shares add up to 82 %, leaving room for
+/// added agents.
+const BUILT_IN: [Role; 6] = [
+    Role {
+        id: "pm",
+        badge: "target",
+        name: "Product manager",
+        budget_share: 14,
+        skill: "# Product manager\n\nRead the call as a sceptical product manager. Watch scope, user value, success measures and decisions made without data. Raise a card only when the call would miss something without it.\n",
+    },
+    Role {
+        id: "designer",
+        badge: "paintbrush",
+        name: "Designer",
+        budget_share: 12,
+        skill: "# Designer\n\nRead the call as a sceptical designer. Watch user flows, edge states, accessibility and promises the interface cannot keep. Raise a card only when the call would miss something without it.\n",
+    },
+    Role {
+        id: "backend",
+        badge: "server.rack",
+        name: "Backend engineer",
+        budget_share: 14,
+        skill: "# Backend engineer\n\nRead the call as a sceptical backend engineer. Watch data models, failure modes, migrations, load and hidden coupling. Raise a card only when the call would miss something without it.\n",
+    },
+    Role {
+        id: "frontend",
+        badge: "macwindow",
+        name: "Frontend engineer",
+        budget_share: 12,
+        skill: "# Frontend engineer\n\nRead the call as a sceptical frontend engineer. Watch states the UI must show, performance, browser and platform limits. Raise a card only when the call would miss something without it.\n",
+    },
+    Role {
+        id: "teamlead",
+        badge: "person.2",
+        name: "Teamlead",
+        budget_share: 12,
+        skill: "# Teamlead\n\nRead the call as a sceptical teamlead. Watch owners, dates, capacity, people overloaded or silent, and follow-through on past commitments. Raise a card only when the call would miss something without it.\n",
+    },
+    Role {
+        id: "architect",
+        badge: "building.columns",
+        name: "Architect",
+        budget_share: 18,
+        skill: "# Architect\n\nRead the call as a sceptical architect. Watch boundaries, irreversible decisions, consistency with earlier decisions and operational cost. Raise a card only when the call would miss something without it.\n",
+    },
+];
+
+/// Name, badge and starting skill of each template.
+fn template_of(t: AgentTemplate) -> (&'static str, &'static str, &'static str) {
+    match t {
+        AgentTemplate::SecurityReviewer => ("Security reviewer", "lock.shield", "# Security reviewer\n\nRead the call as a sceptical security reviewer. Watch secrets, access, personal data and threats nobody named. Raise a card only when the call would miss something without it.\n"),
+        AgentTemplate::Qa => ("QA", "checkmark.seal", "# QA\n\nRead the call as a sceptical QA engineer. Watch testability, acceptance criteria and the cases nobody will try. Raise a card only when the call would miss something without it.\n"),
+        AgentTemplate::Customer => ("Customer", "person.crop.circle", "# Customer\n\nRead the call as the customer would. Watch what they were promised, what they will notice and what they will ask next. Raise a card only when the call would miss something without it.\n"),
+        AgentTemplate::Finance => ("Finance", "dollarsign.circle", "# Finance\n\nRead the call as a sceptical finance partner. Watch cost, budget owners, commitments with a price and unclear returns. Raise a card only when the call would miss something without it.\n"),
+        AgentTemplate::Blank => ("New agent", "sparkles", "# New agent\n\nDescribe what this agent watches for and when it should raise a card.\n"),
+    }
+}
+
+/// A logged D4 self-switch-off for one call type (`agents.switched_off_call_types`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct SwitchOff {
+    call_type: CallTypeId,
+    at: i64,
+    after_calls: u16,
+}
+
+/// One `agents` row.
+#[derive(Debug, Clone, PartialEq)]
+struct Row {
+    id: String,
+    rev: u32,
+    name: String,
+    badge: String,
+    builtin: bool,
+    template: Option<String>,
+    skill_path: String,
+    skill_md: String,
+    skill_rev: u32,
+    runtime: RuntimeChoice,
+    model: String,
+    effort: Effort,
+    tools: Vec<String>,
+    call_types: Vec<CallTypeId>,
+    budget_share: u8,
+    enabled: bool,
+    ord: i64,
+    switched_off: Vec<SwitchOff>,
+}
+
+impl Row {
+    /// The shipped text this agent's skill resets to.
+    fn default_skill(&self) -> &'static str {
+        if self.builtin {
+            let slug = self.id.trim_start_matches("agt_");
+            return BUILT_IN
+                .iter()
+                .find(|r| r.id == slug)
+                .map_or("", |r| r.skill);
+        }
+        self.template
+            .as_deref()
+            .and_then(|t| serde_json::from_value(Value::String(t.into())).ok())
+            .map_or("", |t| template_of(t).2)
+    }
+
+    fn runs_on(&self, call_type: &CallTypeId) -> bool {
+        self.enabled
+            && self.call_types.contains(call_type)
+            && !self.switched_off.iter().any(|s| &s.call_type == call_type)
+    }
+}
+
+/// The registry and council modes, read together.
+#[derive(Debug, Clone, Default)]
+struct Snapshot {
+    rows: Vec<Row>,
+    modes: HashMap<String, (CouncilMode, CouncilMode)>,
+}
+
+fn bad(e: serde_json::Error) -> rusqlite::Error {
+    rusqlite::Error::ToSqlConversionFailure(Box::new(e))
+}
+
+/// An enum stored as its wire name.
+fn word<T: DeserializeOwned>(s: String) -> rusqlite::Result<T> {
+    serde_json::from_value(Value::String(s)).map_err(bad)
+}
+
+/// A list stored as JSON text.
+fn list<T: DeserializeOwned>(s: String) -> rusqlite::Result<T> {
+    serde_json::from_str(&s).map_err(bad)
+}
+
+/// A value as the column keeps it: enums as their wire name, lists as JSON text.
+fn column<T: Serialize>(v: &T) -> Value {
+    match serde_json::to_value(v).unwrap_or(Value::Null) {
+        s @ Value::String(_) => s,
+        other => Value::String(other.to_string()),
+    }
+}
+
+fn read_rows(c: &Connection) -> rusqlite::Result<Vec<Row>> {
+    let mut stmt = c.prepare(&format!("SELECT {COLUMNS} FROM agents ORDER BY ord, id"))?;
+    let rows = stmt.query_map([], |r| {
+        Ok(Row {
+            id: r.get(0)?,
+            rev: r.get(1)?,
+            name: r.get(2)?,
+            badge: r.get(3)?,
+            builtin: r.get(4)?,
+            template: r.get(5)?,
+            skill_path: r.get(6)?,
+            skill_md: r.get(7)?,
+            skill_rev: r.get(8)?,
+            runtime: word(r.get(9)?)?,
+            model: r.get(10)?,
+            effort: word(r.get(11)?)?,
+            tools: list(r.get(12)?)?,
+            call_types: list(r.get(13)?)?,
+            budget_share: r.get(14)?,
+            enabled: r.get(15)?,
+            ord: r.get(16)?,
+            switched_off: list(r.get(17)?)?,
+        })
+    })?;
+    rows.collect()
+}
+
+fn read_snapshot(c: &Connection) -> rusqlite::Result<Snapshot> {
+    let rows = read_rows(c)?;
+    let mut stmt = c.prepare("SELECT id, live, post_call FROM council_modes")?;
+    let modes = stmt
+        .query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, (word(r.get(1)?)?, word(r.get(2)?)?)))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(Snapshot { rows, modes })
+}
+
+fn not_found() -> CoreError {
+    CoreError::new(ErrorCode::NotFound, "agent")
+}
+
+fn conflict(current: u32) -> CoreError {
+    CoreError::new(ErrorCode::Conflict, "agent changed since its rev").with_detail(
+        ErrorDetail::Conflict {
+            current_rev: Rev(current),
+        },
+    )
+}
+
+fn account_runtime(provider: AccountProvider) -> RuntimeChoice {
+    match provider {
+        AccountProvider::Claude => RuntimeChoice::ClaudeAccount,
+        AccountProvider::Chatgpt => RuntimeChoice::ChatgptAccount,
+    }
+}
+
+/// Whether a runtime can run now, or why not; derived from the credentials view, never stored.
+// @cpt-state:cpt-noter-state-core-agents-availability:p1
+fn runtime_state(v: &AccountsView, runtime: RuntimeChoice) -> Result<(), RuntimeUnavailableReason> {
+    let key = |provider: KeyProvider| match v.keys.iter().find(|k| k.provider == provider) {
+        Some(KeyView {
+            status: KeyStatus::Configured { .. } | KeyStatus::Verifying,
+            ..
+        }) => Ok(()),
+        Some(KeyView {
+            status: KeyStatus::Rejected { reason },
+            ..
+        }) => Err(*reason),
+        _ => Err(RuntimeUnavailableReason::NoKey),
+    };
+    let account =
+        |provider: AccountProvider| match v.accounts.iter().find(|a| a.provider == provider) {
+            Some(a) if matches!(a.status, AccountStatus::SignedIn { .. }) => Ok(()),
+            Some(a) if !a.cli.installed => Err(RuntimeUnavailableReason::CliMissing),
+            _ => Err(RuntimeUnavailableReason::AccountSignedOut),
+        };
+    match runtime {
+        RuntimeChoice::ClaudeApiKey => key(KeyProvider::Anthropic),
+        RuntimeChoice::CodexApiKey => key(KeyProvider::Codex),
+        RuntimeChoice::ClaudeAccount => account(AccountProvider::Claude),
+        RuntimeChoice::ChatgptAccount => account(AccountProvider::Chatgpt),
+        RuntimeChoice::Local if v.local.running && !v.local.models.is_empty() => Ok(()),
+        RuntimeChoice::Local => Err(RuntimeUnavailableReason::LocalModelNotReady),
+    }
+}
+
+/// The same tool's other way in: an API key's signed-in account, or an account's key.
+fn same_tool(runtime: RuntimeChoice) -> Option<RuntimeChoice> {
+    match runtime {
+        RuntimeChoice::ClaudeApiKey => Some(RuntimeChoice::ClaudeAccount),
+        RuntimeChoice::ClaudeAccount => Some(RuntimeChoice::ClaudeApiKey),
+        RuntimeChoice::CodexApiKey => Some(RuntimeChoice::ChatgptAccount),
+        RuntimeChoice::ChatgptAccount => Some(RuntimeChoice::CodexApiKey),
+        RuntimeChoice::Local => None,
+    }
+}
+
+fn status_of(row: &Row, v: &AccountsView) -> AgentStatus {
+    // @cpt-begin:cpt-noter-state-core-agents-availability:p1:inst-st-disable
+    if !row.enabled {
+        return AgentStatus::Disabled;
+    }
+    // @cpt-end:cpt-noter-state-core-agents-availability:p1:inst-st-disable
+    // @cpt-begin:cpt-noter-state-core-agents-availability:p1:inst-st-self-off
+    if let Some(off) = row.switched_off.first() {
+        return AgentStatus::SwitchedOff {
+            call_type: off.call_type.clone(),
+            after_calls: off.after_calls,
+        };
+    }
+    // @cpt-end:cpt-noter-state-core-agents-availability:p1:inst-st-self-off
+    match runtime_state(v, row.runtime) {
+        // @cpt-begin:cpt-noter-state-core-agents-availability:p1:inst-st-enable
+        // @cpt-begin:cpt-noter-state-core-agents-availability:p1:inst-st-repair
+        // @cpt-begin:cpt-noter-state-core-agents-availability:p1:inst-st-turn-on
+        Ok(()) => AgentStatus::Ok,
+        // @cpt-end:cpt-noter-state-core-agents-availability:p1:inst-st-turn-on
+        // @cpt-end:cpt-noter-state-core-agents-availability:p1:inst-st-repair
+        // @cpt-end:cpt-noter-state-core-agents-availability:p1:inst-st-enable
+        // @cpt-begin:cpt-noter-state-core-agents-availability:p1:inst-st-enable-paused
+        // @cpt-begin:cpt-noter-state-core-agents-availability:p1:inst-st-unavailable
+        // @cpt-begin:cpt-noter-state-core-agents-availability:p1:inst-st-turn-on-paused
+        // @cpt-begin:cpt-noter-flow-core-agents-runtime-fix:p1:inst-fix-status
+        Err(reason) => AgentStatus::Paused {
+            reason,
+            // @cpt-begin:cpt-noter-flow-core-agents-runtime-fix:p1:inst-fix-offer
+            // No fix means the UI offers Settings to repair the key, CLI or account.
+            fix: same_tool(row.runtime).filter(|r| runtime_state(v, *r).is_ok()),
+            // @cpt-end:cpt-noter-flow-core-agents-runtime-fix:p1:inst-fix-offer
+        },
+        // @cpt-end:cpt-noter-flow-core-agents-runtime-fix:p1:inst-fix-status
+        // @cpt-end:cpt-noter-state-core-agents-availability:p1:inst-st-turn-on-paused
+        // @cpt-end:cpt-noter-state-core-agents-availability:p1:inst-st-unavailable
+        // @cpt-end:cpt-noter-state-core-agents-availability:p1:inst-st-enable-paused
+    }
+}
+
+fn view_of(row: &Row, order: usize, v: &AccountsView) -> AgentView {
+    AgentView {
+        id: AgentId::new(row.id.clone()),
+        rev: Rev(row.rev),
+        name: row.name.clone(),
+        badge: row.badge.clone(),
+        builtin: row.builtin,
+        enabled: row.enabled,
+        order: u16::try_from(order).unwrap_or(u16::MAX),
+        runtime: row.runtime,
+        model: row.model.clone(),
+        effort: row.effort,
+        tools: row.tools.clone(),
+        call_types: row.call_types.clone(),
+        budget_share: row.budget_share,
+        status: status_of(row, v),
+        skill_path: row.skill_path.clone(),
+        // shortcut: the `cards` table arrives with core-copilot-cards (2.28); until then no agent
+        // has feedback, so the count is 0 and the share absent. Read cards here once it lands.
+        stats: AgentStats {
+            cards_7d: 0,
+            useful_share: None,
+        },
+    }
+}
+
+fn models_of(runtime: RuntimeChoice, v: &AccountsView) -> Vec<ModelOption> {
+    let option = |id: &str, live_ok: bool| ModelOption {
+        id: id.into(),
+        label: id.into(),
+        live_ok,
+    };
+    match runtime {
+        RuntimeChoice::ClaudeApiKey | RuntimeChoice::ClaudeAccount => vec![
+            option("haiku", true),
+            option("sonnet", true),
+            option("opus", false),
+        ],
+        RuntimeChoice::CodexApiKey | RuntimeChoice::ChatgptAccount => {
+            vec![
+                option("gpt-5-codex-mini", true),
+                option("gpt-5-codex", false),
+            ]
+        }
+        RuntimeChoice::Local => v.local.models.iter().map(|m| option(m, true)).collect(),
+    }
+}
+
+const RUNTIMES: [RuntimeChoice; 5] = [
+    RuntimeChoice::ClaudeApiKey,
+    RuntimeChoice::ClaudeAccount,
+    RuntimeChoice::CodexApiKey,
+    RuntimeChoice::ChatgptAccount,
+    RuntimeChoice::Local,
+];
+
+/// Which phase of a call the council runs for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CouncilPhase {
+    Live,
+    PostCall,
+}
+
+/// One agent as a tick or a post-call review runs it: its view (runtime, model, effort, tools,
+/// status) and the skill revision it reads.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CouncilAgent {
+    pub agent: AgentView,
+    pub skill_md: String,
+    pub skill_rev: Rev,
+}
+
+/// The effective council for one call type and phase (`cpt-noter-algo-core-agents-effective`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct EffectiveCouncil {
+    /// `Off` when the copilot flag or this phase's mode is off, or no local model is ready for a
+    /// call that must stay local: then `agents` is empty.
+    pub mode: CouncilMode,
+    /// Eligible agents in council order. Fused: the router sends their ordered skills in one
+    /// request for one model and effort. Parallel: one session per agent on its own runtime.
+    pub agents: Vec<CouncilAgent>,
+    /// Assigned agents whose runtime is unavailable; they wait, the council runs without them.
+    pub paused: Vec<AgentView>,
+    /// Assigned agents muted for this call; left out of `agents`, listed for the copilot status.
+    pub muted: Vec<AgentView>,
+}
+
+/// What the council needs besides the registry snapshot.
+struct Conditions<'a> {
+    call_type: &'a CallTypeId,
+    phase: CouncilPhase,
+    muted: &'a [AgentId],
+    local_only: bool,
+    flag: bool,
+    defaults: (CouncilMode, CouncilMode),
+}
+
+// @cpt-algo:cpt-noter-algo-core-agents-effective:p1
+fn select(snap: &Snapshot, v: &AccountsView, k: &Conditions<'_>) -> EffectiveCouncil {
+    // @cpt-begin:cpt-noter-algo-core-agents-effective:p1:inst-effective-off
+    let (live, post_call) = snap
+        .modes
+        .get(k.call_type.0.as_str())
+        .copied()
+        .unwrap_or(k.defaults);
+    let mode = match k.phase {
+        CouncilPhase::Live => live,
+        CouncilPhase::PostCall => post_call,
+    };
+    let off = EffectiveCouncil {
+        mode: CouncilMode::Off,
+        agents: vec![],
+        paused: vec![],
+        muted: vec![],
+    };
+    // @cpt-constraint:cpt-noter-constraint-core-copilot-flag:p1
+    if !k.flag || mode == CouncilMode::Off {
+        return off;
+    }
+    // @cpt-end:cpt-noter-algo-core-agents-effective:p1:inst-effective-off
+    // @cpt-begin:cpt-noter-algo-core-agents-effective:p1:inst-effective-select
+    let assigned = snap
+        .rows
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row.runs_on(k.call_type));
+    // @cpt-end:cpt-noter-algo-core-agents-effective:p1:inst-effective-select
+    let mut council = EffectiveCouncil {
+        mode,
+        agents: vec![],
+        paused: vec![],
+        muted: vec![],
+    };
+    for (order, row) in assigned {
+        let mut agent = view_of(row, order, v);
+        if k.muted.iter().any(|m| m.as_str() == row.id) {
+            council.muted.push(agent);
+            continue;
+        }
+        // @cpt-begin:cpt-noter-algo-core-agents-effective:p1:inst-effective-local
+        if k.local_only {
+            if !LOCAL_AGENTS.contains(&row.id.as_str()) {
+                continue;
+            }
+            if runtime_state(v, RuntimeChoice::Local).is_err() {
+                return off;
+            }
+            agent.runtime = RuntimeChoice::Local;
+            agent.model = v
+                .local
+                .default_model
+                .clone()
+                .or_else(|| v.local.models.first().cloned())
+                .unwrap_or_default();
+            agent.status = AgentStatus::Ok;
+        } else if runtime_state(v, row.runtime).is_err() {
+            // A paused agent is reported, never fails the council.
+            council.paused.push(agent);
+            continue;
+        }
+        // @cpt-end:cpt-noter-algo-core-agents-effective:p1:inst-effective-local
+        // @cpt-begin:cpt-noter-algo-core-agents-effective:p1:inst-effective-mode
+        if k.phase == CouncilPhase::Live {
+            // No lookup tools live, in either mode.
+            agent.tools.clear();
+        }
+        council.agents.push(CouncilAgent {
+            agent,
+            skill_md: row.skill_md.clone(),
+            skill_rev: Rev(row.skill_rev),
+        });
+        // @cpt-end:cpt-noter-algo-core-agents-effective:p1:inst-effective-mode
+    }
+    // @cpt-begin:cpt-noter-algo-core-agents-effective:p1:inst-effective-return
+    council
+    // @cpt-end:cpt-noter-algo-core-agents-effective:p1:inst-effective-return
+}
+
+/// The column values of a whole row, for a delete that History can undo.
+fn row_values(
+    tx: &rusqlite::Transaction<'_>,
+    id: &str,
+) -> rusqlite::Result<Option<Map<String, Value>>> {
+    let mut stmt = tx.prepare("SELECT * FROM agents WHERE id = ?1")?;
+    let names: Vec<String> = stmt.column_names().map(String::from).collect();
+    stmt.query_row([id], |r| {
+        names
+            .iter()
+            .enumerate()
+            .map(|(i, name)| {
+                use rusqlite::types::ValueRef;
+                let v = match r.get_ref(i)? {
+                    ValueRef::Integer(n) => n.into(),
+                    ValueRef::Real(f) => f.into(),
+                    ValueRef::Text(t) => String::from_utf8_lossy(t).into(),
+                    ValueRef::Null | ValueRef::Blob(_) => Value::Null,
+                };
+                Ok((name.clone(), json!([v, null])))
+            })
+            .collect()
+    })
+    .optional()
+}
+
+impl Core {
+    fn agents_snapshot(&self) -> Result<Snapshot, CoreError> {
+        // @cpt-begin:cpt-noter-algo-core-agents-effective:p1:inst-effective-read
+        self.store().read(read_snapshot)
+        // @cpt-end:cpt-noter-algo-core-agents-effective:p1:inst-effective-read
+    }
+
+    fn agent_row(&self, id: &AgentId) -> Result<Row, CoreError> {
+        self.agents_snapshot()?
+            .rows
+            .into_iter()
+            .find(|r| r.id == id.as_str())
+            .ok_or_else(not_found)
+    }
+
+    /// The skill file of an agent, refusing a stored path outside the role directory.
+    fn skill_file(&self, row: &Row) -> Result<PathBuf, CoreError> {
+        // @cpt-begin:cpt-noter-algo-core-agents-skill-write:p1:inst-file-path
+        let owned = format!("{ROLES}/{}/SKILL.md", row.id.trim_start_matches("agt_"));
+        let added = format!("{ROLES}/{}/SKILL.md", row.id);
+        if row.skill_path != owned && row.skill_path != added || row.id.contains(['/', '.']) {
+            return Err(internal("a skill path outside the role directory"));
+        }
+        Ok(self.data_dir.join(&row.skill_path))
+        // @cpt-end:cpt-noter-algo-core-agents-skill-write:p1:inst-file-path
+    }
+
+    /// First open: the six built-in roles with their skill files. Later opens change nothing, so
+    /// a skill file the user deleted stays missing until they restore it.
+    // @cpt-dbtable:cpt-noter-dbtable-agents:p1
+    pub(crate) fn seed_agents(&self) -> Result<(), CoreError> {
+        let seeded: bool = self
+            .store()
+            .read(|c| c.query_row("SELECT EXISTS(SELECT 1 FROM agents)", [], |r| r.get(0)))?;
+        if seeded {
+            return Ok(());
+        }
+        let all_types: Vec<CallTypeId> = self
+            .call_types_now()
+            .call_types
+            .into_iter()
+            .filter(|t| t.builtin)
+            .map(|t| t.id)
+            .collect();
+        let mut rows = vec![];
+        for (ord, role) in BUILT_IN.iter().enumerate() {
+            let skill_path = format!("{ROLES}/{}/SKILL.md", role.id);
+            let file = self.data_dir.join(&skill_path);
+            // A file that cannot be written is reported as missing, with Restore.
+            if let Some(dir) = file.parent() {
+                let _ =
+                    std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&file, role.skill));
+            }
+            rows.push(Insert {
+                table: "agents",
+                values: vec![
+                    ("id", json!(format!("agt_{}", role.id))),
+                    ("rev", json!(1)),
+                    ("name", json!(role.name)),
+                    ("badge", json!(role.badge)),
+                    ("builtin", json!(true)),
+                    ("skill_path", json!(skill_path)),
+                    ("skill_md", json!(role.skill)),
+                    ("runtime", column(&RuntimeChoice::ClaudeApiKey)),
+                    ("model", json!("sonnet")),
+                    ("effort", column(&Effort::Low)),
+                    ("tools", json!("[]")),
+                    ("call_types", column(&all_types)),
+                    ("budget_share", json!(role.budget_share)),
+                    ("enabled", json!(true)),
+                    ("ord", json!(ord)),
+                ],
+            });
+        }
+        self.store().insert_batch(rows)
+    }
+
+    /// Replaces the registry with a world's agents and council rows as they are stored, each
+    /// skill file written when absent (feature `harness`; the harness empties both tables first).
+    #[cfg(feature = "harness")]
+    pub(crate) fn seed_agent_views(&self, view: &AgentsView) -> Result<(), CoreError> {
+        let mut rows = vec![];
+        for agent in &view.agents {
+            let builtin = BUILT_IN
+                .iter()
+                .find(|r| agent.id.as_str() == format!("agt_{}", r.id));
+            let skill = builtin.map_or("", |r| r.skill);
+            let file = self.data_dir.join(&agent.skill_path);
+            if !file.exists() {
+                if let Some(dir) = file.parent() {
+                    std::fs::create_dir_all(dir)
+                        .and_then(|()| std::fs::write(&file, skill))
+                        .map_err(internal)?;
+                }
+            }
+            let switched_off: Vec<SwitchOff> = match &agent.status {
+                AgentStatus::SwitchedOff {
+                    call_type,
+                    after_calls,
+                } => vec![SwitchOff {
+                    call_type: call_type.clone(),
+                    at: self.deps.clock.now().0,
+                    after_calls: *after_calls,
+                }],
+                _ => vec![],
+            };
+            rows.push(Insert {
+                table: "agents",
+                values: vec![
+                    ("id", json!(agent.id.as_str())),
+                    ("rev", json!(agent.rev.0)),
+                    ("name", json!(agent.name)),
+                    ("badge", json!(agent.badge)),
+                    ("builtin", json!(agent.builtin)),
+                    ("skill_path", json!(agent.skill_path)),
+                    ("skill_md", json!(skill)),
+                    ("runtime", column(&agent.runtime)),
+                    ("model", json!(agent.model)),
+                    ("effort", column(&agent.effort)),
+                    ("tools", column(&agent.tools)),
+                    ("call_types", column(&agent.call_types)),
+                    ("budget_share", json!(agent.budget_share)),
+                    ("enabled", json!(agent.enabled)),
+                    ("ord", json!(agent.order)),
+                    ("switched_off_call_types", column(&switched_off)),
+                ],
+            });
+        }
+        for row in &view.council {
+            rows.push(Insert {
+                table: "council_modes",
+                values: vec![
+                    ("id", json!(row.call_type.0)),
+                    ("live", column(&row.live)),
+                    ("post_call", column(&row.post_call)),
+                ],
+            });
+        }
+        self.store().insert_batch(rows)
+    }
+
+    /// Deletes an agent's skill file, as a user would outside Noter (feature `harness`).
+    #[cfg(feature = "harness")]
+    pub(crate) fn remove_skill_file(&self, id: &AgentId) -> Result<(), CoreError> {
+        let file = self.skill_file(&self.agent_row(id)?)?;
+        std::fs::remove_file(file).map_err(internal)
+    }
+
+    // @cpt-flow:cpt-noter-flow-core-agents-council:p1
+    pub(crate) fn agents_view(&self) -> Result<AgentsView, CoreError> {
+        // @cpt-begin:cpt-noter-flow-core-agents-create:p1:inst-read-agents
+        // @cpt-begin:cpt-noter-flow-core-agents-council:p1:inst-council-read
+        let snap = self.agents_snapshot()?;
+        let accounts = self.accounts.view();
+        let defaults = {
+            let s = lock(&self.settings);
+            (
+                s.copilot.default_council_live,
+                s.copilot.default_council_post_call,
+            )
+        };
+        let council = self
+            .call_types_now()
+            .call_types
+            .into_iter()
+            .map(|t| {
+                let (live, post_call) =
+                    snap.modes.get(t.id.0.as_str()).copied().unwrap_or(defaults);
+                let agents = snap
+                    .rows
+                    .iter()
+                    .filter(|r| r.runs_on(&t.id))
+                    .map(|r| AgentId::new(r.id.clone()))
+                    .collect();
+                CouncilModeRow {
+                    call_type: t.id,
+                    live,
+                    post_call,
+                    agents,
+                }
+            })
+            .collect();
+        // @cpt-begin:cpt-noter-flow-core-agents-council:p1:inst-council-live
+        // During a call the UI says changes apply within a minute: the next tick reads this.
+        let live_call = {
+            let app = self.app();
+            let capture = &app.capture;
+            matches!(
+                capture.phase,
+                CapturePhase::Recording | CapturePhase::Paused
+            )
+            .then(|| capture.call_id.clone())
+            .flatten()
+        };
+        // @cpt-end:cpt-noter-flow-core-agents-council:p1:inst-council-live
+        Ok(AgentsView {
+            agents: snap
+                .rows
+                .iter()
+                .enumerate()
+                .map(|(i, r)| view_of(r, i, &accounts))
+                .collect(),
+            council,
+            budget_total_pct: snap.rows.iter().map(|r| u16::from(r.budget_share)).sum(),
+            runtimes: RUNTIMES
+                .iter()
+                .map(|&runtime| {
+                    let state = runtime_state(&accounts, runtime);
+                    RuntimeAvailability {
+                        runtime,
+                        available: state.is_ok(),
+                        reason: state.err(),
+                        models: models_of(runtime, &accounts),
+                    }
+                })
+                .collect(),
+            live_call,
+        })
+        // @cpt-end:cpt-noter-flow-core-agents-council:p1:inst-council-read
+        // @cpt-end:cpt-noter-flow-core-agents-create:p1:inst-read-agents
+    }
+
+    /// The view of one agent as stored now.
+    fn agent_view(&self, id: &str) -> Result<Option<AgentView>, CoreError> {
+        let rows = self.agents_snapshot()?.rows;
+        let accounts = self.accounts.view();
+        Ok(rows
+            .iter()
+            .enumerate()
+            .find(|(_, r)| r.id == id)
+            .map(|(i, r)| view_of(r, i, &accounts)))
+    }
+
+    /// Publish whole changed agents after commit (`entity:changed`).
+    fn publish_agents<'a>(&self, ids: impl IntoIterator<Item = &'a str>) -> Result<(), CoreError> {
+        // @cpt-begin:cpt-noter-algo-core-agents-write:p1:inst-write-publish
+        for id in ids {
+            match self.agent_view(id)? {
+                Some(agent) => self.emit_entity_changed(&EntityChanged::Agent { agent }),
+                None => self.emit_entity_changed(&EntityChanged::Removed {
+                    kind: EntityKind::Agent,
+                    id: id.to_string(),
+                }),
+            }
+        }
+        Ok(())
+        // @cpt-end:cpt-noter-algo-core-agents-write:p1:inst-write-publish
+    }
+
+    /// History moved an agent row: publish it, and bring its skill file in line with the
+    /// restored body (an undone removal or skill save).
+    pub(crate) fn agent_reversed(&self, id: &str) -> Result<(), CoreError> {
+        let row = self
+            .agents_snapshot()?
+            .rows
+            .into_iter()
+            .find(|r| r.id == id);
+        if let Some(row) = &row {
+            let file = self.skill_file(row)?;
+            if let Some(dir) = file.parent() {
+                std::fs::create_dir_all(dir).map_err(internal)?;
+            }
+            std::fs::write(&file, &row.skill_md).map_err(internal)?;
+        }
+        self.publish_agents([id])
+    }
+
+    /// The runtime a new agent starts on: the account the user chose to offer first, when it is
+    /// signed in; else Claude Code with an API key.
+    fn new_agent_runtime(&self) -> RuntimeChoice {
+        let view = self.accounts.view();
+        [AccountProvider::Claude, AccountProvider::Chatgpt]
+            .into_iter()
+            .filter(|p| {
+                self.accounts
+                    .connection(*p)
+                    .is_some_and(|c| c.default_for_new_agents && c.ended_at.is_none())
+            })
+            .map(account_runtime)
+            .find(|r| runtime_state(&view, *r).is_ok())
+            .unwrap_or(RuntimeChoice::ClaudeApiKey)
+    }
+
+    fn known_call_types(&self) -> Vec<CallTypeId> {
+        self.call_types_now()
+            .call_types
+            .into_iter()
+            .map(|t| t.id)
+            .collect()
+    }
+
+    // @cpt-flow:cpt-noter-flow-core-agents-create:p1
+    // @cpt-algo:cpt-noter-algo-core-agents-write:p1
+    // @cpt-dod:cpt-noter-dod-core-agents-registry:p1
+    pub(crate) fn create_agent(
+        &self,
+        ctx: &CommandCtx,
+        args: AgentCreateArgs,
+    ) -> Result<AgentMutation, CoreError> {
+        // @cpt-begin:cpt-noter-flow-core-agents-create:p1:inst-create-template
+        let (label, badge, skill) = template_of(args.template);
+        let name = match args.name.as_deref().map(str::trim) {
+            Some("") => return Err(invalid("name", ValidationRule::Required)),
+            Some(name) => name.to_string(),
+            None => label.to_string(),
+        };
+        // @cpt-end:cpt-noter-flow-core-agents-create:p1:inst-create-template
+        // @cpt-begin:cpt-noter-flow-core-agents-create:p1:inst-create-row
+        let id = format!("agt_{}", ulid::Ulid::generate());
+        let skill_path = format!("{ROLES}/{id}/SKILL.md");
+        let dir = self.data_dir.join(ROLES).join(&id);
+        let ord = self
+            .agents_snapshot()?
+            .rows
+            .iter()
+            .map(|r| r.ord + 1)
+            .max()
+            .unwrap_or(0);
+        // @cpt-begin:cpt-noter-algo-core-agents-write:p1:inst-write-stage
+        std::fs::create_dir_all(&dir)
+            .and_then(|()| std::fs::write(dir.join("SKILL.md"), skill))
+            .map_err(internal)?;
+        // @cpt-end:cpt-noter-algo-core-agents-write:p1:inst-write-stage
+        let mutation = Mutation {
+            entity_type: "agent",
+            table: "agents",
+            id: id.clone(),
+            base_rev: None,
+            bump_rev: true,
+            values: vec![
+                ("name", json!(name)),
+                ("badge", json!(badge)),
+                ("builtin", json!(false)),
+                ("template", column(&args.template)),
+                ("skill_path", json!(skill_path)),
+                ("skill_md", json!(skill)),
+                ("skill_rev", json!(1)),
+                ("runtime", column(&self.new_agent_runtime())),
+                ("model", json!("sonnet")),
+                ("effort", column(&Effort::Low)),
+                ("tools", json!("[]")),
+                ("call_types", json!("[]")),
+                ("budget_share", json!(0)),
+                ("enabled", json!(false)),
+                ("ord", json!(ord)),
+            ],
+        };
+        let meta = self.change_meta(ctx, format!("Added agent {name}"), "agent_create");
+        // @cpt-begin:cpt-noter-algo-core-agents-write:p1:inst-write-commit
+        let written = self.store().write(mutation, meta);
+        // @cpt-end:cpt-noter-algo-core-agents-write:p1:inst-write-commit
+        // @cpt-begin:cpt-noter-algo-core-agents-write:p1:inst-write-failure
+        let written = written.inspect_err(|_| {
+            let _ = std::fs::remove_dir_all(&dir);
+        })?;
+        // @cpt-end:cpt-noter-algo-core-agents-write:p1:inst-write-failure
+        // @cpt-end:cpt-noter-flow-core-agents-create:p1:inst-create-row
+        // @cpt-begin:cpt-noter-flow-core-agents-create:p1:inst-created-result
+        self.publish_agents([id.as_str()])?;
+        let agent = self.agent_view(&id)?.ok_or_else(not_found)?;
+        Ok(AgentMutation {
+            agent,
+            change_id: written.change_id,
+        })
+        // @cpt-end:cpt-noter-flow-core-agents-create:p1:inst-created-result
+    }
+
+    // @cpt-flow:cpt-noter-flow-core-agents-runtime-fix:p1
+    pub(crate) fn update_agent(
+        &self,
+        ctx: &CommandCtx,
+        args: AgentUpdateArgs,
+    ) -> Result<AgentMutation, CoreError> {
+        // @cpt-begin:cpt-noter-flow-core-agents-create:p1:inst-update-agent
+        // @cpt-begin:cpt-noter-flow-core-agents-runtime-fix:p1:inst-fix-update
+        let rows = self.agents_snapshot()?.rows;
+        // @cpt-begin:cpt-noter-algo-core-agents-write:p1:inst-write-scope
+        // The manifest lets only the main window send this; every write goes through the store.
+        let p = &args.patch;
+        // @cpt-end:cpt-noter-algo-core-agents-write:p1:inst-write-scope
+        // @cpt-begin:cpt-noter-algo-core-agents-write:p1:inst-write-revision
+        let row = rows
+            .iter()
+            .find(|r| r.id == args.agent_id.as_str())
+            .ok_or_else(not_found)?;
+        if row.rev != args.rev.0 {
+            return Err(conflict(row.rev));
+        }
+        // @cpt-end:cpt-noter-algo-core-agents-write:p1:inst-write-revision
+        // @cpt-end:cpt-noter-flow-core-agents-runtime-fix:p1:inst-fix-update
+        // @cpt-end:cpt-noter-flow-core-agents-create:p1:inst-update-agent
+        // @cpt-begin:cpt-noter-flow-core-agents-create:p1:inst-validate-update
+        // @cpt-begin:cpt-noter-algo-core-agents-write:p1:inst-write-fields
+        let mut values: Vec<(&'static str, Value)> = vec![];
+        if let Some(name) = &p.name {
+            let name = name.trim();
+            if name.is_empty() {
+                return Err(invalid("name", ValidationRule::Required));
+            }
+            values.push(("name", json!(name)));
+        }
+        if let Some(model) = &p.model {
+            let model = model.trim();
+            if model.is_empty() {
+                return Err(invalid("model", ValidationRule::Required));
+            }
+            values.push(("model", json!(model)));
+        }
+        if let Some(tools) = &p.tools {
+            if tools.iter().any(|t| !PERMITTED_TOOLS.contains(&t.as_str())) {
+                return Err(invalid("tools", ValidationRule::InvalidFormat));
+            }
+            values.push(("tools", column(tools)));
+        }
+        let mut turned_on = vec![];
+        if let Some(types) = &p.call_types {
+            let known = self.known_call_types();
+            if types.iter().any(|t| !known.contains(t)) {
+                return Err(invalid("call_types", ValidationRule::InvalidFormat));
+            }
+            values.push(("call_types", column(types)));
+            // @cpt-begin:cpt-noter-flow-core-agents-council:p1:inst-council-membership
+            // Ticking a self-switched-off type again is the user turning it back on (logged here).
+            let (on, kept): (Vec<SwitchOff>, Vec<SwitchOff>) = row
+                .switched_off
+                .iter()
+                .cloned()
+                .partition(|s| types.contains(&s.call_type));
+            if !on.is_empty() {
+                turned_on = on.into_iter().map(|s| s.call_type.0).collect();
+                values.push(("switched_off_call_types", column(&kept)));
+            }
+            // @cpt-end:cpt-noter-flow-core-agents-council:p1:inst-council-membership
+        }
+        if let Some(runtime) = p.runtime {
+            values.push(("runtime", column(&runtime)));
+        }
+        if let Some(effort) = p.effort {
+            values.push(("effort", column(&effort)));
+        }
+        if let Some(enabled) = p.enabled {
+            values.push(("enabled", json!(enabled)));
+        }
+        // @cpt-end:cpt-noter-algo-core-agents-write:p1:inst-write-fields
+        // @cpt-begin:cpt-noter-algo-core-agents-write:p1:inst-write-shares
+        if let Some(share) = p.budget_share {
+            // Disabled agents count too; account runs report no dollar cost but keep a share.
+            let others: u32 = rows
+                .iter()
+                .filter(|r| r.id != row.id)
+                .map(|r| u32::from(r.budget_share))
+                .sum();
+            if share > 100 || others + u32::from(share) > 100 {
+                return Err(invalid("budget_share", ValidationRule::OutOfRange));
+            }
+            values.push(("budget_share", json!(share)));
+        }
+        // @cpt-end:cpt-noter-algo-core-agents-write:p1:inst-write-shares
+        if values.is_empty() {
+            return Err(invalid("patch", ValidationRule::Required));
+        }
+        // @cpt-end:cpt-noter-flow-core-agents-create:p1:inst-validate-update
+        let summary = match (p.runtime, turned_on.first()) {
+            (_, Some(call_type)) => format!("Turned {} on for {call_type} calls", row.name),
+            (Some(runtime), None) => format!("{} now runs on {}", row.name, column(&runtime)),
+            (None, None) => format!("Edited agent {}", row.name),
+        };
+        let mutation = Mutation {
+            entity_type: "agent",
+            table: "agents",
+            id: row.id.clone(),
+            base_rev: Some(args.rev),
+            bump_rev: true,
+            values,
+        };
+        // @cpt-begin:cpt-noter-flow-core-agents-runtime-fix:p1:inst-fix-return
+        // The view's status is recomputed from the credentials now, after the commit.
+        let written = self
+            .store()
+            .write(mutation, self.change_meta(ctx, summary, "agent_update"))?;
+        // @cpt-begin:cpt-noter-flow-core-agents-create:p1:inst-updated-result
+        self.publish_agents([row.id.as_str()])?;
+        let agent = self.agent_view(&row.id)?.ok_or_else(not_found)?;
+        Ok(AgentMutation {
+            agent,
+            change_id: written.change_id,
+        })
+        // @cpt-end:cpt-noter-flow-core-agents-create:p1:inst-updated-result
+        // @cpt-end:cpt-noter-flow-core-agents-runtime-fix:p1:inst-fix-return
+    }
+
+    pub(crate) fn reorder_agents(
+        &self,
+        ctx: &CommandCtx,
+        args: AgentsReorderArgs,
+    ) -> Result<AgentsView, CoreError> {
+        // @cpt-begin:cpt-noter-flow-core-agents-council:p1:inst-council-order
+        let rows = self.agents_snapshot()?.rows;
+        if args
+            .order
+            .iter()
+            .any(|id| !rows.iter().any(|r| r.id == id.as_str()))
+        {
+            return Err(not_found());
+        }
+        // @cpt-begin:cpt-noter-algo-core-agents-write:p1:inst-write-invariants
+        let mut seen: Vec<&str> = args.order.iter().map(AgentId::as_str).collect();
+        seen.sort_unstable();
+        seen.dedup();
+        if seen.len() != args.order.len() || seen.len() != rows.len() {
+            return Err(invalid("order", ValidationRule::InvalidFormat));
+        }
+        // @cpt-end:cpt-noter-algo-core-agents-write:p1:inst-write-invariants
+        let moved: Vec<Mutation> = args
+            .order
+            .iter()
+            .enumerate()
+            .filter(|(i, id)| {
+                rows.iter()
+                    .any(|r| r.id == id.as_str() && r.ord != *i as i64)
+            })
+            .map(|(i, id)| Mutation {
+                entity_type: "agent",
+                table: "agents",
+                id: id.0.clone(),
+                base_rev: None,
+                bump_rev: true,
+                values: vec![("ord", json!(i))],
+            })
+            .collect();
+        if !moved.is_empty() {
+            let ids: Vec<String> = moved.iter().map(|m| m.id.clone()).collect();
+            let meta = self.change_meta(ctx, "Reordered agents".into(), "agents_reorder");
+            self.store().write_batch(moved, meta)?;
+            self.publish_agents(ids.iter().map(String::as_str))?;
+        }
+        self.agents_view()
+        // @cpt-end:cpt-noter-flow-core-agents-council:p1:inst-council-order
+    }
+
+    pub(crate) fn remove_agent(
+        &self,
+        ctx: &CommandCtx,
+        args: AgentIdArgs,
+    ) -> Result<DeleteResult, CoreError> {
+        // @cpt-begin:cpt-noter-flow-core-agents-council:p1:inst-council-remove
+        let row = self.agent_row(&args.agent_id)?;
+        if row.builtin {
+            // A built-in agent can be disabled, not removed.
+            return Err(invalid("agent_id", ValidationRule::InvalidFormat));
+        }
+        let dir = self
+            .skill_file(&row)?
+            .parent()
+            .map(PathBuf::from)
+            .ok_or_else(not_found)?;
+        let archived = self.data_dir.join(ROLES).join(".archive").join(format!(
+            "{}-{}",
+            row.id,
+            self.deps.clock.now().0
+        ));
+        let meta = self.change_meta(ctx, format!("Removed agent {}", row.name), "agent_remove");
+        let (from, to, id) = (dir.clone(), archived.clone(), row.id.clone());
+        // Past cards keep their agent id and badge; only the registry row goes.
+        let removed = self.store().write_with(meta, move |tx| {
+            let values = row_values(tx, &id)
+                .map_err(internal)?
+                .ok_or_else(not_found)?;
+            tx.execute("DELETE FROM agents WHERE id = ?1", [&id])
+                .map_err(internal)?;
+            if from.exists() {
+                std::fs::create_dir_all(to.parent().unwrap_or(&to))
+                    .and_then(|()| std::fs::rename(&from, &to))
+                    .map_err(internal)?;
+            }
+            let logged = Logged {
+                entity_type: "agent",
+                entity_id: id,
+                field: None,
+                before: None,
+                after: None,
+                delta: Some(Value::Object(values)),
+            };
+            Ok(((), vec![logged]))
+        });
+        if removed.is_err() && archived.exists() {
+            // The commit failed after the move: put the skill back.
+            let _ = std::fs::rename(&archived, &dir);
+        }
+        removed?;
+        self.publish_agents([row.id.as_str()])?;
+        Ok(DeleteResult { deleted: 1 })
+        // @cpt-end:cpt-noter-flow-core-agents-council:p1:inst-council-remove
+    }
+
+    pub(crate) fn set_council_mode(
+        &self,
+        ctx: &CommandCtx,
+        args: CouncilModeArgs,
+    ) -> Result<AgentsView, CoreError> {
+        // @cpt-begin:cpt-noter-flow-core-agents-council:p1:inst-council-mode
+        if !self.known_call_types().contains(&args.call_type) {
+            return Err(invalid("call_type", ValidationRule::InvalidFormat));
+        }
+        // @cpt-end:cpt-noter-flow-core-agents-council:p1:inst-council-mode
+        // @cpt-begin:cpt-noter-flow-core-agents-council:p1:inst-council-result
+        let mutation = Mutation {
+            entity_type: "council_mode",
+            table: "council_modes",
+            id: args.call_type.0.clone(),
+            base_rev: None,
+            bump_rev: true,
+            values: vec![
+                ("live", column(&args.live)),
+                ("post_call", column(&args.post_call)),
+            ],
+        };
+        let summary = format!("Council mode for {} calls", args.call_type.0);
+        self.store()
+            .write(mutation, self.change_meta(ctx, summary, "council_set_mode"))?;
+        self.agents_view()
+        // @cpt-end:cpt-noter-flow-core-agents-council:p1:inst-council-result
+    }
+
+    // @cpt-flow:cpt-noter-flow-core-agents-skill:p1
+    // @cpt-dod:cpt-noter-dod-core-agents-skills-status:p1
+    pub(crate) fn agent_skill(&self, args: AgentIdArgs) -> Result<AgentSkill, CoreError> {
+        // @cpt-begin:cpt-noter-flow-core-agents-skill:p1:inst-skill-read
+        let row = self.agent_row(&args.agent_id)?;
+        let file = self.skill_file(&row)?;
+        let (body_md, missing) = match std::fs::read_to_string(&file) {
+            Ok(body) => (body, false),
+            // @cpt-begin:cpt-noter-flow-core-agents-skill:p1:inst-skill-missing
+            // Reported, never replaced: the last committed body comes back with `missing`.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (row.skill_md.clone(), true),
+            // @cpt-end:cpt-noter-flow-core-agents-skill:p1:inst-skill-missing
+            Err(e) => return Err(internal(e)),
+        };
+        Ok(AgentSkill {
+            agent_id: args.agent_id,
+            rev: Rev(row.skill_rev),
+            is_default: body_md == row.default_skill(),
+            body_md,
+            missing,
+        })
+        // @cpt-end:cpt-noter-flow-core-agents-skill:p1:inst-skill-read
+    }
+
+    pub(crate) fn save_agent_skill(
+        &self,
+        ctx: &CommandCtx,
+        args: AgentSkillSaveArgs,
+    ) -> Result<AgentSkill, CoreError> {
+        // @cpt-begin:cpt-noter-flow-core-agents-skill:p1:inst-skill-save
+        self.write_skill(ctx, args.agent_id, Some(args.rev), None, args.body_md)
+        // @cpt-end:cpt-noter-flow-core-agents-skill:p1:inst-skill-save
+    }
+
+    pub(crate) fn reset_agent_skill(
+        &self,
+        ctx: &CommandCtx,
+        args: AgentIdArgs,
+    ) -> Result<AgentSkill, CoreError> {
+        // @cpt-begin:cpt-noter-flow-core-agents-skill:p1:inst-skill-reset
+        let row = self.agent_row(&args.agent_id)?;
+        let body = row.default_skill().to_string();
+        let summary = format!("{} skill reset to built-in", row.name);
+        self.write_skill(ctx, args.agent_id, None, Some(summary), body)
+        // @cpt-end:cpt-noter-flow-core-agents-skill:p1:inst-skill-reset
+    }
+
+    /// Save a skill body: the logged version and the file replace together, or neither does.
+    /// `rev` is checked for a save; a reset applies to whatever is current when it runs.
+    // @cpt-algo:cpt-noter-algo-core-agents-skill-write:p1
+    fn write_skill(
+        &self,
+        ctx: &CommandCtx,
+        agent_id: AgentId,
+        rev: Option<Rev>,
+        summary: Option<String>,
+        body: String,
+    ) -> Result<AgentSkill, CoreError> {
+        let row = self.agent_row(&agent_id)?;
+        let file = self.skill_file(&row)?;
+        // @cpt-begin:cpt-noter-algo-core-agents-skill-write:p1:inst-file-rev
+        if rev.is_some_and(|r| r.0 != row.skill_rev) {
+            return Err(conflict(row.skill_rev));
+        }
+        // @cpt-end:cpt-noter-algo-core-agents-skill-write:p1:inst-file-rev
+        // @cpt-begin:cpt-noter-algo-core-agents-skill-write:p1:inst-file-stage
+        let staged = file.with_extension("md.tmp");
+        file.parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(&staged, &body))
+            .map_err(internal)?;
+        // @cpt-end:cpt-noter-algo-core-agents-skill-write:p1:inst-file-stage
+        let summary = summary.unwrap_or_else(|| format!("Edited the {} skill", row.name));
+        let meta = self.change_meta(ctx, summary, "agent_skill_save");
+        let (id, after, from, to) = (row.id.clone(), body.clone(), staged.clone(), file.clone());
+        // @cpt-begin:cpt-noter-algo-core-agents-skill-write:p1:inst-file-commit
+        let committed = self.store().write_with(meta, move |tx| {
+            let current: Option<(u32, String)> = tx
+                .query_row(
+                    "SELECT skill_rev, skill_md FROM agents WHERE id = ?1",
+                    [&id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()
+                .map_err(internal)?;
+            let (current, before) = current.ok_or_else(not_found)?;
+            if rev.is_some_and(|r| r.0 != current) {
+                return Err(conflict(current));
+            }
+            tx.execute(
+                "UPDATE agents SET skill_md = ?2, skill_rev = skill_rev + 1 WHERE id = ?1",
+                [&id, &after],
+            )
+            .map_err(internal)?;
+            // The rename is atomic; the previous body stays in the change row for Undo.
+            std::fs::rename(&from, &to).map_err(internal)?;
+            let logged = Logged {
+                entity_type: "agent",
+                entity_id: id,
+                field: Some("skill_md".into()),
+                before: Some(before),
+                after: Some(after),
+                delta: None,
+            };
+            Ok((current + 1, vec![logged]))
+        });
+        // @cpt-end:cpt-noter-algo-core-agents-skill-write:p1:inst-file-commit
+        // @cpt-begin:cpt-noter-algo-core-agents-skill-write:p1:inst-file-failure
+        let committed = committed.inspect_err(|_| {
+            if staged.exists() {
+                let _ = std::fs::remove_file(&staged);
+            } else {
+                // The commit failed after the replace: the last committed body comes back.
+                let _ = std::fs::write(&file, &row.skill_md);
+            }
+        })?;
+        // @cpt-end:cpt-noter-algo-core-agents-skill-write:p1:inst-file-failure
+        // @cpt-begin:cpt-noter-algo-core-agents-skill-write:p1:inst-file-return
+        // @cpt-begin:cpt-noter-flow-core-agents-skill:p1:inst-skill-result
+        // No cache to invalidate: the next tick reads this revision from the registry.
+        Ok(AgentSkill {
+            agent_id,
+            rev: Rev(committed.value),
+            is_default: body == row.default_skill(),
+            body_md: body,
+            missing: false,
+        })
+        // @cpt-end:cpt-noter-flow-core-agents-skill:p1:inst-skill-result
+        // @cpt-end:cpt-noter-algo-core-agents-skill-write:p1:inst-file-return
+    }
+
+    /// The effective council for one call type and phase, read as one registry snapshot: what
+    /// the copilot loop runs at each tick and the post-call pipeline for role reviews.
+    /// `muted` are the agents muted for this call; `local_only` (a sensitive or offline call)
+    /// keeps it on this Mac, as the LocalOnly privacy mode does. Takes `settings`, then `app`.
+    pub(crate) fn effective_council(
+        &self,
+        call_type: &CallTypeId,
+        phase: CouncilPhase,
+        muted: &[AgentId],
+        local_only: bool,
+    ) -> Result<EffectiveCouncil, CoreError> {
+        let snap = self.agents_snapshot()?;
+        let (local_mode, defaults) = {
+            let s = lock(&self.settings);
+            (
+                s.privacy.mode == PrivacyMode::LocalOnly,
+                (
+                    s.copilot.default_council_live,
+                    s.copilot.default_council_post_call,
+                ),
+            )
+        };
+        let flag = self.app().features.copilot;
+        let conditions = Conditions {
+            call_type,
+            phase,
+            muted,
+            local_only: local_mode || local_only,
+            flag,
+            defaults,
+        };
+        Ok(select(&snap, &self.accounts.view(), &conditions))
+    }
+
+    /// `account_bind_agents`: switch existing agents to the account, under the caller's batch.
+    /// An unknown agent is `not_found` before anything is written.
+    pub(crate) fn bind_agents_runtime(
+        &self,
+        meta: noter_db::ChangeMeta,
+        ids: &[AgentId],
+        provider: AccountProvider,
+    ) -> Result<(), CoreError> {
+        let rows = self.agents_snapshot()?.rows;
+        if ids
+            .iter()
+            .any(|id| !rows.iter().any(|r| r.id == id.as_str()))
+        {
+            return Err(not_found());
+        }
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let runtime = column(&account_runtime(provider));
+        let mutations = ids
+            .iter()
+            .map(|id| Mutation {
+                entity_type: "agent",
+                table: "agents",
+                id: id.0.clone(),
+                base_rev: None,
+                bump_rev: true,
+                values: vec![("runtime", runtime.clone())],
+            })
+            .collect();
+        self.store().write_batch(mutations, meta)?;
+        self.publish_agents(ids.iter().map(AgentId::as_str))
+    }
+
+    /// D4, from the post-call pipeline: the agent stops running on this call type, logged and
+    /// undoable; Turn On (ticking the type again) or History's Undo brings it back.
+    pub(crate) fn switch_agent_off(&self, agent: &str, call_type: &str) -> Result<(), CoreError> {
+        // @cpt-begin:cpt-noter-algo-core-agents-effective:p1:inst-notify-switch
+        let Some(row) = self
+            .agents_snapshot()?
+            .rows
+            .into_iter()
+            .find(|r| r.id == agent)
+        else {
+            return Ok(());
+        };
+        let call_type = CallTypeId(call_type.into());
+        if !row.runs_on(&call_type) {
+            return Ok(());
+        }
+        let mut off = row.switched_off.clone();
+        off.push(SwitchOff {
+            call_type: call_type.clone(),
+            at: self.deps.clock.now().0,
+            after_calls: SWITCH_OFF_CALLS,
+        });
+        let types: Vec<&CallTypeId> = row.call_types.iter().filter(|t| **t != call_type).collect();
+        let mutation = Mutation {
+            entity_type: "agent",
+            table: "agents",
+            id: row.id.clone(),
+            base_rev: Some(Rev(row.rev)),
+            bump_rev: true,
+            values: vec![
+                ("call_types", column(&types)),
+                ("switched_off_call_types", column(&off)),
+            ],
+        };
+        let meta = noter_db::ChangeMeta {
+            actor: Actor::Job {
+                job_id: JobId::new("job_postcall"),
+                name: "Post-call analysis".into(),
+            },
+            summary: format!("{} switched itself off for {} calls", row.name, call_type.0),
+            reason: "agent_switch_off".into(),
+            evidence_ids: vec![],
+            batch_id: None,
+            undoable: true,
+            surface: None,
+        };
+        self.store().write(mutation, meta)?;
+        self.publish_agents([row.id.as_str()])
+        // @cpt-end:cpt-noter-algo-core-agents-effective:p1:inst-notify-switch
+    }
+}
+
+#[cfg(test)]
+mod tests;
