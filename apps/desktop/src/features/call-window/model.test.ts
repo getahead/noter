@@ -141,6 +141,11 @@ describe("layoutRegions (cpt-noter-algo-ui-call-window-layout-content)", () => {
     // the notice takes the place of the banner slot
     expect(layoutRegions({ layout: "FLOATING", notice: true, banners: true, replaying: false })).toEqual(["FP-R1", "FP-R0", "FP-R5", "FP-R6"]);
     expect(layoutRegions({ layout: "COLLAPSED", notice: false, banners: false, replaying: false })).toEqual(["FP-C1", "FP-C3"]);
+    // copilot flag on: the council column, the FP-R2 line (not over a notice), the FP-R4 cards and the FP-C2 card line
+    expect(layoutRegions({ layout: "DEDICATED", notice: false, banners: false, replaying: false, council: true })).toEqual(["CS-R1", "CS-R2", "CS-R4", "CS-R5"]);
+    expect(layoutRegions({ layout: "FLOATING", notice: false, banners: true, replaying: false, council: true })).toEqual(["FP-R1", "FP-R2", "FP-R3", "FP-R4", "FP-R5", "FP-R6"]);
+    expect(layoutRegions({ layout: "FLOATING", notice: true, banners: true, replaying: false, council: true })).toEqual(["FP-R1", "FP-R0", "FP-R4", "FP-R5", "FP-R6"]);
+    expect(layoutRegions({ layout: "COLLAPSED", notice: false, banners: false, replaying: false, council: true })).toEqual(["FP-C1", "FP-C2", "FP-C3"]);
   });
 });
 

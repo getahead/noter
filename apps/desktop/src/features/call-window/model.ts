@@ -299,25 +299,25 @@ export const stoppedAnnouncement = (c: CaptureState): AnnounceEvent => ({
 export const pausedMinutes = (pause: PauseInfo, now: number) => Math.max(1, Math.floor((now - pause.since) / 60_000));
 
 // @cpt-algo:cpt-noter-algo-ui-call-window-layout-content:p1
-/** The regions to render, in order, with the copilot flag off (M1). */
-export function layoutRegions(o: { layout: LayoutState; notice: boolean; banners: boolean; replaying: boolean }): string[] {
+/** The regions to render, in order; `council` adds the copilot's (CS-R4, FP-R2/FP-R4, FP-C2) when its flag is on. */
+export function layoutRegions(o: { layout: LayoutState; notice: boolean; banners: boolean; replaying: boolean; council?: boolean }): string[] {
   // @cpt-begin:cpt-noter-algo-ui-call-window-layout-content:p1:inst-if-dedicated
   if (o.layout === "DEDICATED") {
     // @cpt-begin:cpt-noter-algo-ui-call-window-layout-content:p1:inst-dedicated-regions
     // @cpt-begin:cpt-noter-algo-ui-call-window-layout-content:p1:inst-dedicated-copilot-off
     // No CS-R4 column: the transcript fills the width, and CS-R5 has no budget, Pinned or Catch Me Up.
-    return [o.notice && "CS-R0", "CS-R1", o.banners && "CS-R3", "CS-R2", o.replaying && "CS-R2b", "CS-R5"].filter((r): r is string => !!r);
+    return [o.notice && "CS-R0", "CS-R1", o.banners && "CS-R3", "CS-R2", o.replaying && "CS-R2b", o.council && "CS-R4", "CS-R5"].filter((r): r is string => !!r);
     // @cpt-end:cpt-noter-algo-ui-call-window-layout-content:p1:inst-dedicated-copilot-off
     // @cpt-end:cpt-noter-algo-ui-call-window-layout-content:p1:inst-dedicated-regions
   }
   // @cpt-end:cpt-noter-algo-ui-call-window-layout-content:p1:inst-if-dedicated
-  if (o.layout === "COLLAPSED") return ["FP-C1", "FP-C3"]; // copilot off: no FP-C2 card line
+  if (o.layout === "COLLAPSED") return o.council ? ["FP-C1", "FP-C2", "FP-C3"] : ["FP-C1", "FP-C3"]; // copilot off: no FP-C2 card line
   // @cpt-begin:cpt-noter-algo-ui-call-window-layout-content:p1:inst-else-floating
   // @cpt-begin:cpt-noter-algo-ui-call-window-layout-content:p1:inst-floating-regions
   // @cpt-begin:cpt-noter-algo-ui-call-window-layout-content:p1:inst-floating-copilot-off
   // The notice takes the place of the banners; no FP-R2 mode line or FP-R4 cards; the live log fills the panel.
   // @cpt-begin:cpt-noter-algo-ui-call-window-layout-content:p1:inst-return-regions
-  return ["FP-R1", o.notice ? "FP-R0" : o.banners && "FP-R3", "FP-R5", "FP-R6"].filter((r): r is string => !!r);
+  return ["FP-R1", o.notice && "FP-R0", o.council && !o.notice && "FP-R2", !o.notice && o.banners && "FP-R3", o.council && "FP-R4", "FP-R5", "FP-R6"].filter((r): r is string => !!r);
   // @cpt-end:cpt-noter-algo-ui-call-window-layout-content:p1:inst-return-regions
   // @cpt-end:cpt-noter-algo-ui-call-window-layout-content:p1:inst-floating-copilot-off
   // @cpt-end:cpt-noter-algo-ui-call-window-layout-content:p1:inst-floating-regions

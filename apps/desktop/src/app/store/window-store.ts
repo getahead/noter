@@ -458,33 +458,67 @@ function flushTranscript(
   return t;
 }
 
+// @cpt-algo:cpt-noter-algo-ui-copilot-card-stream:p1
 function flushCards(
   d: StreamData["cards_subscribe"],
   msgs: CardMsg[],
 ): StreamData["cards_subscribe"] {
   let { visible, earlier, status, feedback } = d;
+  // @cpt-begin:cpt-noter-algo-ui-copilot-card-stream:p1:inst-remove
   const toEarlier = (id: string, state: CardView["state"]) => {
     const card = visible.find((c) => c.id === id);
     if (!card) return;
     visible = visible.filter((c) => c.id !== id);
-    earlier = [{ ...card, state }, ...earlier];
+    earlier = [{ ...card, state, number: null }, ...earlier];
   };
+  // @cpt-end:cpt-noter-algo-ui-copilot-card-stream:p1:inst-remove
   const patch = (id: string, f: (c: CardView) => CardView) => {
     visible = visible.map((c) => (c.id === id ? f(c) : c));
     earlier = earlier.map((c) => (c.id === id ? f(c) : c));
   };
+  // @cpt-begin:cpt-noter-algo-ui-copilot-card-stream:p1:inst-message
   for (const { event: e } of msgs) {
-    if (e.type === "added") visible = [e.card, ...visible];
+    // @cpt-begin:cpt-noter-algo-ui-copilot-card-stream:p1:inst-upsert
+    // a repeated add (Channel replay, undo) replaces the card by identity
+    if (e.type === "added") visible = [e.card, ...visible.filter((c) => c.id !== e.card.id)];
+    // @cpt-end:cpt-noter-algo-ui-copilot-card-stream:p1:inst-upsert
+    // @cpt-begin:cpt-noter-state-ui-copilot-card:p1:inst-undo
+    // an undone dismiss comes back from Earlier cards to the stack
+    else if (e.type === "updated" && earlier.some((c) => c.id === e.card.id) && e.card.state !== "dismissed" && e.card.state !== "expired") {
+      earlier = earlier.filter((c) => c.id !== e.card.id);
+      visible = [e.card, ...visible];
+    }
+    // @cpt-end:cpt-noter-state-ui-copilot-card:p1:inst-undo
+    // @cpt-begin:cpt-noter-state-ui-copilot-card:p1:inst-admit-partial
+    // @cpt-begin:cpt-noter-state-ui-copilot-card:p1:inst-admit-complete
+    // @cpt-begin:cpt-noter-state-ui-copilot-card:p1:inst-streamed
+    // @cpt-begin:cpt-noter-state-ui-copilot-card:p1:inst-unpin
     else if (e.type === "updated") patch(e.card.id, () => e.card);
+    // @cpt-end:cpt-noter-state-ui-copilot-card:p1:inst-unpin
+    // @cpt-end:cpt-noter-state-ui-copilot-card:p1:inst-streamed
+    // @cpt-end:cpt-noter-state-ui-copilot-card:p1:inst-admit-complete
+    // @cpt-end:cpt-noter-state-ui-copilot-card:p1:inst-admit-partial
+    // @cpt-begin:cpt-noter-algo-ui-copilot-card-stream:p1:inst-merge
     else if (e.type === "merged")
       patch(e.card_id, (c) => ({ ...c, merged_agents: e.merged_agents }));
+    // @cpt-end:cpt-noter-algo-ui-copilot-card-stream:p1:inst-merge
     else if (e.type === "removed") toEarlier(e.card_id, e.state);
+    // @cpt-begin:cpt-noter-state-ui-copilot-card:p1:inst-expire
     else if (e.type === "expired") toEarlier(e.card_id, "expired");
+    // @cpt-end:cpt-noter-state-ui-copilot-card:p1:inst-expire
     else if (e.type === "key_feedback")
       feedback = { key: e.key, outcome: e.outcome, card_id: e.card_id };
-    else if (e.type === "status") status = e.status;
+    // @cpt-begin:cpt-noter-algo-ui-copilot-card-stream:p1:inst-other
+    else if (e.type === "status" && e.status.version >= status.version) status = e.status;
+    // @cpt-end:cpt-noter-algo-ui-copilot-card-stream:p1:inst-other
+    // @cpt-begin:cpt-noter-algo-ui-copilot-card-stream:p1:inst-late
+    else if (e.type === "dropped_late") continue; // nothing to render or announce
+    // @cpt-end:cpt-noter-algo-ui-copilot-card-stream:p1:inst-late
   }
+  // @cpt-end:cpt-noter-algo-ui-copilot-card-stream:p1:inst-message
+  // @cpt-begin:cpt-noter-algo-ui-copilot-card-stream:p1:inst-return-stream
   return { ...d, visible, earlier, status, feedback };
+  // @cpt-end:cpt-noter-algo-ui-copilot-card-stream:p1:inst-return-stream
 }
 
 /** Flush one Channel's buffered messages into its slice (one store update per flush, by the bridge). */
@@ -508,10 +542,12 @@ export function reduceStream<K extends ChannelCommand>(
     // @cpt-end:cpt-noter-algo-ui-core-bridge-flush-buffer:p1:inst-levels-newest
     // @cpt-begin:cpt-noter-algo-ui-core-bridge-flush-buffer:p1:inst-cards
     case "cards_subscribe":
+      // @cpt-begin:cpt-noter-flow-ui-copilot-read-cards:p1:inst-reconcile
       return flushCards(
         data as StreamData["cards_subscribe"],
         msgs as CardMsg[],
       ) as StreamData[K];
+      // @cpt-end:cpt-noter-flow-ui-copilot-read-cards:p1:inst-reconcile
     // @cpt-end:cpt-noter-algo-ui-core-bridge-flush-buffer:p1:inst-cards
   }
   // ask_start and self_test_run: kept in order as sent; their screens read the events.

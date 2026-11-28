@@ -1,0 +1,159 @@
+// M4 — Live copilot cards (docs/features/ui/copilot.md; DESIGN.md › Call screen CS-R4/CS-R5, Floating panel FP-R2/FP-R4,
+// FP-C2). The UI half of the four M4 copilot stories against the fake world: what the council column shows and which
+// commands it sends. qa's m4-copilot-loop.spec.ts proves the same stories against the real core. Global card keys keeping
+// Teams key and the menu bar's mute are native (XCUITest test_cpt_noter_seq_call_screen_pin_card__teams_keeps_focus,
+// test_cpt_noter_seq_menu_bar_mute_copilot__keys_released). Context chips (CS-R4e "In context:") are v1.x by DESIGN-core.
+import type { Page } from "@playwright/test";
+
+import type { World } from "../support/scenario";
+import * as W from "../support/world-presets";
+import { openWindow, type Steer } from "./support/app";
+import { sent } from "./support/call-page";
+import { expect, test } from "./support/fixtures";
+
+const FAKE = process.env.NOTER_CORE !== "stdio";
+const live = { call_id: W.LIVE_CALL };
+const column = (p: Page) => p.locator('[data-region="CS-R4"]');
+const stack = (p: Page) => p.getByRole("list", { name: "Copilot cards" });
+const cardsIn = (p: Page) => stack(p).locator('[data-component="cpt-noter-component-ui-copilot-card"]');
+const strip = (p: Page) => p.locator('[data-region="CS-R5"], [data-region="FP-R6"]');
+const button = (p: Page, name: string) => p.getByRole("button", { name, exact: true });
+
+async function openCall(page: Page, world?: (w: World) => void): Promise<Steer> {
+  const steer = await openWindow(page, "call-screen", { world });
+  await expect(column(page)).toBeVisible();
+  return steer;
+}
+
+test.describe("cpt-noter-seq-call-screen-pin-card", () => {
+  test.skip(!FAKE, "fake world only: qa's m4-copilot-loop covers the real core");
+
+  test("UI — happy path: three numbered cards with agent, kind, age and source; Pin sends card_pin once and the strip says Pinned card 1 with Undo", async ({ page }) => {
+    await openCall(page);
+    await expect(cardsIn(page)).toHaveCount(3);
+    await expect(column(page)).toContainText("Council · 2 agents");
+    await expect(column(page)).toContainText("Pin ⌃⌥⌘ + number");
+    const first = cardsIn(page).first();
+    await expect(first).toHaveAttribute("aria-label", /^Context from Architect, .*: On 2 Oct/);
+    await first.getByRole("button", { name: "Pin", exact: true }).click();
+    await expect.poll(() => sent(page, "card_pin")).toEqual([{ card_id: "card_1" }]);
+    await expect(strip(page)).toContainText("Pinned card 1: On 2 Oct");
+    await expect(strip(page).getByRole("button", { name: "1 Pinned" })).toBeVisible();
+    await strip(page).getByRole("link", { name: "Undo" }).click();
+    await expect.poll(() => sent(page, "card_undo_last")).toEqual([live]);
+  });
+
+  test("UI — other path: Dismiss sends card_dismiss and the card joins Earlier cards with its outcome", async ({ page }) => {
+    await openCall(page);
+    await cardsIn(page).nth(1).getByRole("button", { name: "Dismiss", exact: true }).click();
+    await expect.poll(() => sent(page, "card_dismiss")).toEqual([{ card_id: "card_2" }]);
+    await expect(cardsIn(page)).toHaveCount(2);
+    await button(page, "Earlier cards (2)").click();
+    await expect(column(page).locator('[data-layout="read-only"]').filter({ hasText: "Dismissed" })).toHaveCount(1);
+  });
+
+  test("UI — error path: a global key with no card says No card 3 and changes no card", async ({ page }) => {
+    const steer = await openCall(page);
+    await steer.push("cards_subscribe", { event: { type: "key_feedback", key: 3, outcome: "no_card", card_id: null } } as never);
+    await expect(strip(page)).toContainText("No card 3");
+    await expect(cardsIn(page)).toHaveCount(3);
+    expect(await sent(page, "card_pin")).toEqual([]);
+  });
+
+  test("UI — other path: hovering a card holds it with card_set_held, and leaving releases it", async ({ page }) => {
+    await openCall(page);
+    await cardsIn(page).first().hover();
+    await expect.poll(() => sent(page, "card_set_held")).toContainEqual({ card_id: "card_1", held: true });
+    await page.mouse.move(0, 0);
+    await expect.poll(() => sent(page, "card_set_held")).toContainEqual({ card_id: "card_1", held: false });
+    await expect.poll(async () => (await sent(page, "card_shown")).length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+test.describe("cpt-noter-seq-call-screen-catch-up", () => {
+  test.skip(!FAKE, "fake world only: qa's m4-copilot-loop covers the real core");
+
+  test("UI — happy path: Catch Me Up sends copilot_catch_up once and the Catch-up card arrives on top", async ({ page }) => {
+    await openCall(page);
+    await strip(page).getByRole("button", { name: /^Catch Me Up/ }).click();
+    await expect.poll(() => sent(page, "copilot_catch_up")).toEqual([live]);
+    await expect(cardsIn(page).first()).toHaveAttribute("aria-label", /^Catch-up from /);
+  });
+
+  test("UI — other path: Ask… opens the field; Return sends the question and the Answer quotes it", async ({ page }) => {
+    await openCall(page);
+    await column(page).getByRole("button", { name: "Ask…" }).click();
+    const field = page.getByRole("textbox", { name: "Ask about this call…" });
+    await expect(field).toBeFocused();
+    await field.fill("Who owns the replay buffer?");
+    await field.press("Enter");
+    await expect.poll(() => sent(page, "copilot_ask_about_call")).toEqual([{ ...live, question: "Who owns the replay buffer?" }]);
+    await expect(column(page).locator(".cw-card__q")).toHaveText("“Who owns the replay buffer?”");
+  });
+
+  test("UI — error path: a blank question sends nothing", async ({ page }) => {
+    await openCall(page);
+    await column(page).getByRole("button", { name: "Ask…" }).click();
+    await page.getByRole("textbox", { name: "Ask about this call…" }).press("Enter");
+    expect(await sent(page, "copilot_ask_about_call")).toEqual([]);
+  });
+});
+
+test.describe("cpt-noter-seq-call-screen-read-copilot-state", () => {
+  test.skip(!FAKE, "fake world only: qa's m4-copilot-loop covers the real core");
+
+  test("UI — happy path: the strip shows the budget, and a paused budget offers Raise Cap to $2.00", async ({ page }) => {
+    await openCall(page, (w) => {
+      w.copilot.budget = { spent_usd: 1, cap_usd: 1, level: "paused", on_account: false };
+    });
+    await expect(strip(page)).toContainText("Budget $1.00 of $1.00");
+    await expect(column(page)).toContainText("Copilot paused: budget");
+    await button(page, "Raise Cap to $2.00").click();
+    await expect.poll(() => sent(page, "copilot_raise_budget")).toEqual([{ ...live, cap_usd: 2 }]);
+    await expect(strip(page)).toContainText("Cap raised to $2.00 for this call");
+  });
+
+  test("UI — other path: a single agent reads Copilot with no agent badges", async ({ page }) => {
+    await openCall(page, (w) => {
+      w.copilot.single_agent = true;
+    });
+    await expect(column(page).getByRole("heading", { name: "Copilot" })).toBeVisible();
+    await expect(column(page).locator('[data-component="cpt-noter-component-ui-agent-badge"]')).toHaveCount(0);
+  });
+
+  test("UI — error path: a sensitive call with no local model says the copilot is off instead of listening", async ({ page }) => {
+    await openCall(page, (w) => {
+      w.app.degraded.states = [{ type: "copilot_off", call_id: W.LIVE_CALL, reason: "sensitive_no_local_model" }];
+    });
+    await expect(stack(page)).toContainText("Copilot off for this sensitive call (no local model)");
+    await expect(stack(page)).not.toContainText("Listening.");
+    await expect(cardsIn(page)).toHaveCount(0);
+  });
+
+  test("UI — other path: with the flag off the council column is absent and the transcript fills the window", async ({ page }) => {
+    await openWindow(page, "call-screen", {
+      world: (w) => {
+        w.copilot.flag_on = false;
+      },
+    });
+    await expect(page.locator('[data-variant="copilot-off"]').first()).toBeVisible();
+    await expect(column(page)).toHaveCount(0);
+  });
+});
+
+test.describe("cpt-noter-seq-menu-bar-mute-copilot", () => {
+  test.skip(!FAKE, "fake world only: qa's m4-copilot-loop covers the real core");
+
+  test("UI — happy path: Mute › Mute Copilot for 10 Minutes hides cards, legend and numbers; Unmute restores them", async ({ page }) => {
+    await openCall(page);
+    await column(page).getByRole("button", { name: "Mute" }).click();
+    await page.getByRole("menuitem", { name: "Mute Copilot for 10 Minutes" }).click();
+    await expect.poll(() => sent(page, "copilot_mute")).toEqual([{ ...live, scope: { type: "for_minutes", minutes: 10 } }]);
+    await expect(column(page)).toContainText("Copilot muted for 10 min");
+    await expect(cardsIn(page)).toHaveCount(0);
+    await expect(column(page).locator(".cw-legend")).toHaveCount(0);
+    await button(page, "Unmute").click();
+    await expect.poll(() => sent(page, "copilot_mute")).toContainEqual({ ...live, scope: { type: "off" } });
+    await expect(cardsIn(page)).toHaveCount(3);
+  });
+});

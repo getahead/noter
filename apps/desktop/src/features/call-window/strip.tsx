@@ -7,7 +7,7 @@ import type { MsgKey } from "../../i18n/en";
 import { t } from "../../i18n/format";
 import { InlineStatus } from "../../ui/feedback/inline-status";
 import type { StatusVariant } from "../../ui/feedback/status-timer";
-import { Icon } from "../../ui/icons";
+import { Icon, type IconName } from "../../ui/icons";
 import { cx } from "../../ui/primitives/attrs";
 import { IconButton } from "../../ui/primitives/icon-button";
 import { Menu, type MenuItem } from "../../ui/primitives/menu";
@@ -105,28 +105,29 @@ export function PersonChip({ speaker, onRename }: { speaker: SpeakerView; onRena
   );
 }
 
-/** The ⋯ pull-down of the header and the compact strip: an icon button that opens an item menu under it. */
-export function MoreMenu({ items, size = "toolbar" }: { items: MenuItem[]; size?: "toolbar" | "inline" }) {
+/** The ⋯ pull-down of the header and the compact strip: an icon button that opens an item menu under it.
+ *  The council's **Mute** and agent badge menus reuse it with their own icon or a small text button. */
+export function MoreMenu({ items, size = "toolbar", icon = "ellipsis", label = t("cw.more"), text = false, cls }: { items: MenuItem[]; size?: "toolbar" | "inline"; icon?: IconName; label?: string; text?: boolean; cls?: string }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const ref = useRef<HTMLSpanElement>(null);
   const close = () => setAnchor(null);
+  const attrs = {
+    "data-primitive": "pull-down-button",
+    "aria-haspopup": "menu",
+    "aria-expanded": String(anchor !== null),
+  };
+  // a click does not focus a button in WebKit: anchor on the button itself
+  const toggle = () => setAnchor(anchor ? null : (ref.current?.querySelector("button") ?? null));
   return (
     <span ref={ref} className="cw-more">
-      <IconButton
-        icon="ellipsis"
-        label={t("cw.more")}
-        size={size}
-        attrs={{
-          "data-primitive": "pull-down-button",
-          "aria-haspopup": "menu",
-          "aria-expanded": String(anchor !== null),
-        }}
-        // a click does not focus a button in WebKit: anchor on the button itself
-        onAction={() => setAnchor(anchor ? null : (ref.current?.querySelector("button") ?? null))}
-      />
+      {text ? (
+        <PushButton label={label} size="small" chevron cls={cls} attrs={attrs} onAction={toggle} />
+      ) : (
+        <IconButton icon={icon} label={label} size={size} cls={cls} attrs={attrs} onAction={toggle} />
+      )}
       {anchor && (
-        <Popover variant="item-menu" anchor={anchor} align="end" label={t("cw.more")} onClose={close}>
-          <Menu items={items} label={t("cw.more")} onClose={close} />
+        <Popover variant="item-menu" anchor={anchor} align="end" label={label} onClose={close}>
+          <Menu items={items} label={label} onClose={close} />
         </Popover>
       )}
     </span>
@@ -136,6 +137,11 @@ export function MoreMenu({ items, size = "toolbar" }: { items: MenuItem[]; size?
 export interface Feedback {
   text: string;
   variant: StatusVariant;
+  /** **Undo** or **Change…** after the text, with its chord. */
+  actionLabel?: string;
+  onAction?: () => void;
+  kbd?: string;
+  ms?: number;
 }
 
 export interface StripProps {
@@ -154,16 +160,27 @@ export interface StripProps {
   onPause: (paused: boolean) => void;
   onStop: () => void;
   onRetry: () => void;
+  /** The copilot flag is on: budget, **2 Pinned**, **Catch Me Up** and (compact) **Ask…** in More. */
+  council?: { budget: { text: string; warn: boolean } | null; pinned: ReactNode; catchUpKey: string; onCatchUp: () => void; onAsk: () => void };
 }
 
 // @cpt-component:cpt-noter-component-ui-call-status-strip:p1
-/** CS-R5 (dedicated) and FP-R6 (compact) in the copilot-off variant: no budget, **Pinned** or **Catch Me Up**. */
+/** CS-R5 (dedicated) and FP-R6 (compact); in the copilot-off variant no budget, **Pinned** or **Catch Me Up**. */
 export function CallStatusStrip(p: StripProps) {
+  const c = p.council;
+  const variant = c ? (p.variant === "compact" ? "compact" : "dedicated") : "copilot-off";
+  const budget = (compact: boolean) =>
+    c?.budget && (
+      <span className={cx("cw-strip__budget np-tnum", c.budget.warn && "is-warn")} title={t("copilot.budget_help")}>
+        {c.budget.warn && <Icon name="warning" size={compact ? 11 : 12} />}
+        {compact ? c.budget.text : t("copilot.budget_label", { amount: c.budget.text })}
+      </span>
+    );
   const stopped = p.status === "stopped";
   const failed = p.status === "not-recording";
   const paused = p.status === "paused";
-  const state = stopped ? "stopped" : failed ? "engine-stopped" : paused ? "paused" : "recording";
-  const fb = p.feedback && <InlineStatus key={p.feedback.text} text={p.feedback.text} variant={p.feedback.variant} onExpire={p.onFeedbackExpire} />;
+  const state = stopped ? "stopped" : failed ? "engine-stopped" : paused ? "paused" : c?.budget?.warn ? "budget-near-cap" : "recording";
+  const fb = p.feedback && <InlineStatus key={p.feedback.text} text={p.feedback.text} variant={p.feedback.variant} actionLabel={p.feedback.actionLabel} kbd={p.feedback.kbd} ms={p.feedback.ms} onAction={p.feedback.onAction} onExpire={p.onFeedbackExpire} />;
   const mode = <ModeIndicator view={p.mode} variant="floating" />;
   if (p.variant === "compact") {
     const items: MenuItem[] = failed
@@ -174,9 +191,10 @@ export function CallStatusStrip(p: StripProps) {
             kbd: p.keys.pause || undefined,
             onSelect: () => p.onPause(!paused),
           },
+          ...(c ? ([{ divider: true }, { label: t("copilot.ask"), onSelect: c.onAsk }] satisfies MenuItem[]) : []),
         ];
     return (
-      <div data-component="cpt-noter-component-ui-call-status-strip" data-variant="copilot-off" data-state={state} className="cw-strip cw-strip--compact">
+      <div data-component="cpt-noter-component-ui-call-status-strip" data-variant={variant} data-state={state} className="cw-strip cw-strip--compact">
         {fb && <div className="cw-strip__fb">{fb}</div>}
         <div className="cw-strip__row">
           {!stopped && (
@@ -190,22 +208,26 @@ export function CallStatusStrip(p: StripProps) {
               onAction={p.onMark}
             />
           )}
+          {c && !stopped && !failed && <PushButton label={t("copilot.catch_up")} size="small" help={c.catchUpKey ? t("copilot.catch_up_help", { key: c.catchUpKey }) : undefined} onAction={c.onCatchUp} />}
           {!stopped && <MoreMenu items={items} size="inline" />}
           {!stopped && !failed && (
             <PushButton label={t("cw.stop")} size="small" icon="stop" cls="cw-stop" help={p.keys.stop ? t("cw.stop_help", { key: p.keys.stop }) : undefined} loading={p.busy.stop} onAction={p.onStop} />
           )}
           {stopped && <RecordingIndicator variant="dot-text" status={p.status} />}
           <span className="np-tb__spacer" />
+          {budget(true)}
           {mode}
         </div>
       </div>
     );
   }
   return (
-    <div data-component="cpt-noter-component-ui-call-status-strip" data-variant="copilot-off" data-state={state} data-region="CS-R5" className="cw-strip cw-strip--dedicated">
+    <div data-component="cpt-noter-component-ui-call-status-strip" data-variant={variant} data-state={state} data-region="CS-R5" className="cw-strip cw-strip--dedicated">
       <span className="cw-strip__clock t-title2 np-tnum">{p.clock}</span>
       <RecordingIndicator variant="dot-text" status={p.status} />
       {mode}
+      {budget(false)}
+      {c?.pinned}
       <span className="cw-strip__fb">{fb}</span>
       <span className="np-tb__spacer" />
       {stopped ? null : failed ? (
@@ -213,6 +235,7 @@ export function CallStatusStrip(p: StripProps) {
       ) : (
         <>
           <PushButton label={t("cw.mark")} kbd={p.keys.mark || undefined} loading={p.busy.mark} disabled={paused} flash={p.marked ?? undefined} onAction={p.onMark} />
+          {c && <PushButton label={t("copilot.catch_up")} kbd={c.catchUpKey || undefined} onAction={c.onCatchUp} />}
           <PushButton
             label={t(paused ? "cw.resume" : "cw.pause")}
             kbd={p.keys.pause || undefined}
@@ -231,7 +254,9 @@ export function CallStatusStrip(p: StripProps) {
 
 // @cpt-component:cpt-noter-component-ui-collapsed-call-strip:p1
 /** FP-C1 (dot, clock or **Paused 3 min**, mode glyph) and FP-C3 (**Stop Recording**, **Expand Panel**). */
-export function CollapsedCallStrip({ status, clock, pausedFor, mode, stopKey, stopping, onStop, onExpand }: {
+export function CollapsedCallStrip({ status, clock, pausedFor, mode, stopKey, stopping, onStop, onExpand, card }: {
+  /** FP-C2: the copilot's card line, with the flag on. */
+  card?: ReactNode;
   status: IndicatorStatus;
   clock: string;
   pausedFor: number | null;
@@ -271,6 +296,7 @@ export function CollapsedCallStrip({ status, clock, pausedFor, mode, stopKey, st
         {state}
         <ModeIndicator view={mode} variant="glyph" />
       </div>
+      {card}
       <div className="cw-cstrip__ctl" data-region="FP-C3">
         {status !== "stopped" && status !== "not-recording" && (
           <PushButton label={t("cw.stop")} size="small" icon="stop" cls="cw-stop" help={stopKey ? t("cw.stop_help", { key: stopKey }) : undefined} loading={stopping} onAction={onStop} />
