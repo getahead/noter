@@ -343,9 +343,14 @@ pub fn effective_council(
 
 /// Turns the copilot and its council (several agents) on or off, as a build with them would.
 pub fn set_copilot_flag(core: &Core, on: bool) {
-    let features = &mut crate::lock(&core.app).features;
-    features.copilot = on;
-    features.council = on;
+    {
+        let features = &mut crate::lock(&core.app).features;
+        features.copilot = on;
+        features.council = on;
+    }
+    // The live call's copilot follows at once.
+    let capture = core.capture_now();
+    core.copilot_follow(&capture);
 }
 
 /// The post-call pipeline's D4 switch-off for one agent and call type, logged and undoable.
@@ -367,4 +372,12 @@ pub fn seed_agents(core: &Core, view: &noter_protocol::model::AgentsView) -> Res
 /// Deletes an agent's skill file, for the "skill file missing" path.
 pub fn remove_skill_file(core: &Core, agent: &noter_protocol::AgentId) -> Result<(), CoreError> {
     core.remove_skill_file(agent)
+}
+
+/// What the copilot's ticks handed to the card half so far: (solicited, candidates), in order.
+pub fn copilot_handed(core: &Core) -> Vec<(bool, Vec<noter_protocol::skills::CardCandidate>)> {
+    core.copilot_handed()
+        .into_iter()
+        .map(|t| (t.solicited, t.candidates))
+        .collect()
 }

@@ -163,16 +163,16 @@ Backend presentation tests use scripted engine and runtime seams; native focus, 
 - A slow solicited card completes even after 12 s; a failed runtime follows the fallback rule without stopping the transcript.
 
 **Steps**:
-1. [ ] - `p1` - API: `copilot_catch_up { call_id }` or `copilot_ask_about_call { call_id, question }`; validate live call, nonempty question, flag, effective mode, mute and budget - `inst-request-validate`
-2. [ ] - `p1` - Mark the request solicited and add it to the single-tick scheduler; **RETURN** `Ack` at once - `inst-request-ack`
+1. [x] - `p1` - API: `copilot_catch_up { call_id }` or `copilot_ask_about_call { call_id, question }`; validate live call, nonempty question, flag, effective mode, mute and budget - `inst-request-validate`
+2. [x] - `p1` - Mark the request solicited and add it to the single-tick scheduler; **RETURN** `Ack` at once - `inst-request-ack`
 3. [ ] - `p1` - **IF** Catch-up, prepare a Catch-up card from the last confirmed lines while the summary is pending; use the last minute for its short summary and the current question - `inst-request-placeholder`
-4. [ ] - `p1` - Build scoped context and run the tick with the user's trigger; a solicited request bypasses the unsolicited 45 s rate and 12 s drop rules - `inst-request-tick`
+4. [x] - `p1` - Build scoped context and run the tick with the user's trigger; a solicited request bypasses the unsolicited 45 s rate and 12 s drop rules - `inst-request-tick`
 5. [ ] - `p1` - Stream the first line and later complete body and provenance as Added then Updated; Ask includes the question first and resolves cited segment ids to this call's spans - `inst-request-stream`
 6. [ ] - `p1` - **IF** the stack is held, queue the result until release; never remove the held card to make room - `inst-request-held`
 
 ### Mute, resume and raise the budget
 
-- [ ] `p5` - **ID**: `cpt-noter-flow-core-copilot-controls`
+- [x] `p5` - **ID**: `cpt-noter-flow-core-copilot-controls`
 
 **Actor**: Primary user (call screen, main or native menu bar)
 
@@ -185,13 +185,13 @@ Backend presentation tests use scripted engine and runtime seams; native focus, 
 - A conflicting global card key is omitted from the registered set and reported; other keys continue to work.
 
 **Steps**:
-1. [ ] - `p1` - API: `copilot_mute { call_id?, scope }`; resolve the live call for a native menu action and apply wanted scope: for_minutes, this_call, call_type or off - `inst-control-mute`
-2. [ ] - `p1` - Store a deadline for a timed mute, keep a call mute only for that call and persist a call-type mute as a logged preference; suppress new card emission while muted - `inst-control-scope`
-3. [ ] - `p1` - Release card keys and publish whole status; recording and transcript continue, and app hotkeys remain registered - `inst-control-muted-status`
-4. [ ] - `p1` - On timer expiry or scope off, recompute effective mode, budget and eligible agents, then restore allowed card keys and listening state - `inst-control-unmute`
-5. [ ] - `p1` - API: `copilot_mute_agent { call_id, agent_id, muted }` updates this call's agent mute and recomputes the council without editing registry membership - `inst-control-agent`
-6. [ ] - `p1` - API: `copilot_raise_budget { call_id, cap_usd }` validates the higher cap, records it for this call and resumes ticks if no other guard blocks them - `inst-control-budget`
-7. [ ] - `p1` - **RETURN** the complete new `CopilotStatus` with its version, also published through the event and cards stream - `inst-control-return`
+1. [x] - `p1` - API: `copilot_mute { call_id?, scope }`; resolve the live call for a native menu action and apply wanted scope: for_minutes, this_call, call_type or off - `inst-control-mute`
+2. [x] - `p1` - Store a deadline for a timed mute, keep a call mute only for that call and persist a call-type mute as a logged preference; suppress new card emission while muted - `inst-control-scope`
+3. [x] - `p1` - Release card keys and publish whole status; recording and transcript continue, and app hotkeys remain registered - `inst-control-muted-status`
+4. [x] - `p1` - On timer expiry or scope off, recompute effective mode, budget and eligible agents, then restore allowed card keys and listening state - `inst-control-unmute`
+5. [x] - `p1` - API: `copilot_mute_agent { call_id, agent_id, muted }` updates this call's agent mute and recomputes the council without editing registry membership - `inst-control-agent`
+6. [x] - `p1` - API: `copilot_raise_budget { call_id, cap_usd }` validates the higher cap, records it for this call and resumes ticks if no other guard blocks them - `inst-control-budget`
+7. [x] - `p1` - **RETURN** the complete new `CopilotStatus` with its version, also published through the event and cards stream - `inst-control-return`
 
 ### Record card feedback
 
@@ -222,35 +222,35 @@ Backend presentation tests use scripted engine and runtime seams; native focus, 
 **Output**: Typed triggers with confidence and utterance-end time; current topic's scoped facts.
 
 **Steps**:
-1. [ ] - `p1` - At call start read the shared carry-forward query: open accepted items from the last two calls with the same people, suggested items marked Not reviewed, and Today's items for people present - `inst-signal-initial`
-2. [ ] - `p1` - **FOR EACH** confirmed segment, run rules for question cues in EN, RU and DE, speaker changes, people, dates, Jira keys and commitment phrases; use the local classifier only for ambiguous cases, rules alone if unavailable - `inst-signal-confirmed`
-3. [ ] - `p1` - Produce typed signals with confidence within 300 ms; hypotheses run question detection only and may start a high-confidence speculative tick - `inst-signal-speculative`
-4. [ ] - `p1` - Every 20–30 s embed the rolling three-minute window through the local engine and compare with the preceding topic; cosine below 0.75 is a topic shift - `inst-signal-topic`
-5. [ ] - `p1` - **IF** the topic shifted, use shared retrieval to over-fetch then filter in SQL by people, source scope and privacy; retain the top eight allowed related decisions, open items and document chunks - `inst-signal-retrieve`
+1. [x] - `p1` - At call start read the shared carry-forward query: open accepted items from the last two calls with the same people, suggested items marked Not reviewed, and Today's items for people present - `inst-signal-initial`
+2. [x] - `p1` - **FOR EACH** confirmed segment, run rules for question cues in EN, RU and DE, speaker changes, people, dates, Jira keys and commitment phrases; use the local classifier only for ambiguous cases, rules alone if unavailable - `inst-signal-confirmed`
+3. [x] - `p1` - Produce typed signals with confidence within 300 ms; hypotheses run question detection only and may start a high-confidence speculative tick - `inst-signal-speculative`
+4. [x] - `p1` - Every 20–30 s embed the rolling three-minute window through the local engine and compare with the preceding topic; cosine below 0.75 is a topic shift - `inst-signal-topic`
+5. [x] - `p1` - **IF** the topic shifted, use shared retrieval to over-fetch then filter in SQL by people, source scope and privacy; retain the top eight allowed related decisions, open items and document chunks - `inst-signal-retrieve`
 6. [ ] - `p1` - Expire unheld shown cards from the old topic; keep held cards, and invalidate pending unsolicited Ask candidates from that topic - `inst-signal-topic-change`
-7. [ ] - `p1` - **RETURN** triggers and topic facts with stable source ids for the next tick; no source filtered out here may re-enter through a model tool - `inst-signal-return`
+7. [x] - `p1` - **RETURN** triggers and topic facts with stable source ids for the next tick; no source filtered out here may re-enter through a model tool - `inst-signal-return`
 
 ### Run one tick at a time
 
-- [ ] `p5` - **ID**: `cpt-noter-algo-core-copilot-tick`
+- [x] `p5` - **ID**: `cpt-noter-algo-core-copilot-tick`
 
 **Input**: Signal, topic shift, periodic or solicited trigger; registry snapshot; delta and topic facts; privacy, mute and budget state.
 
 **Output**: Validated candidate stream with tick and run ids, or a typed degraded outcome.
 
 **Steps**:
-1. [ ] - `p1` - **IF** the flag is off, the call stopped, capture is paused, the council is off or muted, budget is exhausted, or a sensitive call has no local runtime, do not start a model run - `inst-tick-guards`
-2. [ ] - `p1` - **IF** a tick is already in flight, coalesce new triggers for the next tick, retaining solicited questions and each trigger's time; **RETURN** without a second concurrent tick - `inst-tick-coalesce`
-3. [ ] - `p1` - Claim the call's single tick slot; load the latest committed effective council and skill revisions; include periodic work no more often than every 45 s - `inst-tick-claim`
-4. [ ] - `p1` - Build a packet with new segments since the last tick, current topic facts, call type, participants, shown cards and trigger; screen context is empty in v1 - `inst-tick-packet`
-5. [ ] - `p1` - **IF** the warm session was reset, include the three-minute carry-over summary; reset every 15 ticks, keeping the delta cursor tied to the session that consumed it - `inst-tick-session`
-6. [ ] - `p1` - Route through the M2 router and egress gate: fused sends all eligible skills in one request with a shared model and effort; parallel sends the same packet to one session per eligible agent - `inst-tick-run`
-7. [ ] - `p1` - Never expose live lookup tools, user hooks or MCP servers; even the Q3 emit fallback only delivers candidates, not retrieved data - `inst-tick-no-tools`
-8. [ ] - `p1` - In parallel collect arriving candidates without waiting beyond 8 s for a missing agent; apply router fallback to fused when parallel cannot meet policy - `inst-tick-parallel-window`
-9. [ ] - `p1` - Validate `CouncilTickOutput` and candidate agent ids, evidence ids and plain text against the packet; the router retries invalid output once with its failure, then uses its simpler schema fallback - `inst-tick-schema`
-10. [ ] - `p1` - **IF** speculative, retain candidates only when confirmed text matches the hypothesis within the configured small edit-distance threshold; otherwise discard that speculation and process confirmed triggers - `inst-tick-confirm`
-11. [ ] - `p1` - Pass validated candidates to `cpt-noter-algo-core-copilot-rank`; account for run cost and check the privacy epoch again before display, suppressing stale cloud output after Make Sensitive - `inst-tick-candidates`
-12. [ ] - `p1` - Release the slot on success, failure or cancellation; process coalesced triggers against current guards, topic and deadlines; **RETURN** the tick outcome - `inst-tick-release`
+1. [x] - `p1` - **IF** the flag is off, the call stopped, capture is paused, the council is off or muted, budget is exhausted, or a sensitive call has no local runtime, do not start a model run - `inst-tick-guards`
+2. [x] - `p1` - **IF** a tick is already in flight, coalesce new triggers for the next tick, retaining solicited questions and each trigger's time; **RETURN** without a second concurrent tick - `inst-tick-coalesce`
+3. [x] - `p1` - Claim the call's single tick slot; load the latest committed effective council and skill revisions; include periodic work no more often than every 45 s - `inst-tick-claim`
+4. [x] - `p1` - Build a packet with new segments since the last tick, current topic facts, call type, participants, shown cards and trigger; screen context is empty in v1 - `inst-tick-packet`
+5. [x] - `p1` - **IF** the warm session was reset, include the three-minute carry-over summary; reset every 15 ticks, keeping the delta cursor tied to the session that consumed it - `inst-tick-session`
+6. [x] - `p1` - Route through the M2 router and egress gate: fused sends all eligible skills in one request with a shared model and effort; parallel sends the same packet to one session per eligible agent - `inst-tick-run`
+7. [x] - `p1` - Never expose live lookup tools, user hooks or MCP servers; even the Q3 emit fallback only delivers candidates, not retrieved data - `inst-tick-no-tools`
+8. [x] - `p1` - In parallel collect arriving candidates without waiting beyond 8 s for a missing agent; apply router fallback to fused when parallel cannot meet policy - `inst-tick-parallel-window`
+9. [x] - `p1` - Validate `CouncilTickOutput` and candidate agent ids, evidence ids and plain text against the packet; the router retries invalid output once with its failure, then uses its simpler schema fallback - `inst-tick-schema`
+10. [x] - `p1` - **IF** speculative, retain candidates only when confirmed text matches the hypothesis within the configured small edit-distance threshold; otherwise discard that speculation and process confirmed triggers - `inst-tick-confirm`
+11. [x] - `p1` - Pass validated candidates to `cpt-noter-algo-core-copilot-rank`; account for run cost and check the privacy epoch again before display, suppressing stale cloud output after Make Sensitive - `inst-tick-candidates`
+12. [x] - `p1` - Release the slot on success, failure or cancellation; process coalesced triggers against current guards, topic and deadlines; **RETURN** the tick outcome - `inst-tick-release`
 
 ### Validate, merge, rank and admit cards
 
@@ -302,17 +302,17 @@ Backend presentation tests use scripted engine and runtime seams; native focus, 
 **Output**: Whole versioned `CopilotStatus`, degraded-state facts, key registration and guarded model work.
 
 **Steps**:
-1. [ ] - `p1` - Derive effective mode and eligible agents from privacy first; a sensitive or offline call uses local Teamlead and Architect or off, never cloud - `inst-degrade-privacy`
+1. [x] - `p1` - Derive effective mode and eligible agents from privacy first; a sensitive or offline call uses local Teamlead and Architect or off, never cloud - `inst-degrade-privacy`
 2. [ ] - `p1` - **IF** a key is rejected, rate limited or out of quota, switch live work to local, publish Switched to local and offer a cloud retry after 10 minutes; no automatic retry may bypass current privacy - `inst-degrade-auth`
-3. [ ] - `p1` - **IF** a model process dies once, restart a fresh session with the last three minutes; on a second death switch to local and report it - `inst-degrade-process`
-4. [ ] - `p1` - **IF** an agent's account signed out or its runtime is missing, keep that configured agent paused with its reason and Settings fix; allow the other eligible agents or the router's local fallback to continue - `inst-degrade-agent`
-5. [ ] - `p1` - Track API-key dollar cost against this call's cap and agent shares; set budget near above 90 %, paused at the cap; reserve the remaining allowance before parallel runs so they cannot each spend it in full - `inst-degrade-cost`
-6. [ ] - `p1` - Treat own-account runs as plan usage with `on_account`, not measured dollars; never invent a dollar charge for an account run - `inst-degrade-account`
+3. [x] - `p1` - **IF** a model process dies once, restart a fresh session with the last three minutes; on a second death switch to local and report it - `inst-degrade-process`
+4. [x] - `p1` - **IF** an agent's account signed out or its runtime is missing, keep that configured agent paused with its reason and Settings fix; allow the other eligible agents or the router's local fallback to continue - `inst-degrade-agent`
+5. [x] - `p1` - Track API-key dollar cost against this call's cap and agent shares; set budget near above 90 %, paused at the cap; reserve the remaining allowance before parallel runs so they cannot each spend it in full - `inst-degrade-cost`
+6. [x] - `p1` - Treat own-account runs as plan usage with `on_account`, not measured dollars; never invent a dollar charge for an account run - `inst-degrade-account`
 7. [ ] - `p1` - Register configured card keys only while capture runs, the flag and council are on, not muted, settings enable them and Noter is not hidden for presenting; report conflicts and retain working keys - `inst-degrade-keys`
 8. [ ] - `p1` - Keep global Mute, Catch-up and app hotkeys registered by the native service; card-key actions call the same core intent as panel actions with `Caller::Native` - `inst-degrade-native`
-9. [ ] - `p1` - On Make Sensitive invalidate outbound cloud work and results; on pause stop consuming new speech; on stop or discard cancel pending ticks, close warm sessions, log their ids and end card streams - `inst-degrade-lifecycle`
-10. [ ] - `p1` - Record stages from utterance end through signals, retrieval, runtime first token, validation, merge, emission and shown with tick and run ids; record skipped, failed and dropped stages as outcomes, never transcript text in diagnostic logs - `inst-degrade-timeline`
-11. [ ] - `p1` - Publish whole status with a new monotonic version after each relevant change; **RETURN** without blocking capture or transcript work - `inst-degrade-return`
+9. [x] - `p1` - On Make Sensitive invalidate outbound cloud work and results; on pause stop consuming new speech; on stop or discard cancel pending ticks, close warm sessions, log their ids and end card streams - `inst-degrade-lifecycle`
+10. [x] - `p1` - Record stages from utterance end through signals, retrieval, runtime first token, validation, merge, emission and shown with tick and run ids; record skipped, failed and dropped stages as outcomes, never transcript text in diagnostic logs - `inst-degrade-timeline`
+11. [x] - `p1` - Publish whole status with a new monotonic version after each relevant change; **RETURN** without blocking capture or transcript work - `inst-degrade-return`
 
 ## 4. States (CDSL)
 
@@ -339,21 +339,21 @@ Moving the oldest card to earlier when the unheld stack is full does not invent 
 
 ### Tick scheduling
 
-- [ ] `p5` - **ID**: `cpt-noter-state-core-copilot-tick`
+- [x] `p5` - **ID**: `cpt-noter-state-core-copilot-tick`
 
 **States**: idle, running, pending, blocked, stopped
 
 **Initial State**: idle after a live call starts with the flag on and guards satisfied; otherwise blocked.
 
 **Transitions**:
-1. [ ] - `p1` - **FROM** idle **TO** running **WHEN** an allowed signal, topic shift, periodic or solicited trigger claims the slot - `inst-st-tick-start`
-2. [ ] - `p1` - **FROM** running **TO** pending **WHEN** another trigger arrives; keep the one running tick and coalesce pending work - `inst-st-tick-pending`
-3. [ ] - `p1` - **FROM** pending **TO** pending **WHEN** further triggers arrive; preserve solicited requests and original deadlines - `inst-st-tick-coalesce`
-4. [ ] - `p1` - **FROM** running **TO** idle **WHEN** success or failure releases the slot with no pending work - `inst-st-tick-idle`
-5. [ ] - `p1` - **FROM** pending **TO** running **WHEN** the current tick ends and still-valid pending work passes current guards - `inst-st-tick-next`
-6. [ ] - `p1` - **FROM** idle, running or pending **TO** blocked **WHEN** mute, pause, budget, council off or privacy prevents runs; suppress ineligible pending output - `inst-st-tick-blocked`
-7. [ ] - `p1` - **FROM** blocked **TO** idle **WHEN** Unmute, resume, a higher cap or runtime repair clears all blocking guards - `inst-st-tick-resume`
-8. [ ] - `p1` - **FROM** idle, running, pending or blocked **TO** stopped **WHEN** capture stops, discards or the core shuts down; close sessions and streams - `inst-st-tick-stop`
+1. [x] - `p1` - **FROM** idle **TO** running **WHEN** an allowed signal, topic shift, periodic or solicited trigger claims the slot - `inst-st-tick-start`
+2. [x] - `p1` - **FROM** running **TO** pending **WHEN** another trigger arrives; keep the one running tick and coalesce pending work - `inst-st-tick-pending`
+3. [x] - `p1` - **FROM** pending **TO** pending **WHEN** further triggers arrive; preserve solicited requests and original deadlines - `inst-st-tick-coalesce`
+4. [x] - `p1` - **FROM** running **TO** idle **WHEN** success or failure releases the slot with no pending work - `inst-st-tick-idle`
+5. [x] - `p1` - **FROM** pending **TO** running **WHEN** the current tick ends and still-valid pending work passes current guards - `inst-st-tick-next`
+6. [x] - `p1` - **FROM** idle, running or pending **TO** blocked **WHEN** mute, pause, budget, council off or privacy prevents runs; suppress ineligible pending output - `inst-st-tick-blocked`
+7. [x] - `p1` - **FROM** blocked **TO** idle **WHEN** Unmute, resume, a higher cap or runtime repair clears all blocking guards - `inst-st-tick-resume`
+8. [x] - `p1` - **FROM** idle, running, pending or blocked **TO** stopped **WHEN** capture stops, discards or the core shuts down; close sessions and streams - `inst-st-tick-stop`
 
 These are internal scheduler states, not new protocol variants. At most one tick, including parallel fan-out as one tick, owns the call's slot. A stopped task cannot accept more triggers; Continue Recording starts a new task for the same call with its durable cards and pins.
 

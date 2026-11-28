@@ -479,10 +479,13 @@ impl Core {
             ),
             HotkeyAction::MarkMoment => ("capture_mark_moment", json!({ "call_id": call()? })),
             HotkeyAction::CatchMeUp => ("copilot_catch_up", json!({ "call_id": call()? })),
-            // shortcut: the key only mutes; the contract has no unmute command yet (copilot, M4).
+            // While muted the same key unmutes (`cpt-noter-flow-core-copilot-controls`).
             HotkeyAction::MuteCopilot => (
                 "copilot_mute",
-                json!({ "call_id": call()?, "scope": { "type": "this_call" } }),
+                json!({
+                    "call_id": call()?,
+                    "scope": { "type": if self.copilot_muted() { "off" } else { "this_call" } },
+                }),
             ),
             HotkeyAction::UndoCardAction => ("card_undo_last", json!({ "call_id": call()? })),
             HotkeyAction::OpenCallScreen => ("window_show_call", json!({})),

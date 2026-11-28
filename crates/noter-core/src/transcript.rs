@@ -228,6 +228,9 @@ impl Core {
             // @cpt-begin:cpt-noter-state-core-live-transcript-segment:p1:inst-st-replace
             live.hypotheses.retain(|h| h.channel != seg.channel);
             live.hypotheses.push(view.clone());
+            // @cpt-begin:cpt-noter-algo-core-copilot-signals:p1:inst-signal-speculative
+            self.copilot_hypothesis(&call_id, &view);
+            // @cpt-end:cpt-noter-algo-core-copilot-signals:p1:inst-signal-speculative
             // @cpt-end:cpt-noter-state-core-live-transcript-segment:p1:inst-st-replace
             self.transcript_hub().publish(
                 call_id.as_str(),
@@ -396,6 +399,9 @@ impl Core {
         // @cpt-begin:cpt-noter-algo-core-live-transcript-batch:p1:inst-publish-confirmed
         // @cpt-begin:cpt-noter-state-core-live-transcript-segment:p1:inst-st-confirm
         let hub = self.transcript_hub();
+        // @cpt-begin:cpt-noter-algo-core-copilot-signals:p1:inst-signal-confirmed
+        self.copilot_lines(call_id, &segments);
+        // @cpt-end:cpt-noter-algo-core-copilot-signals:p1:inst-signal-confirmed
         for segment in segments {
             live.hypotheses
                 .retain(|h| h.channel != segment.channel || h.t0_ms >= segment.t1_ms);

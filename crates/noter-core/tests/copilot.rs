@@ -1,0 +1,649 @@
+//! FEATURE cpt-noter-feature-core-copilot, the loop half: signals start one tick at a time,
+//! the council runs through the router (scripted runtime, TL-13) and its candidates go to the
+//! card half; Catch-up and Ask, mute, agent mute, budget and the whole `copilot:status`. Time is
+//! tokio's, paused (TL-4).
+
+#[path = "common/events.rs"]
+mod events;
+#[path = "common/test_support.rs"]
+mod test_support;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use events::Events;
+use noter_core::{testing, Adapters, Core, CoreDeps, MemorySecrets, Scripted, Secret, SecretStore};
+use noter_engine_client::scripted::ScriptedEngine;
+use noter_protocol::engine::{EngineEvent, EngineSegment, EngineSegmentState};
+use noter_protocol::ipc::{Caller, CommandCtx, CoreApi, NativeSurface};
+use noter_protocol::model::*;
+use noter_protocol::skills::CardCandidate;
+use noter_protocol::*;
+use serde_json::{json, Value};
+use test_support::FixedClock;
+
+const NOW: i64 = 1_793_404_800_000;
+const PM: (&str, &str, bool) = ("agt_pm", "Product manager", false);
+const ARCH: (&str, &str, bool) = ("agt_architect", "Architect", false);
+
+struct Rig {
+    core: Arc<Core>,
+    engine: ScriptedEngine,
+    llm: Scripted,
+    events: Arc<Events>,
+    _dir: tempfile::TempDir,
+}
+
+fn rig(script: &str) -> Rig {
+    rig_with(script, true)
+}
+
+/// `key`: an Anthropic API key is stored (runs are measured in dollars); without one the
+/// router takes the own Claude account.
+fn rig_with(script: &str, key: bool) -> Rig {
+    let dir = tempfile::tempdir().unwrap();
+    let secrets = Arc::new(MemorySecrets::default());
+    if key {
+        secrets
+            .set("anthropic", &Secret::new("test-api-key".into()))
+            .unwrap();
+    }
+    let engine = ScriptedEngine::new();
+    let llm = Scripted::parse(script).unwrap();
+    let events = Arc::new(Events::default());
+    let deps = CoreDeps {
+        engine: Arc::new(engine.clone()),
+        llm: Adapters::scripted(&llm),
+        secrets,
+        ..CoreDeps::new(Arc::new(FixedClock::at(NOW)), events.clone())
+    };
+    let core = Arc::new(Core::open(dir.path(), deps).expect("core opens"));
+    core.start_first_run();
+    Rig {
+        core,
+        engine,
+        llm,
+        events,
+        _dir: dir,
+    }
+}
+
+fn call_id() -> CallId {
+    CallId::new("call_live")
+}
+
+fn call_screen() -> CommandCtx {
+    CommandCtx {
+        caller: Caller::Window {
+            label: WindowLabel::CallScreen,
+        },
+    }
+}
+
+fn menu_bar() -> CommandCtx {
+    CommandCtx {
+        caller: Caller::Native {
+            surface: NativeSurface::MenuBar,
+        },
+    }
+}
+
+async fn settle(ms: u64) {
+    tokio::time::sleep(Duration::from_millis(ms)).await;
+}
+
+impl Rig {
+    async fn capture(&self, phase: CapturePhase, sensitive: bool) {
+        let mut c = self
+            .core
+            .app_snapshot(&call_screen(), NoArgs {})
+            .await
+            .unwrap()
+            .capture;
+        c.phase = phase;
+        c.call_id = Some(call_id());
+        c.started_at = Some(TimestampMs(NOW));
+        c.sensitive = sensitive;
+        testing::seed_capture(&self.core, c).await.unwrap();
+    }
+
+    /// A recording call with the copilot on and `agents` in the council.
+    async fn live(&self, mode: CouncilMode, agents: &[(&str, &str, bool)]) {
+        testing::seed_copilot(&self.core, true, mode, agents);
+        self.capture(CapturePhase::Recording, false).await;
+        testing::engine_ready(&self.core).await;
+    }
+
+    fn say(&self, state: EngineSegmentState, t0: u32, text: &str) {
+        let segment = EngineSegment {
+            id: format!("eng_{t0}"),
+            call_id: call_id(),
+            channel: AudioChannel::Sys,
+            t0_ms: OffsetMs(t0),
+            t1_ms: OffsetMs(t0 + 1000),
+            state,
+            lang: Lang::En,
+            lang_p: 0.9,
+            speaker_label: "spk_0".into(),
+            text: text.into(),
+            words_path: None,
+            avg_logprob: -0.1,
+            no_speech_p: 0.01,
+            corrections: vec![],
+            crosstalk_labels: vec![],
+        };
+        assert!(self.engine.inject(EngineEvent::Segment { segment }));
+    }
+
+    fn confirmed(&self, t0: u32, text: &str) {
+        self.say(EngineSegmentState::Confirmed, t0, text);
+    }
+
+    fn ticks(&self) -> Vec<noter_llm::Received> {
+        self.llm
+            .received()
+            .into_iter()
+            .filter(|r| r.skill == "council-tick")
+            .collect()
+    }
+
+    fn handed(&self) -> Vec<(bool, Vec<CardCandidate>)> {
+        testing::copilot_handed(&self.core)
+    }
+
+    async fn status(&self) -> CopilotStatus {
+        self.core
+            .app_snapshot(&call_screen(), NoArgs {})
+            .await
+            .unwrap()
+            .copilot
+            .expect("a copilot status")
+    }
+}
+
+fn card(agent: &str, title: &str) -> Value {
+    json!({
+        "agent": agent, "kind": "ask", "title": title, "body": null, "source": "this_call",
+        "evidence_segment_ids": ["trigger"], "evidence_chunk_ids": [], "jira_key": null,
+        "confidence": 0.8, "reason": "asked now", "lang": "en"
+    })
+}
+
+fn tick_line(cards: &[Value], extra: Value) -> String {
+    let mut line = json!({"on": "council-tick", "output": {"cards": cards}});
+    for (k, v) in extra.as_object().unwrap() {
+        line[k] = v.clone();
+    }
+    line.to_string()
+}
+
+fn packet(r: &noter_llm::Received) -> String {
+    String::from_utf8_lossy(&r.bytes).into_owned()
+}
+
+#[tokio::test(start_paused = true)]
+async fn cpt_noter_seq_core_live_tick_a_question_runs_one_fused_tick_and_hands_its_candidates() {
+    let script = tick_line(
+        &[
+            card("agt_pm", "Who signs off the scope?"),
+            card("agt_unknown", "Not in the council"),
+            card("agt_pm", "<b>raw html</b>"),
+        ],
+        json!({}),
+    );
+    let r = rig(&script);
+    r.live(CouncilMode::Fused, &[PM]).await;
+    let status = r.status().await;
+    assert!(status.flag_on && status.listening && status.call_id == Some(call_id()));
+    assert_eq!(status.mode, EffectiveMode::CloudRedacted);
+    assert_eq!(status.budget.cap_usd, 1.0);
+    r.confirmed(0, "The build is green.");
+    settle(500).await;
+    assert!(
+        r.ticks().is_empty(),
+        "a line without a signal starts no tick"
+    );
+    r.confirmed(2000, "What is the deadline for the release?");
+    settle(500).await;
+    let ticks = r.ticks();
+    assert_eq!(ticks.len(), 1);
+    let sent = packet(&ticks[0]);
+    assert!(sent.contains("What is the deadline for the release?"));
+    assert!(
+        sent.contains("The build is green."),
+        "a fresh session gets the last minutes"
+    );
+    assert!(ticks[0].tools.is_empty(), "a tick never gets lookup tools");
+    assert!(ticks[0].session.is_some(), "fused runs in a warm session");
+    let handed = r.handed();
+    assert_eq!(handed.len(), 1);
+    assert!(!handed[0].0);
+    let titles: Vec<&str> = handed[0].1.iter().map(|c| c.title.as_str()).collect();
+    assert_eq!(titles, vec!["Who signs off the scope?"]);
+    let status = r.status().await;
+    assert!(!status.listening);
+    assert!(status.budget.spent_usd > 0.0 || status.budget.on_account);
+    // The next tick sends only the delta through the same session.
+    r.confirmed(4000, "Should we cut the beta?");
+    settle(500).await;
+    let ticks = r.ticks();
+    assert_eq!(ticks.len(), 2);
+    assert_eq!(ticks[1].session, ticks[0].session);
+    let delta = packet(&ticks[1]);
+    assert!(delta.contains("Should we cut the beta?") && !delta.contains("The build is green."));
+}
+
+#[tokio::test(start_paused = true)]
+async fn triggers_during_a_tick_coalesce_into_one_next_tick() {
+    let slow = tick_line(&[], json!({"after_ms": 3000}));
+    let r = rig(&slow);
+    r.live(CouncilMode::Fused, &[PM]).await;
+    r.confirmed(0, "What do we ship first?");
+    settle(400).await;
+    assert_eq!(r.ticks().len(), 1);
+    r.confirmed(1000, "Who owns the migration?");
+    r.confirmed(1500, "I'll take NOTE-42 tomorrow.");
+    settle(400).await;
+    assert_eq!(r.ticks().len(), 1, "one tick at a time");
+    settle(3000).await;
+    assert_eq!(r.ticks().len(), 2, "the coalesced triggers ran as one tick");
+    settle(3000).await;
+    assert_eq!(r.ticks().len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn with_the_flag_off_no_session_starts_and_commands_say_so() {
+    let r = rig("");
+    testing::seed_copilot(&r.core, false, CouncilMode::Fused, &[PM]);
+    r.capture(CapturePhase::Recording, false).await;
+    testing::engine_ready(&r.core).await;
+    r.confirmed(0, "What is the deadline?");
+    settle(500).await;
+    assert!(r.ticks().is_empty());
+    let snapshot = r
+        .core
+        .app_snapshot(&call_screen(), NoArgs {})
+        .await
+        .unwrap();
+    assert!(snapshot.copilot.is_none());
+    let err = r
+        .core
+        .copilot_catch_up(&call_screen(), CallIdArgs { call_id: call_id() })
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::FeatureDisabled);
+}
+
+#[tokio::test(start_paused = true)]
+async fn cpt_noter_seq_call_screen_catch_up_catch_up_and_ask_run_solicited_ticks() {
+    let script = [
+        tick_line(&[card("agt_pm", "Summary of the last minute")], json!({})),
+        tick_line(
+            &[card("agt_pm", "Anna owns the acceptance criteria")],
+            json!({}),
+        ),
+    ]
+    .join("\n");
+    let r = rig(&script);
+    r.live(CouncilMode::Fused, &[PM]).await;
+    r.confirmed(0, "The beta slips a week.");
+    settle(400).await;
+    let ack = r
+        .core
+        .copilot_catch_up(&call_screen(), CallIdArgs { call_id: call_id() })
+        .await;
+    assert!(ack.is_ok());
+    settle(400).await;
+    assert!(packet(&r.ticks()[0]).contains("catch me up"));
+    assert!(r.handed()[0].0, "Catch-up is solicited");
+    let empty = AskAboutCallArgs {
+        call_id: call_id(),
+        question: "  ".into(),
+    };
+    let err = r.core.copilot_ask_about_call(&call_screen(), empty).await;
+    assert_eq!(err.unwrap_err().code, ErrorCode::InvalidInput);
+    let ask = AskAboutCallArgs {
+        call_id: call_id(),
+        question: "Who owns the acceptance criteria?".into(),
+    };
+    r.core
+        .copilot_ask_about_call(&call_screen(), ask)
+        .await
+        .unwrap();
+    settle(400).await;
+    assert!(packet(&r.ticks()[1]).contains("Who owns the acceptance criteria?"));
+    assert!(r.handed()[1].0);
+    let other = CallIdArgs {
+        call_id: CallId::new("call_other"),
+    };
+    let err = r.core.copilot_catch_up(&call_screen(), other).await;
+    assert_eq!(err.unwrap_err().code, ErrorCode::NotRecording);
+}
+
+#[tokio::test(start_paused = true)]
+async fn cpt_noter_seq_menu_bar_mute_copilot_mutes_for_ten_minutes_this_call_or_its_type() {
+    let r = rig("");
+    r.live(CouncilMode::Fused, &[PM]).await;
+    let zero = MuteArgs {
+        call_id: None,
+        scope: MuteScope::ForMinutes { minutes: 0 },
+    };
+    let err = r.core.copilot_mute(&menu_bar(), zero).await.unwrap_err();
+    assert_eq!(err.code, ErrorCode::InvalidInput);
+    // The menu bar names no call: the live one is muted.
+    let ten = MuteArgs {
+        call_id: None,
+        scope: MuteScope::ForMinutes { minutes: 10 },
+    };
+    let status = r.core.copilot_mute(&menu_bar(), ten).await.unwrap();
+    let muted = status.muted.clone().expect("muted");
+    assert_eq!(muted.until, Some(TimestampMs(NOW + 600_000)));
+    assert!(!status.card_keys.registered);
+    r.confirmed(0, "What is the deadline?");
+    settle(500).await;
+    assert!(r.ticks().is_empty(), "no card work while muted");
+    let err = r
+        .core
+        .copilot_catch_up(&call_screen(), CallIdArgs { call_id: call_id() })
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::CopilotOff);
+    let before = r.events.named("copilot:status").len();
+    settle(600_000).await;
+    let after = r.events.named("copilot:status");
+    assert!(before > 0 && !after.is_empty());
+    assert_eq!(
+        after.last().unwrap()["muted"],
+        Value::Null,
+        "the timer unmutes"
+    );
+    // This call, then unmute.
+    let this = MuteArgs {
+        call_id: Some(call_id()),
+        scope: MuteScope::ThisCall,
+    };
+    let status = r.core.copilot_mute(&call_screen(), this).await.unwrap();
+    assert_eq!(status.muted.unwrap().scope, MuteScope::ThisCall);
+    let off = MuteArgs {
+        call_id: Some(call_id()),
+        scope: MuteScope::Off,
+    };
+    assert!(r
+        .core
+        .copilot_mute(&call_screen(), off)
+        .await
+        .unwrap()
+        .muted
+        .is_none());
+    // Every call of its type: a logged preference.
+    let wrong = MuteArgs {
+        call_id: None,
+        scope: MuteScope::CallType {
+            call_type: CallTypeId("planning".into()),
+        },
+    };
+    let err = r.core.copilot_mute(&menu_bar(), wrong).await.unwrap_err();
+    assert_eq!(err.code, ErrorCode::InvalidInput);
+    let kind = MuteArgs {
+        call_id: None,
+        scope: MuteScope::CallType {
+            call_type: CallTypeId("unclassified".into()),
+        },
+    };
+    let status = r.core.copilot_mute(&menu_bar(), kind).await.unwrap();
+    assert!(matches!(
+        status.muted.unwrap().scope,
+        MuteScope::CallType { .. }
+    ));
+    let settings = r
+        .core
+        .settings_get(&call_screen(), NoArgs {})
+        .await
+        .unwrap();
+    assert_eq!(
+        settings.copilot.muted_call_types,
+        vec![CallTypeId("unclassified".into())]
+    );
+    let off = MuteArgs {
+        call_id: None,
+        scope: MuteScope::Off,
+    };
+    assert!(r
+        .core
+        .copilot_mute(&menu_bar(), off)
+        .await
+        .unwrap()
+        .muted
+        .is_none());
+    let settings = r
+        .core
+        .settings_get(&call_screen(), NoArgs {})
+        .await
+        .unwrap();
+    assert!(settings.copilot.muted_call_types.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn cpt_noter_seq_call_screen_read_copilot_state_budget_pauses_and_a_higher_cap_resumes() {
+    let script = tick_line(&[], json!({"cost_usd": 1.5}));
+    let r = rig(&script);
+    r.live(CouncilMode::Fused, &[PM]).await;
+    let lower = RaiseBudgetArgs {
+        call_id: call_id(),
+        cap_usd: 0.5,
+    };
+    let err = r.core.copilot_raise_budget(&call_screen(), lower).await;
+    assert_eq!(err.unwrap_err().code, ErrorCode::InvalidInput);
+    let nan = RaiseBudgetArgs {
+        call_id: call_id(),
+        cap_usd: f32::NAN,
+    };
+    let err = r.core.copilot_raise_budget(&call_screen(), nan).await;
+    assert_eq!(err.unwrap_err().code, ErrorCode::InvalidInput);
+    r.confirmed(0, "What is the plan?");
+    settle(500).await;
+    let status = r.status().await;
+    assert_eq!(r.ticks()[0].runtime, RuntimeChoice::ClaudeApiKey);
+    assert_eq!(status.budget.level, BudgetLevel::Paused);
+    let err = r
+        .core
+        .copilot_catch_up(&call_screen(), CallIdArgs { call_id: call_id() })
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::BudgetPaused);
+    let raise = RaiseBudgetArgs {
+        call_id: call_id(),
+        cap_usd: 2.0,
+    };
+    let status = r
+        .core
+        .copilot_raise_budget(&call_screen(), raise)
+        .await
+        .unwrap();
+    assert_eq!(status.budget.cap_usd, 2.0);
+    assert_eq!(status.budget.level, BudgetLevel::Ok);
+    assert!(r
+        .core
+        .copilot_catch_up(&call_screen(), CallIdArgs { call_id: call_id() })
+        .await
+        .is_ok());
+}
+
+#[tokio::test(start_paused = true)]
+async fn cpt_noter_seq_call_screen_read_copilot_state_a_sensitive_call_runs_locally() {
+    let r = rig("");
+    r.live(CouncilMode::Fused, &[PM]).await;
+    r.capture(CapturePhase::Recording, true).await;
+    let status = r.status().await;
+    assert_eq!(status.mode, EffectiveMode::SensitiveLocal);
+    r.confirmed(0, "What is the deadline?");
+    settle(500).await;
+    let ticks = r.ticks();
+    assert_eq!(ticks.len(), 1);
+    assert_eq!(
+        ticks[0].runtime,
+        RuntimeChoice::Local,
+        "never cloud for a sensitive call"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn make_sensitive_during_a_cloud_tick_suppresses_its_output() {
+    let script = tick_line(
+        &[card("agt_pm", "Late cloud card")],
+        json!({"after_ms": 2000}),
+    );
+    let r = rig(&script);
+    r.live(CouncilMode::Fused, &[PM]).await;
+    r.confirmed(0, "What is the deadline?");
+    settle(400).await;
+    assert_eq!(r.ticks().len(), 1);
+    r.capture(CapturePhase::Recording, true).await;
+    settle(3000).await;
+    assert!(
+        r.handed().is_empty(),
+        "cloud output started before Make Sensitive is dropped"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_agent_muted_for_the_call_leaves_the_council_and_unknown_agents_are_not_found() {
+    let r = rig("");
+    r.live(CouncilMode::Fused, &[PM]).await;
+    let unknown = AgentMuteArgs {
+        call_id: call_id(),
+        agent_id: AgentId::new("agt_nobody"),
+        muted: true,
+    };
+    let err = r.core.copilot_mute_agent(&call_screen(), unknown).await;
+    assert_eq!(err.unwrap_err().code, ErrorCode::NotFound);
+    let pm = AgentMuteArgs {
+        call_id: call_id(),
+        agent_id: AgentId::new("agt_pm"),
+        muted: true,
+    };
+    let status = r
+        .core
+        .copilot_mute_agent(&call_screen(), pm.clone())
+        .await
+        .unwrap();
+    assert!(status.agents[0].muted);
+    r.confirmed(0, "What is the deadline?");
+    settle(500).await;
+    assert!(r.ticks().is_empty(), "no eligible agent, no run");
+    let back = AgentMuteArgs { muted: false, ..pm };
+    let status = r
+        .core
+        .copilot_mute_agent(&call_screen(), back)
+        .await
+        .unwrap();
+    assert!(!status.agents[0].muted);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_paused_agent_keeps_its_reason_while_the_others_run() {
+    let r = rig("");
+    let signed_out = ("agt_qa", "QA", true);
+    r.live(CouncilMode::Fused, &[PM, signed_out]).await;
+    let status = r.status().await;
+    assert_eq!(
+        status.agents[1].paused_reason,
+        Some(noter_protocol::error::RuntimeUnavailableReason::AccountSignedOut)
+    );
+    r.confirmed(0, "What is the deadline?");
+    settle(500).await;
+    assert_eq!(r.ticks().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn parallel_agents_run_on_one_packet_and_a_late_one_is_skipped() {
+    let both = [
+        card("agt_pm", "From the PM"),
+        card("agt_architect", "From the architect"),
+    ];
+    let script = [
+        tick_line(&both, json!({})),
+        tick_line(&both, json!({"after_ms": 9000})),
+    ]
+    .join("\n");
+    let r = rig(&script);
+    r.live(CouncilMode::Parallel, &[PM, ARCH]).await;
+    r.confirmed(0, "What is the deadline?");
+    settle(10_000).await;
+    let ticks = r.ticks();
+    assert_eq!(ticks.len(), 2);
+    assert_eq!(
+        packet(&ticks[0]),
+        packet(&ticks[1]),
+        "one packet for every agent"
+    );
+    let handed = r.handed();
+    assert_eq!(handed.len(), 1);
+    assert_eq!(handed[0].1.len(), 1, "only the agent that answered in time");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_speculative_question_is_kept_only_when_confirmed() {
+    let script = [
+        tick_line(&[card("agt_pm", "Speculated")], json!({"after_ms": 1000})),
+        tick_line(&[card("agt_pm", "Confirmed")], json!({"after_ms": 1000})),
+    ]
+    .join("\n");
+    let r = rig(&script);
+    r.live(CouncilMode::Fused, &[PM]).await;
+    r.say(
+        EngineSegmentState::Hypothesis,
+        0,
+        "Who owns the rollout plan?",
+    );
+    settle(2000).await;
+    assert_eq!(r.ticks().len(), 1);
+    assert!(r.handed().is_empty(), "never confirmed: discarded");
+    r.say(
+        EngineSegmentState::Hypothesis,
+        5000,
+        "Who signs off the budget?",
+    );
+    settle(100).await;
+    r.confirmed(5000, "Who signs off the budget");
+    settle(3000).await;
+    let handed = r.handed();
+    assert_eq!(handed.len(), 1);
+    assert_eq!(handed[0].1[0].title, "Confirmed");
+}
+
+#[tokio::test(start_paused = true)]
+async fn pause_blocks_ticks_and_stop_closes_the_session_and_clears_the_status() {
+    let r = rig("");
+    r.live(CouncilMode::Fused, &[PM]).await;
+    r.confirmed(0, "What is the deadline?");
+    settle(500).await;
+    assert_eq!(r.ticks().len(), 1);
+    r.capture(CapturePhase::Paused, false).await;
+    r.confirmed(2000, "Who owns it?");
+    settle(500).await;
+    assert_eq!(r.ticks().len(), 1, "a paused call consumes no speech");
+    r.capture(CapturePhase::Recording, false).await;
+    r.capture(CapturePhase::Stopped, false).await;
+    assert!(
+        !r.llm.closed_sessions().is_empty(),
+        "the warm session is closed"
+    );
+    let status = r.status().await;
+    assert_eq!(status.call_id, None);
+    assert_eq!(status.council, CouncilMode::Off);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_own_account_run_counts_as_plan_usage_not_dollars() {
+    let script = tick_line(&[], json!({"cost_usd": 1.5}));
+    let r = rig_with(&script, false);
+    r.live(CouncilMode::Fused, &[PM]).await;
+    r.confirmed(0, "What is the plan?");
+    settle(500).await;
+    assert_eq!(r.ticks()[0].runtime, RuntimeChoice::ClaudeAccount);
+    let status = r.status().await;
+    assert!(status.budget.on_account);
+    assert_eq!(status.budget.spent_usd, 0.0);
+    assert_eq!(status.budget.level, BudgetLevel::Ok);
+}
