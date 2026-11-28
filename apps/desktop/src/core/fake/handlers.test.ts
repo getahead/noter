@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FakeCore } from "./fake-core";
-import { createCore, type AskMsg, type CaptureState, type ItemView, type LevelsMsg, type TranscriptMsg } from "../bindings";
+import { createCore, type AgentMutation, type AgentsView, type AskMsg, type CaptureState, type ItemView, type LevelsMsg, type TranscriptMsg } from "../bindings";
 
 const cores: FakeCore[] = [];
 const core = (window: "main" | "call-screen" | "settings" = "call-screen") => {
@@ -295,6 +295,34 @@ describe("fake core stream and record parity", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(messages.map((m) => m.event.type)).toEqual(["started", "done"]);
     expect(messages.at(-1)?.event).toMatchObject({ answer: { found: false, citations: [], answer_md: "I could not find this in your calls." } });
+  });
+});
+
+describe("fake core council modes", () => {
+  it("creates an agent switched off, on no call type, as the core does", async () => {
+    const { agent } = (await core("main").invoke("agent_create", { template: "qa", name: null })) as AgentMutation;
+    expect(agent).toMatchObject({ enabled: false, tools: [], call_types: [], budget_share: 0, status: { type: "disabled" } });
+  });
+
+  it("turns a self-switched-off agent back on when its call type is ticked again", async () => {
+    const fake = core("main");
+    const agent = fake.world.agents.agents[0];
+    agent.status = { type: "switched_off", call_type: "planning", after_calls: 10 };
+    const other = (await fake.invoke("agent_update", { agent_id: agent.id, rev: agent.rev, patch: { call_types: ["standup"] } })) as AgentMutation;
+    expect(other.agent.status.type).toBe("switched_off");
+    const on = (await fake.invoke("agent_update", { agent_id: agent.id, rev: other.agent.rev, patch: { call_types: ["standup", "planning"] } })) as AgentMutation;
+    expect(on.agent.status).toEqual({ type: "ok" });
+  });
+
+  // As the core does (core-agents, Tune the council): a call type nobody defined is refused.
+  it("sets the modes of a known call type and refuses an unknown one", async () => {
+    const fake = core("main");
+    const view = (await fake.invoke("council_set_mode", { call_type: "planning", live: "parallel", post_call: "off" })) as AgentsView;
+    expect(view.council.find((r) => r.call_type === "planning")).toMatchObject({ live: "parallel", post_call: "off" });
+    await expect(fake.invoke("council_set_mode", { call_type: "nope", live: "fused", post_call: "fused" })).rejects.toMatchObject({
+      code: "invalid_input",
+      detail: { type: "validation", field: "call_type", rule: "invalid_format" },
+    });
   });
 });
 

@@ -12,7 +12,7 @@ export function agentsHandlers(fake: Core.FakeCore): Core.Handlers {
     const names = { security_reviewer: "Security reviewer", qa: "QA", customer: "Customer", finance: "Finance", blank: "New agent" } as const;
     const name = a.name?.trim() || names[a.template];
     const base = world.agents.agents[0];
-    const ag: Bindings.AgentView = { ...base, id: newId("agt"), rev: 1, name, badge: "person.crop.circle", builtin: false, enabled: true, order: world.agents.agents.length + 1, budget_share: 0, status: { type: "ok" }, skill_path: `skills/roles/${name.toLowerCase().replace(/\W+/g, "-")}/SKILL.md`, stats: { cards_7d: 0, useful_share: null } };
+    const ag: Bindings.AgentView = { ...base, id: newId("agt"), rev: 1, name, badge: "person.crop.circle", builtin: false, enabled: false, order: world.agents.agents.length + 1, tools: [], call_types: [], budget_share: 0, status: { type: "disabled" }, skill_path: `skills/roles/${name.toLowerCase().replace(/\W+/g, "-")}/SKILL.md`, stats: { cards_7d: 0, useful_share: null } };
     world.agents.agents.push(ag);
     emit("entity:changed", { type: "agent", agent: ag });
     return { agent: ag, change_id: shared.logChange(fake, world, { entity: { kind: "agent", id: ag.id, label: ag.name }, summary: `Added agent ${ag.name}` }) };
@@ -25,6 +25,8 @@ export function agentsHandlers(fake: Core.FakeCore): Core.Handlers {
       if (!rt?.available) throw coreError("runtime_unavailable", "runtime", { type: "runtime", runtime: a.patch.runtime, reason: rt?.reason ?? "no_key", fix: null });
     }
     Object.assign(ag, Object.fromEntries(Object.entries(a.patch).filter(([, v]) => v != null)));
+    // Ticking a self-switched-off call type again is Turn On.
+    if (ag.status.type === "switched_off" && a.patch.call_types?.includes(ag.status.call_type)) ag.status = { type: "ok" };
     ag.rev += 1;
     emit("entity:changed", { type: "agent", agent: ag });
     return { agent: ag, change_id: shared.logChange(fake, world, { entity: { kind: "agent", id: ag.id, label: ag.name }, summary: `Changed ${ag.name}` }) };
@@ -62,6 +64,7 @@ export function agentsHandlers(fake: Core.FakeCore): Core.Handlers {
     return { agent_id: ag.id, rev, body_md: shared.defaultSkill(ag), is_default: true, missing: false };
   },
   council_set_mode: (a, { world }) => {
+    if (!world.call_types.call_types.some((t) => t.id === a.call_type)) throw coreError("invalid_input", "unknown call type", { type: "validation", field: "call_type", rule: "invalid_format" });
     const row = world.agents.council.find((r) => r.call_type === a.call_type);
     if (row) Object.assign(row, { live: a.live, post_call: a.post_call });
     else world.agents.council.push({ call_type: a.call_type, live: a.live, post_call: a.post_call, agents: [] });

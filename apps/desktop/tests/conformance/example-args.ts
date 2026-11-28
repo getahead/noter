@@ -124,7 +124,7 @@ export const EXAMPLE_ARGS: { [K in CommandName]: CommandArgs[K] } = {
   agent_skill_get: {"agent_id": "noter"},
   agent_skill_save: {"agent_id": "noter", "rev": 1, "body_md": "noter"},
   agent_skill_reset: {"agent_id": "noter"},
-  council_set_mode: {"call_type": "noter", "live": "fused", "post_call": "fused"},
+  council_set_mode: {"call_type": "planning", "live": "fused", "post_call": "fused"},
   settings_get: {},
   settings_update: {"rev": 1, "section": {"section": "general", "value": {"ignored_apps": [{"app_name": "Spotify", "bundle_id": "com.spotify.client"}], "launch_at_login": true, "notifications_enabled": false, "offer_to_record": true, "storage_in_cloud_folder": false, "storage_path": "~/Library/Application Support/Noter", "summary_language": "en"}}},
   settings_unignore_app: {"bundle_id": "noter"},
