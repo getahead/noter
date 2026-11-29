@@ -135,8 +135,9 @@ struct Stack {
     deadlines: HashMap<CardId, i64>,
     /// Display time left of each held card, restored when the hold ends.
     remaining: HashMap<CardId, i64>,
-    /// Admitted while held, in rank order, with each card's trigger time.
-    queue: Vec<(CardId, i64)>,
+    /// Admitted while held, in rank order, with each card's trigger time; `None` for a card
+    /// shown before (unpin, undo), which is never dropped for lateness.
+    queue: Vec<(CardId, Option<i64>)>,
     last: Option<(CardId, Undoable, i64)>,
     last_unsolicited: Option<i64>,
     recent: Vec<Recent>,
@@ -188,11 +189,10 @@ struct Stored {
     view: CardView,
     item_id: Option<String>,
     outcome: Option<String>,
-    shown_at: Option<i64>,
 }
 
 const COLUMNS: &str = "id, call_id, agent, kind, title, body, provenance, merged_agents, state, \
-    solicited, lang, created_at, rating, used, item_id, outcome, shown_at";
+    solicited, lang, created_at, rating, used, item_id, outcome";
 
 fn json_col<T: serde::de::DeserializeOwned>(text: String) -> noter_db::rusqlite::Result<T> {
     serde_json::from_str(&text).map_err(|e| {
@@ -227,7 +227,6 @@ fn stored(r: &Row<'_>) -> noter_db::rusqlite::Result<Stored> {
         },
         item_id: r.get(14)?,
         outcome: r.get(15)?,
-        shown_at: r.get(16)?,
     })
 }
 
@@ -383,15 +382,10 @@ impl Core {
             .publish(call_id.as_str(), CardMsg { seq: Seq(0), event });
     }
 
-    fn update_card(&self, sql: &'static str, args: Vec<Value>) -> Result<(), CoreError> {
-        self.store().write_unlogged(move |tx| {
-            tx.execute(
-                sql,
-                noter_db::rusqlite::params_from_iter(args.iter().map(noter_db::to_sql)),
-            )
-            .map_err(internal)?;
-            Ok(())
-        })
+    /// Runs one card update on the writer; returns how many rows it changed.
+    fn update_card(&self, sql: &'static str, args: Vec<Value>) -> Result<usize, CoreError> {
+        self.store()
+            .update_cards_unlogged(sql, args.iter().map(noter_db::to_sql).collect())
     }
 
     /// The status a snapshot shows before the loop has published one.
@@ -425,11 +419,14 @@ impl Core {
 
     /// The copilot status as the loop last published it, or the idle one.
     fn current_status(&self, call_id: &CallId) -> CopilotStatus {
+        // `app.copilot` is the live call's status; another call shows the idle one.
         let published = self.app().copilot.clone();
-        published.unwrap_or_else(|| self.idle_status_standin(call_id))
+        published
+            .filter(|s| s.call_id.as_ref() == Some(call_id))
+            .unwrap_or_else(|| self.idle_status_standin(call_id))
     }
 
-    /// The live call's stack, created on first need; refused when the call does not record.
+    /// The live call's stack, created on first need.
     fn live_stack<'a>(
         &self,
         stacks: &'a mut HashMap<String, Stack>,
@@ -491,6 +488,9 @@ impl Core {
     /// earlier cards (its stored state unchanged); `None` when all three are held.
     // @cpt-begin:cpt-noter-algo-core-copilot-rank:p1:inst-rank-slot
     fn place_card(&self, call_id: &CallId, stack: &mut Stack, id: &CardId) -> Option<u8> {
+        if let Some(number) = stack.number(id) {
+            return Some(number);
+        }
         let index = match stack.slots.iter().position(Option::is_none) {
             Some(i) => i,
             None => {
@@ -538,12 +538,12 @@ impl Core {
             return Ok(None);
         };
         let now = self.deps.clock.now().0;
-        let shown_at = stamp.then_some(now);
         self.update_card(
-            "UPDATE cards SET state = 'shown', shown_at = COALESCE(shown_at, ?2) WHERE id = ?1",
-            vec![json!(id.as_str()), json!(shown_at)],
+            "UPDATE cards SET state = 'shown' WHERE id = ?1",
+            vec![json!(id.as_str())],
         )?;
-        if stamp {
+        // Only the first shown time counts: the hook hears of a card once.
+        if stamp && self.stamp_shown(id, now)? {
             stack.stamped.push((id.clone(), now));
         }
         // @cpt-begin:cpt-noter-algo-core-copilot-stack:p1:inst-stack-deadline
@@ -567,21 +567,16 @@ impl Core {
     }
     // @cpt-end:cpt-noter-state-core-copilot-card:p1:inst-st-complete
 
-    /// Records a late unsolicited card as dropped, never shown.
-    fn drop_late(
-        &self,
-        call_id: &CallId,
-        started: i64,
-        agent: AgentRef,
-        trigger_at: i64,
-    ) -> CardEvent {
+    /// Tells the stream a late unsolicited card was dropped, never shown.
+    fn drop_late(&self, call_id: &CallId, started: i64, agent: AgentRef, trigger_at: i64) {
         let offset = (trigger_at - started).clamp(0, i64::from(u32::MAX)) as u32;
-        let event = CardEvent::DroppedLate {
-            agent,
-            trigger_at_ms: OffsetMs(offset),
-        };
-        self.send_card(call_id, event.clone());
-        event
+        self.send_card(
+            call_id,
+            CardEvent::DroppedLate {
+                agent,
+                trigger_at_ms: OffsetMs(offset),
+            },
+        );
     }
 
     // @cpt-begin:cpt-noter-algo-core-copilot-stack:p1:inst-stack-expire
@@ -632,10 +627,11 @@ impl Core {
         // @cpt-begin:cpt-noter-algo-core-copilot-stack:p1:inst-stack-release
         // @cpt-begin:cpt-noter-state-core-copilot-card:p1:inst-st-queued
         while stack.held.is_empty() && !stack.queue.is_empty() {
-            let (id, trigger_at) = stack.queue.remove(0);
+            let (id, trigger) = stack.queue.remove(0);
             let card = self.stored_card(&id)?.view;
             // @cpt-begin:cpt-noter-algo-core-copilot-rank:p1:inst-rank-recheck
-            if !card.solicited && card.kind == CardKind::Answer && now - trigger_at > LATE_MS {
+            let late = trigger.filter(|t| now - t > LATE_MS);
+            if let (Some(trigger_at), false, CardKind::Answer) = (late, card.solicited, card.kind) {
                 self.update_card(
                     "UPDATE cards SET outcome = 'dropped_late' WHERE id = ?1",
                     vec![json!(id.as_str())],
@@ -681,6 +677,8 @@ impl Core {
         candidates: Vec<TickCandidate>,
     ) -> Result<Admission, CoreError> {
         self.copilot_on()?;
+        // Checked under the stack lock, so a stop that ends the call cannot leave a stack behind.
+        let mut stacks = self.stacks();
         let (started, live) = self.call_live(call_id)?.ok_or_else(not_found)?;
         if !live {
             return Err(CoreError::new(
@@ -689,7 +687,6 @@ impl Core {
             ));
         }
         let now = self.deps.clock.now().0;
-        let mut stacks = self.stacks();
         let stack = self.live_stack(&mut stacks, call_id);
         stack.recent.retain(|r| now - r.at <= RECENT_MS);
         let mut out = Admission::default();
@@ -794,7 +791,7 @@ impl Core {
             });
             // @cpt-begin:cpt-noter-algo-core-copilot-rank:p1:inst-rank-queue
             if queued {
-                stack.queue.push((id.clone(), trigger_at));
+                stack.queue.push((id.clone(), Some(trigger_at)));
                 out.admitted.push(self.card_view(Some(stack), &id)?);
                 continue;
             }
@@ -937,6 +934,9 @@ impl Core {
     ) -> Result<CardsSnapshot, CoreError> {
         // @cpt-begin:cpt-noter-flow-core-copilot-subscribe:p1:inst-subscribe-call
         let call_id = &args.call_id;
+        // Locks in order: the stack, then the hub, then the status (read inside the snapshot), so
+        // neither a card event, a stop nor the loop's `Status` falls between snapshot and stream.
+        let mut stacks = self.stacks();
         let (_, live) = self
             .call_live(call_id)?
             .ok_or_else(|| CoreError::new(ErrorCode::NotFound, "no such call"))?;
@@ -946,9 +946,6 @@ impl Core {
         }
         // @cpt-end:cpt-noter-flow-core-copilot-subscribe:p1:inst-subscribe-call
         // @cpt-begin:cpt-noter-flow-core-copilot-subscribe:p1:inst-subscribe-snapshot
-        // Locks in order: the stack, then the hub, then the status (read inside the snapshot), so
-        // neither a card event nor the loop's `Status` falls between the snapshot and the stream.
-        let mut stacks = self.stacks();
         let stack = &*self.live_stack(&mut stacks, call_id);
         let subscribed =
             self.subscribe(&self.card_hub(), call_id.as_str(), ctx, channel, || {
@@ -1223,9 +1220,10 @@ impl Core {
         args: CardArgs,
     ) -> Result<CardMutation, CoreError> {
         self.copilot_on()?;
+        // Read under the stack lock: a second unpin racing the first sees it already done.
+        let mut stacks = self.stacks();
         let card = self.stored_card(&args.card_id)?;
         let call_id = card.view.call_id.clone();
-        let mut stacks = self.stacks();
         if card.view.state != CardState::Pinned {
             // Wanted state: not pinned already.
             let view = self.view_of(stacks.get(call_id.as_str()), card.view);
@@ -1317,7 +1315,7 @@ impl Core {
             "UPDATE cards SET state = 'queued' WHERE id = ?1",
             vec![json!(id.as_str())],
         )?;
-        stack.queue.insert(0, (id.clone(), self.deps.clock.now().0));
+        stack.queue.insert(0, (id.clone(), None));
         self.card_view(Some(stack), id)
     }
 
@@ -1365,7 +1363,9 @@ impl Core {
                     self.item_removed(&call_id, item);
                 }
             }
-            Undoable::Dismiss => self.update_card(restore, vec![json!(card)])?,
+            Undoable::Dismiss => {
+                self.update_card(restore, vec![json!(card)])?;
+            }
         }
         stack.last = None;
         let view = self.restore_locked(stack, &id)?;
@@ -1452,19 +1452,23 @@ impl Core {
             return Err(invalid("shown_at", ValidationRule::OutOfRange));
         }
         let card = self.stored_card(&args.card_id)?;
-        if card.shown_at.is_some() {
-            // Repeated reports and reloads keep the first paint.
-            return Ok(Ack {});
-        }
-        self.update_card(
-            "UPDATE cards SET shown_at = ?2 WHERE id = ?1 AND shown_at IS NULL",
-            vec![json!(args.card_id.as_str()), json!(args.shown_at.0)],
-        )?;
-        let hook = lock(&self.cards.shown_hook).clone();
-        if let Some(hook) = hook {
-            hook(&card.view.call_id, &args.card_id, args.shown_at);
+        // Repeated reports and reloads keep the first paint, and the hook hears it once.
+        if self.stamp_shown(&args.card_id, args.shown_at.0)? {
+            let hook = lock(&self.cards.shown_hook).clone();
+            if let Some(hook) = hook {
+                hook(&card.view.call_id, &args.card_id, args.shown_at);
+            }
         }
         Ok(Ack {})
+    }
+
+    /// Records the card's first shown time; false when it already had one.
+    fn stamp_shown(&self, id: &CardId, at: i64) -> Result<bool, CoreError> {
+        let changed = self.update_card(
+            "UPDATE cards SET shown_at = ?2 WHERE id = ?1 AND shown_at IS NULL",
+            vec![json!(id.as_str()), json!(at)],
+        )?;
+        Ok(changed == 1)
     }
     // @cpt-end:cpt-noter-flow-core-copilot-feedback:p1:inst-feedback-shown
 }

@@ -331,21 +331,19 @@ impl Store {
         })
     }
 
-    /// Rows the core keeps about its own live work (copilot cards: their stack state, outcome
-    /// and feedback) in one immediate transaction without change rows: History has no card
-    /// entity, and a change a card action makes to a user record still goes through `write_with`.
-    pub fn write_unlogged<T: Send + 'static>(
+    /// One update of the copilot's `cards` rows (stack state, outcome, feedback) without a change
+    /// row: History has no card entity, and a card action that changes a user record (a pinned
+    /// item) still goes through `write_with`. Any other statement is refused. Returns the rows
+    /// changed.
+    pub fn update_cards_unlogged(
         &self,
-        f: impl FnOnce(&Transaction<'_>) -> Result<T, CoreError> + Send + 'static,
-    ) -> Result<T, CoreError> {
-        self.on_writer(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(internal)?;
-            let value = f(&tx)?;
-            tx.commit().map_err(internal)?;
-            Ok(value)
-        })
+        sql: &'static str,
+        args: Vec<Sql>,
+    ) -> Result<usize, CoreError> {
+        if !sql.starts_with("UPDATE cards SET ") || sql.contains(';') {
+            return Err(internal(format!("not a cards update: {sql:?}")));
+        }
+        self.on_writer(move |conn| conn.execute(sql, params_from_iter(args)).map_err(internal))
     }
 
     /// Delete records of one entity, with their cascades, in one transaction that writes one

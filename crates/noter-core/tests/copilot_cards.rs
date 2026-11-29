@@ -786,6 +786,68 @@ async fn three_stable_numbers_hold_queue_release_and_expiry() {
 }
 
 #[tokio::test]
+async fn a_card_restored_while_held_waits_and_is_never_dropped_late_or_counted_twice() {
+    let w = world(true);
+    let heard: Arc<Mutex<Vec<CardId>>> = Arc::default();
+    let hook = heard.clone();
+    w.core.on_card_shown(Arc::new(move |_, card, _| {
+        hook.lock().unwrap().push(card.clone());
+    }));
+    let unsolicited = w.tick(false, 0);
+    let mut answer = cand("agt_a", "Answer");
+    answer.kind = CardKind::Answer;
+    let a = w
+        .core
+        .admit_cards(&w.call(), &unsolicited, vec![answer])
+        .unwrap()
+        .admitted[0]
+        .clone();
+    let held = w.admit(vec![cand("agt_b", "Held")]).admitted[0].clone();
+    let painted = CardShownArgs {
+        card_id: a.id.clone(),
+        shown_at: TimestampMs(NOW + 1),
+    };
+    w.core.card_shown(&ctx(), painted.clone()).await.unwrap();
+    w.core.card_shown(&ctx(), painted).await.unwrap();
+    w.core
+        .card_dismiss(
+            &ctx(),
+            CardArgs {
+                card_id: a.id.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    let hold = |on| CardHeldArgs {
+        card_id: held.id.clone(),
+        held: on,
+    };
+    w.core.card_set_held(&ctx(), hold(true)).await.unwrap();
+    // Undo while the other card is held: the answer waits in the queue.
+    let back = w
+        .core
+        .card_undo_last(&ctx(), CallIdArgs { call_id: w.call() })
+        .await
+        .unwrap();
+    assert_eq!(
+        (back.card.state, back.card.number),
+        (CardState::Queued, None)
+    );
+    w.advance(20_000);
+    w.core.card_set_held(&ctx(), hold(false)).await.unwrap();
+    let visible = w.core.visible_cards(&w.call()).unwrap();
+    assert!(
+        visible.iter().any(|c| c.id == a.id),
+        "shown before, so never dropped late"
+    );
+    assert_eq!(
+        heard.lock().unwrap().clone(),
+        vec![a.id],
+        "one shown time per card"
+    );
+}
+
+#[tokio::test]
 async fn a_late_queued_answer_is_dropped_on_release() {
     let w = world(true);
     let card = w.admit(vec![cand("agt_a", "Held")]).admitted[0].clone();
