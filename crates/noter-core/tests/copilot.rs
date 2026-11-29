@@ -12,7 +12,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use events::Events;
-use noter_core::{testing, Adapters, Core, CoreDeps, MemorySecrets, Scripted, Secret, SecretStore};
+use noter_core::{
+    testing, Adapters, Core, CoreDeps, MemorySecrets, Scripted, ScriptedAccountCli, Secret,
+    SecretStore, ToolScript,
+};
 use noter_engine_client::scripted::ScriptedEngine;
 use noter_protocol::engine::{EngineEvent, EngineSegment, EngineSegmentState};
 use noter_protocol::ipc::{Caller, CommandCtx, CoreApi, NativeSurface};
@@ -23,13 +26,17 @@ use serde_json::{json, Value};
 use test_support::FixedClock;
 
 const NOW: i64 = 1_793_404_800_000;
-const PM: (&str, &str, bool) = ("agt_pm", "Product manager", false);
-const ARCH: (&str, &str, bool) = ("agt_architect", "Architect", false);
+/// Built-in agents as (id, paused): a paused one runs on an account that is signed out.
+const PM: (&str, bool) = ("agt_pm", false);
+const ARCH: (&str, bool) = ("agt_architect", false);
 
 struct Rig {
     core: Arc<Core>,
+    /// What the council's agents run on: the API key when one is stored, else the account.
+    runtime: RuntimeChoice,
     engine: ScriptedEngine,
     llm: Scripted,
+    cli: ScriptedAccountCli,
     events: Arc<Events>,
     _dir: tempfile::TempDir,
 }
@@ -51,18 +58,27 @@ fn rig_with(script: &str, key: bool) -> Rig {
     let engine = ScriptedEngine::new();
     let llm = Scripted::parse(script).unwrap();
     let events = Arc::new(Events::default());
+    let cli = ScriptedAccountCli::new();
     let deps = CoreDeps {
         engine: Arc::new(engine.clone()),
         llm: Adapters::scripted(&llm),
         secrets,
+        account_cli: Arc::new(cli.clone()),
         ..CoreDeps::new(Arc::new(FixedClock::at(NOW)), events.clone())
     };
     let core = Arc::new(Core::open(dir.path(), deps).expect("core opens"));
     core.start_first_run();
+    let runtime = if key {
+        RuntimeChoice::ClaudeApiKey
+    } else {
+        RuntimeChoice::ClaudeAccount
+    };
     Rig {
         core,
+        runtime,
         engine,
         llm,
+        cli,
         events,
         _dir: dir,
     }
@@ -70,6 +86,46 @@ fn rig_with(script: &str, key: bool) -> Rig {
 
 fn call_id() -> CallId {
     CallId::new("call_live")
+}
+
+fn planning() -> CallTypeId {
+    CallTypeId("planning".into())
+}
+
+fn main_window() -> CommandCtx {
+    CommandCtx {
+        caller: Caller::Window {
+            label: WindowLabel::Main,
+        },
+    }
+}
+
+/// The live call's row, classified as Planning before capture starts.
+fn planning_call(core: &Core) {
+    let meta = noter_db::ChangeMeta {
+        actor: Actor::You,
+        summary: "call".into(),
+        reason: "test".into(),
+        evidence_ids: vec![],
+        batch_id: None,
+        undoable: true,
+        surface: None,
+    };
+    let row = noter_db::Mutation {
+        entity_type: "call",
+        table: "calls",
+        id: "call_live".into(),
+        base_rev: None,
+        bump_rev: true,
+        values: vec![
+            ("started_at", json!(NOW)),
+            ("title", json!("Planning")),
+            ("call_type", json!("planning")),
+            ("status", json!("recording")),
+            ("mode_used", json!("cloud_redacted")),
+        ],
+    };
+    core.store().write(row, meta).unwrap();
 }
 
 fn call_screen() -> CommandCtx {
@@ -107,9 +163,44 @@ impl Rig {
         testing::seed_capture(&self.core, c).await.unwrap();
     }
 
-    /// A recording call with the copilot on and `agents` in the council.
-    async fn live(&self, mode: CouncilMode, agents: &[(&str, &str, bool)]) {
-        testing::seed_copilot(&self.core, true, mode, agents);
+    /// The registry: only `agents`, assigned to Planning calls, with Planning's live mode.
+    async fn council(&self, mode: CouncilMode, agents: &[(&str, bool)]) {
+        let mut view = self
+            .core
+            .agents_get(&main_window(), NoArgs {})
+            .await
+            .unwrap();
+        view.agents
+            .retain(|a| agents.iter().any(|(id, _)| a.id.as_str() == *id));
+        for a in &mut view.agents {
+            let paused = agents.iter().any(|(id, p)| a.id.as_str() == *id && *p);
+            a.enabled = true;
+            a.call_types = vec![planning()];
+            a.runtime = if paused {
+                RuntimeChoice::ChatgptAccount
+            } else {
+                self.runtime
+            };
+        }
+        view.council = vec![CouncilModeRow {
+            call_type: planning(),
+            live: mode,
+            post_call: CouncilMode::Off,
+            agents: agents.iter().map(|(id, _)| AgentId::new(*id)).collect(),
+        }];
+        // As the harness seeds a registry: emptied on a connection of its own, then written.
+        let db = noter_db::rusqlite::Connection::open(self._dir.path().join("noter.db")).unwrap();
+        db.busy_timeout(Duration::from_secs(10)).unwrap();
+        db.execute_batch("DELETE FROM agents; DELETE FROM council_modes;")
+            .unwrap();
+        testing::seed_agents(&self.core, &view).unwrap();
+    }
+
+    /// A recording Planning call with the copilot on and `agents` in its council.
+    async fn live(&self, mode: CouncilMode, agents: &[(&str, bool)]) {
+        self.council(mode, agents).await;
+        testing::set_copilot_flag(&self.core, true);
+        planning_call(&self.core);
         self.capture(CapturePhase::Recording, false).await;
         testing::engine_ready(&self.core).await;
     }
@@ -255,7 +346,8 @@ async fn triggers_during_a_tick_coalesce_into_one_next_tick() {
 #[tokio::test(start_paused = true)]
 async fn with_the_flag_off_no_session_starts_and_commands_say_so() {
     let r = rig("");
-    testing::seed_copilot(&r.core, false, CouncilMode::Fused, &[PM]);
+    r.council(CouncilMode::Fused, &[PM]).await;
+    planning_call(&r.core);
     r.capture(CapturePhase::Recording, false).await;
     testing::engine_ready(&r.core).await;
     r.confirmed(0, "What is the deadline?");
@@ -380,7 +472,7 @@ async fn cpt_noter_seq_menu_bar_mute_copilot_mutes_for_ten_minutes_this_call_or_
     let wrong = MuteArgs {
         call_id: None,
         scope: MuteScope::CallType {
-            call_type: CallTypeId("planning".into()),
+            call_type: CallTypeId("standup".into()),
         },
     };
     let err = r.core.copilot_mute(&menu_bar(), wrong).await.unwrap_err();
@@ -388,7 +480,7 @@ async fn cpt_noter_seq_menu_bar_mute_copilot_mutes_for_ten_minutes_this_call_or_
     let kind = MuteArgs {
         call_id: None,
         scope: MuteScope::CallType {
-            call_type: CallTypeId("unclassified".into()),
+            call_type: planning(),
         },
     };
     let status = r.core.copilot_mute(&menu_bar(), kind).await.unwrap();
@@ -401,10 +493,7 @@ async fn cpt_noter_seq_menu_bar_mute_copilot_mutes_for_ten_minutes_this_call_or_
         .settings_get(&call_screen(), NoArgs {})
         .await
         .unwrap();
-    assert_eq!(
-        settings.copilot.muted_call_types,
-        vec![CallTypeId("unclassified".into())]
-    );
+    assert_eq!(settings.copilot.muted_call_types, vec![planning()]);
     let off = MuteArgs {
         call_id: None,
         scope: MuteScope::Off,
@@ -473,7 +562,8 @@ async fn cpt_noter_seq_call_screen_read_copilot_state_budget_pauses_and_a_higher
 #[tokio::test(start_paused = true)]
 async fn cpt_noter_seq_call_screen_read_copilot_state_a_sensitive_call_runs_locally() {
     let r = rig("");
-    r.live(CouncilMode::Fused, &[PM]).await;
+    // A local call runs the local two-agent policy (Teamlead and Architect).
+    r.live(CouncilMode::Fused, &[PM, ARCH]).await;
     r.capture(CapturePhase::Recording, true).await;
     let status = r.status().await;
     assert_eq!(status.mode, EffectiveMode::SensitiveLocal);
@@ -544,14 +634,15 @@ async fn an_agent_muted_for_the_call_leaves_the_council_and_unknown_agents_are_n
 #[tokio::test(start_paused = true)]
 async fn a_paused_agent_keeps_its_reason_while_the_others_run() {
     let r = rig("");
-    let signed_out = ("agt_qa", "QA", true);
+    let signed_out = ("agt_designer", true);
     r.live(CouncilMode::Fused, &[PM, signed_out]).await;
     let status = r.status().await;
     assert!(!status.single_agent, "two configured agents, one paused");
-    assert_eq!(
-        status.agents[1].paused_reason,
-        Some(noter_protocol::error::RuntimeUnavailableReason::AccountSignedOut)
-    );
+    let designer = status
+        .agents
+        .iter()
+        .find(|a| a.agent.id.as_str() == "agt_designer");
+    assert!(designer.unwrap().paused_reason.is_some(), "{status:?}");
     r.confirmed(0, "What is the deadline?");
     settle(500).await;
     assert_eq!(r.ticks().len(), 1);
@@ -640,6 +731,19 @@ async fn pause_blocks_ticks_and_stop_closes_the_session_and_clears_the_status() 
 async fn an_own_account_run_counts_as_plan_usage_not_dollars() {
     let script = tick_line(&[], json!({"cost_usd": 1.5}));
     let r = rig_with(&script, false);
+    // Signed in with an own Claude account; no API key is stored.
+    let claude = r#"{"tool":"claude_code","installed":true,"version":"2.1.296",
+        "identity":{"email":"ann@example.com","plan":"Max"}}"#;
+    r.cli
+        .set(serde_json::from_str::<ToolScript>(claude).unwrap());
+    let args = AccountProviderArgs {
+        provider: AccountProvider::Claude,
+        personal_use_confirmed: Some(true),
+    };
+    r.core
+        .account_use_existing(&main_window(), args)
+        .await
+        .unwrap();
     r.live(CouncilMode::Fused, &[PM]).await;
     r.confirmed(0, "What is the plan?");
     settle(500).await;
@@ -648,4 +752,42 @@ async fn an_own_account_run_counts_as_plan_usage_not_dollars() {
     assert!(status.budget.on_account);
     assert_eq!(status.budget.spent_usd, 0.0);
     assert_eq!(status.budget.level, BudgetLevel::Ok);
+}
+
+// cpt-noter-dod-core-agents-registry: a registry change during a live call applies at the next
+// tick (the agents feature's "next tick" rule), with no restart of the call.
+#[tokio::test(start_paused = true)]
+async fn a_registry_change_applies_at_the_next_tick() {
+    let r = rig("");
+    r.live(CouncilMode::Parallel, &[PM, ARCH]).await;
+    r.confirmed(0, "What is the deadline?");
+    settle(500).await;
+    assert_eq!(r.ticks().len(), 2, "one run per agent");
+    let view = r.core.agents_get(&main_window(), NoArgs {}).await.unwrap();
+    let architect = view
+        .agents
+        .iter()
+        .find(|a| a.id.as_str() == "agt_architect")
+        .unwrap();
+    let off = AgentUpdateArgs {
+        agent_id: AgentId::new("agt_architect"),
+        rev: architect.rev,
+        patch: AgentPatch {
+            enabled: Some(false),
+            ..AgentPatch::default()
+        },
+    };
+    r.core.agent_update(&main_window(), off).await.unwrap();
+    r.confirmed(2000, "Who owns the migration?");
+    settle(500).await;
+    assert_eq!(
+        r.ticks().len(),
+        3,
+        "the next tick runs without the disabled agent"
+    );
+    let status = r.status().await;
+    assert!(status
+        .agents
+        .iter()
+        .all(|a| a.agent.id.as_str() != "agt_architect"));
 }

@@ -16,7 +16,6 @@ use noter_llm::{
     raw_html, Cancel, Failure, Packet, PacketContext, PacketItem, Provenance, RunOutcome,
     RunRequest, SessionId, Skill, SourceClass, TaskKind,
 };
-use noter_protocol::error::RuntimeUnavailableReason;
 use noter_protocol::ipc::CommandCtx;
 use noter_protocol::model::settings::AuditWhat;
 use noter_protocol::model::*;
@@ -24,6 +23,7 @@ use noter_protocol::skills::{CardCandidate, CouncilTickOutput};
 use noter_protocol::*;
 use serde_json::json;
 
+use crate::agents::{CouncilAgent, CouncilPhase, EffectiveCouncil};
 use crate::app::WholeState;
 use crate::{lock, Core};
 use noter_protocol::ipc::event_names;
@@ -47,36 +47,6 @@ const SPECULATIVE_MIN: f32 = 0.9;
 const SPECULATIVE_EDITS: usize = 4;
 /// Topic facts kept for the next ticks.
 const FACTS: usize = 8;
-const SKILL_VERSION: &str = "1.0.0";
-
-/// One agent of the effective council, as the agents feature resolves it.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct CouncilAgent {
-    pub agent: AgentRef,
-    pub runtime: Option<RuntimeChoice>,
-    pub model: Option<String>,
-    pub effort: Effort,
-    pub paused: Option<RuntimeUnavailableReason>,
-}
-
-/// The effective council a tick runs with (`cpt-noter-algo-core-agents-effective`).
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Council {
-    pub mode: CouncilMode,
-    pub agents: Vec<CouncilAgent>,
-    pub skill_version: String,
-}
-
-impl Default for Council {
-    fn default() -> Self {
-        Self {
-            mode: CouncilMode::Off,
-            agents: Vec::new(),
-            skill_version: SKILL_VERSION.into(),
-        }
-    }
-}
-
 /// A tick's validated candidates, handed to the card half to rank and admit.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct TickOutput {
@@ -132,8 +102,9 @@ struct Live {
 pub(crate) struct Copilot {
     live: Mutex<Option<Live>>,
     generation: AtomicU64,
-    /// shortcut: the council the agents feature builds is seeded here until it merges.
-    council: Mutex<Council>,
+    /// The live call's effective council, read outside `live` (it reads the database) at call
+    /// start and at each tick; guards and the status use this copy.
+    council: Mutex<Option<EffectiveCouncil>>,
     /// shortcut: candidates wait here until the card half's admit entry point merges.
     handed: Mutex<Vec<TickOutput>>,
     /// The live call's type and its label for the menu bar, readable without `live`.
@@ -165,6 +136,38 @@ fn budget_level(spent: f64, cap: f32) -> BudgetLevel {
     }
 }
 
+fn off_council() -> EffectiveCouncil {
+    EffectiveCouncil {
+        mode: CouncilMode::Off,
+        agents: vec![],
+        paused: vec![],
+        muted: vec![],
+    }
+}
+
+/// Every assigned agent with its live state, in registry order.
+fn live_agents(council: &EffectiveCouncil) -> Vec<AgentLiveState> {
+    let state = |a: &AgentView, muted: bool| AgentLiveState {
+        agent: AgentRef {
+            id: a.id.clone(),
+            name: a.name.clone(),
+            badge: a.badge.clone(),
+        },
+        muted,
+        paused_reason: match a.status {
+            AgentStatus::Paused { reason, .. } => Some(reason),
+            _ => None,
+        },
+    };
+    let mut all: Vec<(u16, AgentLiveState)> = (council.agents.iter())
+        .map(|c| (c.agent.order, state(&c.agent, false)))
+        .chain(council.paused.iter().map(|a| (a.order, state(a, false))))
+        .chain(council.muted.iter().map(|a| (a.order, state(a, true))))
+        .collect();
+    all.sort_by_key(|(order, _)| *order);
+    all.into_iter().map(|(_, s)| s).collect()
+}
+
 fn is_account(runtime: RuntimeChoice) -> bool {
     matches!(
         runtime,
@@ -193,13 +196,38 @@ fn normalised(text: &str) -> String {
 }
 
 impl Core {
-    fn copilot_council(&self) -> Council {
-        lock(&self.copilot.council).clone()
+    fn copilot_council(&self) -> EffectiveCouncil {
+        lock(&self.copilot.council)
+            .clone()
+            .unwrap_or_else(off_council)
     }
 
-    pub(crate) fn seed_copilot_council(&self, council: Council) {
-        *lock(&self.copilot.council) = council;
+    /// Reads the effective council again for the live call (never under `live`: it reads the
+    /// database), keeps it and publishes the status.
+    // @cpt-begin:cpt-noter-algo-core-copilot-tick:p1:inst-tick-claim
+    fn copilot_reload_council(&self, generation: u64) {
+        let wanted = {
+            let slot = lock(&self.copilot.live);
+            slot.as_ref()
+                .filter(|l| l.generation == generation)
+                .map(|l| {
+                    let muted: Vec<AgentId> = l.agent_mutes.iter().cloned().collect();
+                    (l.call_type.clone(), muted, self.forced_local(l))
+                })
+        };
+        let Some((call_type, muted, local_only)) = wanted else {
+            return;
+        };
+        let council = self
+            .effective_council(&call_type, CouncilPhase::Live, &muted, local_only)
+            .unwrap_or_else(|_| off_council());
+        let mut slot = lock(&self.copilot.live);
+        if let Some(live) = slot.as_mut().filter(|l| l.generation == generation) {
+            *lock(&self.copilot.council) = Some(council);
+            self.copilot_refresh(live);
+        }
     }
+    // @cpt-end:cpt-noter-algo-core-copilot-tick:p1:inst-tick-claim
 
     pub(crate) fn copilot_handed(&self) -> Vec<TickOutput> {
         lock(&self.copilot.handed).clone()
@@ -243,18 +271,14 @@ impl Core {
         })
     }
 
-    fn eligible(live: &Live, council: &Council) -> Vec<CouncilAgent> {
-        council
-            .agents
-            .iter()
-            .filter(|a| a.paused.is_none() && !live.agent_mutes.contains(&a.agent.id))
-            .cloned()
-            .collect()
+    /// The agents a tick runs: the council already leaves out paused and muted ones.
+    fn eligible(council: &EffectiveCouncil) -> Vec<CouncilAgent> {
+        council.agents.clone()
     }
 
     /// Why no model run may start now, as the error a solicited request returns.
     // @cpt-algo:cpt-noter-algo-core-copilot-tick:p1
-    fn copilot_guard(&self, live: &mut Live, council: &Council) -> Option<CoreError> {
+    fn copilot_guard(&self, live: &mut Live, council: &EffectiveCouncil) -> Option<CoreError> {
         // @cpt-begin:cpt-noter-algo-core-copilot-tick:p1:inst-tick-guards
         if !self.app().features.copilot {
             return Some(CoreError::new(ErrorCode::FeatureDisabled, "copilot"));
@@ -262,7 +286,7 @@ impl Core {
         if live.paused {
             return Some(copilot_off("capture is paused"));
         }
-        if council.mode == CouncilMode::Off || Self::eligible(live, council).is_empty() {
+        if council.mode == CouncilMode::Off || Self::eligible(council).is_empty() {
             return Some(copilot_off("the council is off"));
         }
         if self.mute_now(live).is_some() {
@@ -283,7 +307,7 @@ impl Core {
     /// The whole status of the live call's copilot.
     // @cpt-seq:cpt-noter-seq-call-screen-read-copilot-state:p1
     // @cpt-algo:cpt-noter-algo-core-copilot-degrade:p1
-    fn copilot_status_of(&self, live: &mut Live, council: &Council) -> CopilotStatus {
+    fn copilot_status_of(&self, live: &mut Live, council: &EffectiveCouncil) -> CopilotStatus {
         let muted = self.mute_now(live);
         let (effective, version) = {
             let app = self.app();
@@ -302,10 +326,8 @@ impl Core {
             version,
             call_id: Some(live.call_id.clone()),
             flag_on: true,
-            // One configured agent (D9), counted from the council the run uses. shortcut: the
-            // stand-in council lists paused agents with the rest; with the agents feature this is
-            // agents + paused + muted.
-            single_agent: council.agents.len() <= 1,
+            // One configured agent (D9), counted from the council the run uses.
+            single_agent: council.agents.len() + council.paused.len() + council.muted.len() <= 1,
             mode,
             council: council.mode,
             muted,
@@ -320,15 +342,7 @@ impl Core {
             // @cpt-end:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-account
             // @cpt-end:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-cost
             // @cpt-begin:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-agent
-            agents: council
-                .agents
-                .iter()
-                .map(|a| AgentLiveState {
-                    agent: a.agent.clone(),
-                    muted: live.agent_mutes.contains(&a.agent.id),
-                    paused_reason: a.paused,
-                })
-                .collect(),
+            agents: live_agents(council),
             // @cpt-end:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-agent
             // shortcut: card keys register once the card half routes their presses.
             card_keys: CardKeysState {
@@ -397,6 +411,7 @@ impl Core {
         let Some(call_id) = call.filter(|_| flag) else {
             return;
         };
+        let mut reload = slot.is_none();
         let live = match slot.as_mut() {
             Some(live) => live,
             None => {
@@ -407,6 +422,7 @@ impl Core {
             }
         };
         if c.sensitive && !live.sensitive {
+            reload = true;
             // Make Sensitive: cloud work in flight is cancelled and its output suppressed.
             live.epoch += 1;
             live.cancel.cancel();
@@ -419,6 +435,12 @@ impl Core {
         // Pause stops consuming new speech; resume continues.
         live.paused = c.phase == CapturePhase::Paused;
         self.copilot_refresh(live);
+        let generation = live.generation;
+        drop(slot);
+        if reload {
+            // A new call, or one that must now stay local: the council as it applies now.
+            self.copilot_reload_council(generation);
+        }
     }
     // @cpt-end:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-lifecycle
 
@@ -478,7 +500,7 @@ impl Core {
                 dismiss_keys: false,
                 conflicts: vec![],
             },
-            ..self.copilot_status_of(live, &Council::default())
+            ..self.copilot_status_of(live, &off_council())
         };
         let mut app = self.app();
         let stamped = self.publish(event_names::COPILOT_STATUS, &mut status);
@@ -776,6 +798,16 @@ impl Core {
         let tick_id = format!("tick_{}", ulid::Ulid::generate());
         let trigger_at_ms = batch.iter().map(|t| t.at_ms).min().unwrap_or_default();
         let solicited = batch.iter().any(Trigger::solicited);
+        // The latest committed registry applies at this tick (agents: "the next tick").
+        // @cpt-dod:cpt-noter-dod-core-agents-registry:p1
+        {
+            let mut slot = lock(&self.copilot.live);
+            let Some(live) = slot.as_mut().filter(|l| l.generation == generation) else {
+                return;
+            };
+            self.refresh_call_type(live);
+        }
+        self.copilot_reload_council(generation);
         let council = self.copilot_council();
         let carry = {
             let slot = lock(&self.copilot.live);
@@ -801,7 +833,6 @@ impl Core {
                 return;
             }
             live.last_tick_ms = self.deps.clock.now().0;
-            self.refresh_call_type(live);
             live.cancel = Cancel::default();
             self.tick_prep(live, &council, batch)
         };
@@ -828,9 +859,13 @@ impl Core {
         // @cpt-begin:cpt-noter-algo-core-copilot-tick:p1:inst-tick-run
         // @cpt-begin:cpt-noter-algo-core-copilot-tick:p1:inst-tick-no-tools
         let request = |agent: Option<&CouncilAgent>, share: f64| {
+            // Fused runs every eligible skill on the first agent's model and effort; parallel
+            // runs each agent on its own.
+            let lead = agent.or(prep.eligible.first());
+            let skill_rev = lead.map_or_else(|| "0".to_string(), |a| a.skill_rev.0.to_string());
             let mut req = RunRequest::new(
                 Skill::CouncilTick,
-                &council.skill_version,
+                &skill_rev,
                 packet.clone(),
                 TaskKind::Live,
                 rx.clone(),
@@ -838,9 +873,11 @@ impl Core {
             req.cancel = prep.cancel.clone();
             req.call_id = Some(prep.call_id.clone());
             req.agent_id = agent.map(|a| a.agent.id.clone());
-            req.settings.configured = agent.and_then(|a| a.runtime).or(Some(prep.runtime));
-            req.settings.model = agent.and_then(|a| a.model.clone());
-            req.settings.effort = agent.map_or(Effort::Medium, |a| a.effort);
+            req.settings.configured = Some(lead.map_or(prep.runtime, |a| a.agent.runtime));
+            req.settings.model = lead
+                .map(|a| a.agent.model.clone())
+                .filter(|m| !m.is_empty());
+            req.settings.effort = lead.map_or(Effort::Medium, |a| a.agent.effort);
             req.settings.local_only = prep.local_only;
             req.settings.pseudonyms = prep.pseudonyms;
             // No live lookup tools, user hooks or MCP servers in a tick.
@@ -911,7 +948,7 @@ impl Core {
     }
 
     /// What a tick reads under the copilot lock before it runs.
-    fn tick_prep(&self, live: &mut Live, council: &Council, batch: &[Trigger]) -> Prep {
+    fn tick_prep(&self, live: &mut Live, council: &EffectiveCouncil, batch: &[Trigger]) -> Prep {
         let settings = lock(&self.settings);
         let (runtime, pseudonyms) = (
             settings.runtimes.live_copilot,
@@ -982,7 +1019,7 @@ impl Core {
             session: live.session.clone(),
             epoch: live.epoch,
             cancel: live.cancel.clone(),
-            eligible: Self::eligible(live, council),
+            eligible: Self::eligible(council),
             runtime,
             local_only: self.forced_local(live),
             pseudonyms,
@@ -1219,22 +1256,30 @@ impl Core {
         args: AgentMuteArgs,
     ) -> Result<CopilotStatus, CoreError> {
         let council = self.copilot_council();
-        self.with_live(Some(&args.call_id), |core, live| {
-            // @cpt-begin:cpt-noter-flow-core-copilot-controls:p1:inst-control-agent
-            if !council.agents.iter().any(|a| a.agent.id == args.agent_id) {
+        // @cpt-begin:cpt-noter-flow-core-copilot-controls:p1:inst-control-agent
+        let generation = self.with_live(Some(&args.call_id), |_, live| {
+            let assigned = (council.agents.iter().map(|a| &a.agent.id))
+                .chain(council.paused.iter().map(|a| &a.id))
+                .chain(council.muted.iter().map(|a| &a.id))
+                .any(|id| *id == args.agent_id);
+            if !assigned {
                 return Err(CoreError::new(
                     ErrorCode::NotFound,
                     "no such agent in the council",
                 ));
             }
             if args.muted {
-                live.agent_mutes.insert(args.agent_id);
+                live.agent_mutes.insert(args.agent_id.clone());
             } else {
                 live.agent_mutes.remove(&args.agent_id);
             }
-            Ok(core.copilot_refresh(live))
-            // @cpt-end:cpt-noter-flow-core-copilot-controls:p1:inst-control-agent
-        })
+            Ok(live.generation)
+        })?;
+        // The council is built again with this call's mutes; the registry stays as it is.
+        self.copilot_reload_council(generation);
+        let status = self.app().copilot.clone();
+        status.ok_or_else(crate::capture::not_recording)
+        // @cpt-end:cpt-noter-flow-core-copilot-controls:p1:inst-control-agent
     }
 
     /// `copilot_raise_budget`: a higher cap for this call resumes ticks if nothing else blocks.
