@@ -14,6 +14,7 @@
 ### Bug fixes
 
 * **diarization:** calibrate archive speaker clustering ([#1301](https://github.com/getahead/noter/issues/1301)) ([057b807](https://github.com/getahead/noter/commit/057b8074cec267fee5c4e9ec2aaa79bfb643ffc1))
+* **ui:** esc on the transcript find bar returns to the line it was opened from ([#1307](https://github.com/getahead/noter/issues/1307)) ([4099702](https://github.com/getahead/noter/commit/4099702dfc041da98e0e62366a0d4408b37b846f))
 
 ## [0.28.0](https://github.com/getahead/noter/compare/v0.27.1...v0.28.0) (2026-11-28)
 
