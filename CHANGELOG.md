@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.29.0](https://github.com/getahead/noter/compare/v0.28.0...v0.29.0) (2026-11-29)
+
+
+### Features
+
+* **contract:** agent skill versions, switched-off notice and atomic shares ([#1299](https://github.com/getahead/noter/issues/1299)) ([d47f905](https://github.com/getahead/noter/commit/d47f9052015734b907e28a1b4771576d51bf9b6d))
+* **contract:** stored cards for the main window, pin on earlier cards and card links ([#1303](https://github.com/getahead/noter/issues/1303)) ([a9f187c](https://github.com/getahead/noter/commit/a9f187cb8eb4c33b38c0ac6baa93b65cbb2430aa))
+* **core:** agent skill versions, switch-off acknowledgement and atomic shares ([#1302](https://github.com/getahead/noter/issues/1302)) ([3d8637a](https://github.com/getahead/noter/commit/3d8637aefa3675d595fad14cbdd4af58b4a0e866))
+* **core:** agents and council configuration ([#1293](https://github.com/getahead/noter/issues/1293)) ([17dc678](https://github.com/getahead/noter/commit/17dc678026abdf5ad832636f220270496dd5afec))
+
+
+### Bug fixes
+
+* **diarization:** calibrate archive speaker clustering ([#1301](https://github.com/getahead/noter/issues/1301)) ([057b807](https://github.com/getahead/noter/commit/057b8074cec267fee5c4e9ec2aaa79bfb643ffc1))
+
 ## [0.28.0](https://github.com/getahead/noter/compare/v0.27.1...v0.28.0) (2026-11-28)
 
 
