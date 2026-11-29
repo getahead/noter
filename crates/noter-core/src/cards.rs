@@ -224,6 +224,7 @@ fn stored(r: &Row<'_>) -> noter_db::rusqlite::Result<Stored> {
             rating: r.get::<_, Option<String>>(12)?.map(word).transpose()?,
             carry_forward: None,
             used: r.get(13)?,
+            item_id: r.get::<_, Option<String>>(14)?.map(ItemId::new),
         },
         item_id: r.get(14)?,
         outcome: r.get(15)?,
@@ -411,6 +412,7 @@ impl Core {
             card_keys: CardKeysState {
                 registered: false,
                 dismiss_keys: settings.dismiss_with_keys,
+                modifiers: settings.card_keys.modifiers,
                 conflicts: vec![],
             },
             listening: true,

@@ -330,6 +330,11 @@ async fn cpt_noter_seq_call_screen_pin_card__native_pin_creates_one_accepted_ite
     assert_eq!(pinned.card.state, CardState::Pinned);
     assert_eq!(pinned.card.number, None);
     assert_eq!(
+        pinned.card.item_id,
+        Some(item.id.clone()),
+        "a pinned card names its item"
+    );
+    assert_eq!(
         (item.review, item.kind, item.spans.len()),
         (ReviewState::Accepted, ItemKind::OpenQuestion, 1)
     );
@@ -418,6 +423,7 @@ async fn cpt_noter_seq_call_screen_pin_card__native_pin_creates_one_accepted_ite
         (CardState::Shown, Some(1))
     );
     assert!(unpinned.change_id.is_some());
+    assert_eq!(unpinned.card.item_id, None);
     assert_eq!(w.text("SELECT COUNT(*) || '' FROM items"), Some("0".into()));
     // History cannot replay the original pin once Unpin removed its item.
     let pin_change = pinned.change_id.clone().unwrap();
@@ -991,6 +997,10 @@ async fn the_snapshot_status_is_the_idle_one_and_a_stopped_call_ends_its_streams
     let w = world(true);
     let (snapshot, seen) = subscribe(&w).await;
     assert!(snapshot.status.flag_on && snapshot.status.listening);
+    assert!(
+        snapshot.status.card_keys.modifiers.command,
+        "the default card-key modifiers"
+    );
     assert_eq!(snapshot.status.call_id, Some(w.call()));
     w.admit(vec![cand("agt_a", "Before stop")]);
     take(&seen);
