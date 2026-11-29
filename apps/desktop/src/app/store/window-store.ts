@@ -467,7 +467,8 @@ function flushCards(
   // @cpt-begin:cpt-noter-algo-ui-copilot-card-stream:p1:inst-remove
   const toEarlier = (id: string, state: CardView["state"]) => {
     const card = visible.find((c) => c.id === id);
-    if (!card) return;
+    // a pin on an Earlier card (D27): its row takes the new outcome
+    if (!card) return void (earlier = earlier.map((c) => (c.id === id ? { ...c, state } : c)));
     visible = visible.filter((c) => c.id !== id);
     earlier = [{ ...card, state, number: null }, ...earlier];
   };
@@ -480,7 +481,11 @@ function flushCards(
   for (const { event: e } of msgs) {
     // @cpt-begin:cpt-noter-algo-ui-copilot-card-stream:p1:inst-upsert
     // a repeated add (Channel replay, undo) replaces the card by identity
-    if (e.type === "added") visible = [e.card, ...visible.filter((c) => c.id !== e.card.id)];
+    if (e.type === "added") {
+      // unpin and undo stream the card back with a new number: one copy, on the stack
+      visible = [e.card, ...visible.filter((c) => c.id !== e.card.id)];
+      earlier = earlier.filter((c) => c.id !== e.card.id);
+    }
     // @cpt-end:cpt-noter-algo-ui-copilot-card-stream:p1:inst-upsert
     // @cpt-begin:cpt-noter-state-ui-copilot-card:p1:inst-undo
     // an undone dismiss comes back from Earlier cards to the stack

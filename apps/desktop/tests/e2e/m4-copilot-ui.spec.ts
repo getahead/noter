@@ -3,6 +3,8 @@
 // commands it sends. qa's m4-copilot-loop.spec.ts proves the same stories against the real core. Global card keys keeping
 // Teams key and the menu bar's mute are native (XCUITest test_cpt_noter_seq_call_screen_pin_card__teams_keeps_focus,
 // test_cpt_noter_seq_menu_bar_mute_copilot__keys_released). Context chips (CS-R4e "In context:") are v1.x by DESIGN-core.
+// These run on the fake world only, so their titles name no story ID: the story reporter counts a story from a title that
+// names it, and real-core proof is m4-copilot-loop's. Each describe says which story's UI half it drives.
 import type { Page } from "@playwright/test";
 
 import type { World } from "../support/scenario";
@@ -25,7 +27,7 @@ async function openCall(page: Page, world?: (w: World) => void): Promise<Steer> 
   return steer;
 }
 
-test.describe("cpt-noter-seq-call-screen-pin-card", () => {
+test.describe("copilot ui — pin a card (call-screen-pin-card)", () => {
   test("UI — happy path: three numbered cards with agent, kind, age and source; Pin sends card_pin once and the strip says Pinned card 1 with Undo", async ({ page }) => {
     if (!FAKE) return; // the copilot is the fake world\'s here; qa\'s m4-copilot-loop.spec.ts proves the real core
     await openCall(page);
@@ -40,6 +42,32 @@ test.describe("cpt-noter-seq-call-screen-pin-card", () => {
     await expect(strip(page).getByRole("button", { name: "1 Pinned" })).toBeVisible();
     await strip(page).getByRole("link", { name: "Undo" }).click();
     await expect.poll(() => sent(page, "card_undo_last")).toEqual([live]);
+    await expect(strip(page)).toContainText("Undone");
+    await expect(strip(page)).not.toContainText("Pinned card 1");
+    await expect(cardsIn(page)).toHaveCount(3);
+    await expect(cardsIn(page).first().locator('[data-variant="number-badge"]')).toHaveText("1");
+  });
+
+  test("UI — other path: 1 Pinned opens the pinned list with Edit, Unpin and where pinned items go; Unpin sends card_unpin", async ({ page }) => {
+    if (!FAKE) return; // the copilot is the fake world's here; qa's m4-copilot-loop.spec.ts proves the real core
+    await openCall(page);
+    await cardsIn(page).first().getByRole("button", { name: "Pin", exact: true }).click();
+    await strip(page).getByRole("button", { name: "1 Pinned" }).click();
+    const pop = page.getByRole("dialog", { name: "1 pinned" });
+    await expect(pop).toContainText("Pinned items reach the Call page as accepted action items.");
+    await expect(pop.getByRole("button", { name: "Edit" })).toBeVisible();
+    await pop.getByRole("button", { name: "Unpin" }).click();
+    await expect.poll(() => sent(page, "card_unpin")).toEqual([{ card_id: "card_1" }]);
+  });
+
+  test("UI — error path: a card key another app holds is said once with Change…, and the legend lists only the working numbers", async ({ page }) => {
+    if (!FAKE) return; // the copilot is the fake world's here; qa's m4-copilot-loop.spec.ts proves the real core
+    await openCall(page, (w) => {
+      w.copilot.card_keys.conflicts = ["⌃⌥⌘3"];
+    });
+    await expect(strip(page)).toContainText("Card key ⌃⌥⌘3 is used by another app");
+    await expect(strip(page).getByRole("link", { name: "Change…" })).toBeVisible();
+    await expect(column(page).locator('[data-variant="key-legend"]')).toContainText("Pin ⌃⌥⌘ + 1–2");
   });
 
   test("UI — other path: Dismiss sends card_dismiss and the card joins Earlier cards with its outcome", async ({ page }) => {
@@ -72,13 +100,23 @@ test.describe("cpt-noter-seq-call-screen-pin-card", () => {
   });
 });
 
-test.describe("cpt-noter-seq-call-screen-catch-up", () => {
+test.describe("copilot ui — catch up and ask (call-screen-catch-up)", () => {
   test("UI — happy path: Catch Me Up sends copilot_catch_up once and the Catch-up card arrives on top", async ({ page }) => {
     if (!FAKE) return; // the copilot is the fake world\'s here; qa\'s m4-copilot-loop.spec.ts proves the real core
     await openCall(page);
     await strip(page).getByRole("button", { name: /^Catch Me Up/ }).click();
     await expect.poll(() => sent(page, "copilot_catch_up")).toEqual([live]);
     await expect(cardsIn(page).first()).toHaveAttribute("aria-label", /^Catch-up from /);
+  });
+
+  test("UI — other path: a catch-up still being written shows its lines and Writing catch-up…", async ({ page }) => {
+    if (!FAKE) return; // the copilot is the fake world's here; qa's m4-copilot-loop.spec.ts proves the real core
+    await openCall(page);
+    await strip(page).getByRole("button", { name: /^Catch Me Up/ }).click();
+    const top = cardsIn(page).first();
+    await expect(top).toHaveAttribute("data-state", "partial");
+    await expect(top).toContainText("Writing catch-up…");
+    await expect(top.getByRole("button", { name: "Pin", exact: true })).toHaveCount(0);
   });
 
   test("UI — other path: Ask… opens the field; Return sends the question and the Answer quotes it", async ({ page }) => {
@@ -90,7 +128,7 @@ test.describe("cpt-noter-seq-call-screen-catch-up", () => {
     await field.fill("Who owns the replay buffer?");
     await field.press("Enter");
     await expect.poll(() => sent(page, "copilot_ask_about_call")).toEqual([{ ...live, question: "Who owns the replay buffer?" }]);
-    await expect(column(page).locator(".cw-card__q")).toHaveText("“Who owns the replay buffer?”");
+    await expect(column(page).getByText("“Who owns the replay buffer?”")).toBeVisible();
   });
 
   test("UI — error path: a blank question sends nothing", async ({ page }) => {
@@ -102,7 +140,7 @@ test.describe("cpt-noter-seq-call-screen-catch-up", () => {
   });
 });
 
-test.describe("cpt-noter-seq-call-screen-read-copilot-state", () => {
+test.describe("copilot ui — read the copilot state (call-screen-read-copilot-state)", () => {
   test("UI — happy path: the strip shows the budget, and a paused budget offers Raise Cap to $2.00", async ({ page }) => {
     if (!FAKE) return; // the copilot is the fake world\'s here; qa\'s m4-copilot-loop.spec.ts proves the real core
     await openCall(page, (w) => {
@@ -113,6 +151,33 @@ test.describe("cpt-noter-seq-call-screen-read-copilot-state", () => {
     await button(page, "Raise Cap to $2.00").click();
     await expect.poll(() => sent(page, "copilot_raise_budget")).toEqual([{ ...live, cap_usd: 2 }]);
     await expect(strip(page)).toContainText("Cap raised to $2.00 for this call");
+  });
+
+  test("UI — empty path: no card yet shows the listening line and the mode", async ({ page }) => {
+    if (!FAKE) return; // the copilot is the fake world's here; qa's m4-copilot-loop.spec.ts proves the real core
+    await openCall(page, (w) => {
+      w.cards = [];
+    });
+    await expect(stack(page)).toContainText("Listening. Cards appear when there is something worth asking");
+    await expect(page.locator('[data-region="CS-R4a"]')).toContainText("Cloud, redacted");
+  });
+
+  test("UI — other path: switched to local shows its banner; capture goes on", async ({ page }) => {
+    if (!FAKE) return; // the copilot is the fake world's here; qa's m4-copilot-loop.spec.ts proves the real core
+    await openCall(page, (w) => {
+      w.copilot.mode = "switched_to_local";
+    });
+    await expect(page.locator('[data-region="CS-R4d"]')).toContainText("Switched to local");
+    await expect(strip(page)).toContainText("Recording");
+  });
+
+  test("UI — other path: ⋯ › Make This Call Sensitive sends capture_set_sensitive and the strip says nothing leaves this Mac", async ({ page }) => {
+    if (!FAKE) return; // the copilot is the fake world's here; qa's m4-copilot-loop.spec.ts proves the real core
+    await openCall(page);
+    await page.locator('[data-region="CS-R1"]').getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Make This Call Sensitive" }).click();
+    await expect.poll(() => sent(page, "capture_set_sensitive")).toEqual([{ ...live, sensitive: true }]);
+    await expect(strip(page)).toContainText("From now on, nothing from this call leaves this Mac.");
   });
 
   test("UI — other path: a single agent reads Copilot with no agent badges", async ({ page }) => {
@@ -146,7 +211,7 @@ test.describe("cpt-noter-seq-call-screen-read-copilot-state", () => {
   });
 });
 
-test.describe("cpt-noter-seq-menu-bar-mute-copilot", () => {
+test.describe("copilot ui — mute in the call window (menu-bar-mute-copilot)", () => {
   test("UI — happy path: Mute › Mute Copilot for 10 Minutes hides cards, legend and numbers; Unmute restores them", async ({ page }) => {
     if (!FAKE) return; // the copilot is the fake world\'s here; qa\'s m4-copilot-loop.spec.ts proves the real core
     await openCall(page);
@@ -155,15 +220,36 @@ test.describe("cpt-noter-seq-menu-bar-mute-copilot", () => {
     await expect.poll(() => sent(page, "copilot_mute")).toEqual([{ ...live, scope: { type: "for_minutes", minutes: 10 } }]);
     await expect(column(page)).toContainText("Copilot muted for 10 min");
     await expect(cardsIn(page)).toHaveCount(0);
-    await expect(column(page).locator(".cw-legend")).toHaveCount(0);
+    await expect(column(page).locator('[data-variant="key-legend"]')).toHaveCount(0);
+    await expect(column(page).locator('[data-variant="number-badge"]')).toHaveCount(0);
     await button(page, "Unmute").click();
     await expect.poll(() => sent(page, "copilot_mute")).toContainEqual({ ...live, scope: { type: "off" } });
     await expect(cardsIn(page)).toHaveCount(3);
+    await expect(column(page).locator('[data-variant="key-legend"]')).toBeVisible();
+  });
+
+  test("UI — other path: Mute › Mute Copilot for This Call sends that scope and says so", async ({ page }) => {
+    if (!FAKE) return; // the copilot is the fake world's here; qa's m4-copilot-loop.spec.ts proves the real core
+    await openCall(page);
+    await column(page).getByRole("button", { name: "Mute" }).click();
+    await page.getByRole("menuitem", { name: "Mute Copilot for This Call" }).click();
+    await expect.poll(() => sent(page, "copilot_mute")).toEqual([{ ...live, scope: { type: "this_call" } }]);
+    await expect(column(page)).toContainText("Copilot muted for this call");
+  });
+
+  test("UI — other path: muted, the collapsed strip says Copilot muted", async ({ page }) => {
+    if (!FAKE) return; // the copilot is the fake world's here; qa's m4-copilot-loop.spec.ts proves the real core
+    const steer = await openCall(page, (w) => {
+      w.copilot.muted = { scope: { type: "this_call" }, until: null };
+    });
+    await steer.invoke("window_set_call_layout", { preference: "floating" }, "call-screen");
+    await steer.invoke("window_set_collapsed", { collapsed: true }, "call-screen");
+    await expect(page.locator('[data-region="FP-C2"]')).toHaveText("Copilot muted");
   });
 });
 
 // The deferred card steps of two M1 stories (DECOMPOSITION discrepancy 4): their flag-on proof is M4's.
-test.describe("cpt-noter-seq-floating-panel-display-unplugged", () => {
+test.describe("copilot ui — cards in the floating panel (floating-panel-display-unplugged)", () => {
   test("UI — card steps: in the floating panel the same cards keep their numbers, as many as the height fits", async ({ page }) => {
     if (!FAKE) return; // the copilot is the fake world\'s here; qa\'s m4-copilot-loop.spec.ts proves the real core
     const steer = await openCall(page);
@@ -177,7 +263,7 @@ test.describe("cpt-noter-seq-floating-panel-display-unplugged", () => {
   });
 });
 
-test.describe("cpt-noter-seq-floating-panel-collapse-strip", () => {
+test.describe("copilot ui — the collapsed strip card line (floating-panel-collapse-strip)", () => {
   test("UI — card steps: the collapsed strip peeks the newest card; its Pin sends card_pin", async ({ page }) => {
     if (!FAKE) return; // the copilot is the fake world\'s here; qa\'s m4-copilot-loop.spec.ts proves the real core
     const steer = await openCall(page);
