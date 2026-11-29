@@ -830,6 +830,8 @@ impl Core {
             .filter(|n| {
                 plain_id(n)
                     && n != UNCLASSIFIED
+                    // Role skills, not a call type (core-agents).
+                    && n != "roles"
                     && !BUILT_IN_TYPES.contains(&n.as_str())
                     && n.bytes().all(|b| !b.is_ascii_uppercase())
             })

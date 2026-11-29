@@ -3,6 +3,7 @@
 //! Every later feature plugs its service in through [`CoreDeps`] and this crate.
 
 mod accounts;
+mod agents;
 mod app;
 mod archive;
 mod ask;
@@ -225,6 +226,8 @@ pub struct Core {
     capture_guard: tokio::sync::watch::Sender<noter_jobs::CaptureGuardState>,
     /// `noter.db`, `logs/`, `audio/` and the user's `skills/` live here.
     data_dir: std::path::PathBuf,
+    /// Orders skill-file writes and recovery against History and agent removal.
+    agent_skill_files: Mutex<()>,
     log: log::Logger,
     /// The app snapshot's slices, kept whole; a window's snapshot is a copy.
     app: Mutex<AppSnapshot>,
@@ -410,6 +413,12 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "pending archive transcript file",
         sql: include_str!("../migrations/0017_archive_file_pending.sql"),
     },
+    Migration {
+        owner: "noter-core",
+        version: 18,
+        name: "agents and council modes",
+        sql: include_str!("../migrations/0018_agents.sql"),
+    },
 ];
 
 impl Core {
@@ -525,6 +534,7 @@ impl Core {
             jobs,
             capture_guard,
             data_dir: data_dir.to_path_buf(),
+            agent_skill_files: Mutex::new(()),
             log,
             app: Mutex::new(snapshot),
             hubs: Mutex::new(vec![]),
@@ -562,6 +572,7 @@ impl Core {
         core.check_index();
         core.start_hotkeys().map_err(BootError::Load)?;
         core.retry_audio_removals();
+        core.seed_agents().map_err(BootError::Load)?;
         core.init_call_window();
         core.refresh_tray();
         Ok(core)

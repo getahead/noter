@@ -435,13 +435,14 @@
     {
       "args": "CardsSubscribeArgs",
       "channel": "CardMsg",
-      "doc": "Visible and earlier cards, pinned items and status, then the card stream.",
+      "doc": "Visible and earlier cards, pinned items and status, then the card stream.\n The main window reads any call's cards with it (Call page, Agent Reviews); a call that is\n not live has no stream (`subscription_id` is null).",
       "group": "copilot",
       "name": "cards_subscribe",
       "result": "CardsSnapshot",
       "stability": "draft",
       "windows": [
-        "call-screen"
+        "call-screen",
+        "main"
       ]
     },
     {
@@ -1411,6 +1412,18 @@
       ]
     },
     {
+      "args": "AgentSharesArgs",
+      "channel": null,
+      "doc": "Saves several agents' budget shares, all or nothing: the total after the whole set must\n stay within 100 %, so lowering one share can make room for raising another.",
+      "group": "agents",
+      "name": "agents_set_shares",
+      "result": "AgentSharesMutation",
+      "stability": "draft",
+      "windows": [
+        "main"
+      ]
+    },
+    {
       "args": "AgentIdArgs",
       "channel": null,
       "doc": "Only added agents; built-in ones can be disabled, not removed.",
@@ -1453,6 +1466,54 @@
       "group": "agents",
       "name": "agent_skill_reset",
       "result": "AgentSkill",
+      "stability": "draft",
+      "windows": [
+        "main"
+      ]
+    },
+    {
+      "args": "AgentIdArgs",
+      "channel": null,
+      "doc": "Newest first; the diff against built-in uses the newest `built_in` version.",
+      "group": "agents",
+      "name": "agent_skill_versions",
+      "result": "AgentSkillVersions",
+      "stability": "draft",
+      "windows": [
+        "main"
+      ]
+    },
+    {
+      "args": "AgentSkillVersionArgs",
+      "channel": null,
+      "doc": "",
+      "group": "agents",
+      "name": "agent_skill_version_get",
+      "result": "AgentSkillVersionBody",
+      "stability": "draft",
+      "windows": [
+        "main"
+      ]
+    },
+    {
+      "args": "AgentIdArgs",
+      "channel": null,
+      "doc": "Choose File…: the core opens the native panel and stores the file as the current skill;\n closing the panel is `cancelled`.",
+      "group": "agents",
+      "name": "agent_skill_import",
+      "result": "AgentSkill",
+      "stability": "draft",
+      "windows": [
+        "main"
+      ]
+    },
+    {
+      "args": "AgentCallTypeArgs",
+      "channel": null,
+      "doc": "The one-time notice was shown. Idempotent, not undoable; publishes the agent.",
+      "group": "agents",
+      "name": "agent_switched_off_ack",
+      "result": "AgentView",
       "stability": "draft",
       "windows": [
         "main"
@@ -2310,7 +2371,7 @@
       ]
     }
   ],
-  "contract_version": "2.40",
+  "contract_version": "2.42",
   "default_retryable": [
     "not_ready",
     "internal",

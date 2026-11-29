@@ -176,7 +176,63 @@
     "council": [
       {
         "agents": [],
+        "call_type": "one_on_one",
+        "live": "fused",
+        "post_call": "parallel"
+      },
+      {
+        "agents": [],
+        "call_type": "standup",
+        "live": "fused",
+        "post_call": "parallel"
+      },
+      {
+        "agents": [
+          "agt_pm",
+          "agt_architect",
+          "agt_designer",
+          "agt_backend",
+          "agt_frontend",
+          "agt_teamlead"
+        ],
         "call_type": "planning",
+        "live": "fused",
+        "post_call": "parallel"
+      },
+      {
+        "agents": [],
+        "call_type": "presentation_demo",
+        "live": "fused",
+        "post_call": "parallel"
+      },
+      {
+        "agents": [
+          "agt_pm",
+          "agt_architect",
+          "agt_designer",
+          "agt_backend",
+          "agt_frontend",
+          "agt_teamlead"
+        ],
+        "call_type": "cross_team",
+        "live": "fused",
+        "post_call": "parallel"
+      },
+      {
+        "agents": [],
+        "call_type": "vendor",
+        "live": "fused",
+        "post_call": "parallel"
+      },
+      {
+        "agents": [],
+        "call_type": "interview",
+        "live": "fused",
+        "post_call": "parallel"
+      },
+      {
+        "agents": [],
+        "call_type": "incident",
         "live": "fused",
         "post_call": "parallel"
       }
@@ -323,7 +379,7 @@
       "transcription_language": null,
       "version": 1
     },
-    "contract_version": "2.40",
+    "contract_version": "2.42",
     "copilot": {
       "agents": [
         {
@@ -355,6 +411,11 @@
       "card_keys": {
         "conflicts": [],
         "dismiss_keys": false,
+        "modifiers": {
+          "command": true,
+          "control": true,
+          "option": true
+        },
         "registered": true
       },
       "council": "fused",
@@ -1205,6 +1266,7 @@
       "created_at": 1792138860000,
       "expires_at": 1792138950000,
       "id": "card_1",
+      "item_id": null,
       "kind": "context",
       "lang": "en",
       "merged_agents": [],
@@ -1242,6 +1304,7 @@
       "created_at": 1792138920000,
       "expires_at": 1792139010000,
       "id": "card_2",
+      "item_id": null,
       "kind": "ask",
       "lang": "en",
       "merged_agents": [
@@ -1279,6 +1342,7 @@
       "created_at": 1792138980000,
       "expires_at": 1792139070000,
       "id": "card_3",
+      "item_id": null,
       "kind": "answer",
       "lang": "en",
       "merged_agents": [],
@@ -1304,6 +1368,7 @@
       "created_at": 1792138740000,
       "expires_at": 1792138830000,
       "id": "card_0",
+      "item_id": null,
       "kind": "ask",
       "lang": "en",
       "merged_agents": [],
@@ -1435,6 +1500,11 @@
     "card_keys": {
       "conflicts": [],
       "dismiss_keys": false,
+      "modifiers": {
+        "command": true,
+        "control": true,
+        "option": true
+      },
       "registered": true
     },
     "council": "fused",

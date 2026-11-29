@@ -88,7 +88,8 @@ export function captureHandlers(fake: Core.FakeCore): Core.Handlers {
       row.status = a.paused ? "paused" : "recording";
       emit("entity:changed", { type: "call", call: row });
     }
-    return shared.setCapture(fake, { phase: a.paused ? "paused" : "recording", pause: a.paused ? { since: shared.now(), remind_at: shared.now() + 5 * shared.MIN } : null });
+    const since = shared.now(); // read once: the reminder is exactly five minutes after the pause
+    return shared.setCapture(fake, { phase: a.paused ? "paused" : "recording", pause: a.paused ? { since, remind_at: since + 5 * shared.MIN } : null });
   },
   capture_set_language: (a, { world, fake }) => {
     shared.requireLive(world.app.capture, a.call_id);

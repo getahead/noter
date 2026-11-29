@@ -426,6 +426,51 @@ async fn world_set_writes_owned_slices_through_the_core() {
     r.finish().await;
 }
 
+// cpt-noter-seq-agents-tune-council: the fixture's agents are the core's registry; world_set
+// seeds a self-switch-off, and harness.agent_skill_missing deletes a skill file.
+#[tokio::test]
+async fn world_set_seeds_the_agents_and_a_skill_file_can_go_missing() {
+    let mut r = start().await;
+    let view = r.ok("main", "agents_get", json!({})).await;
+    let fixture = r.ok("main", "harness.world_get", json!({})).await;
+    let ids = |v: &Value| -> Vec<Value> {
+        v["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a["id"].clone())
+            .collect()
+    };
+    assert_eq!(ids(&view), ids(&fixture["agents"]));
+    assert_eq!(
+        view["agents"][0]["badge"],
+        fixture["agents"]["agents"][0]["badge"]
+    );
+    let mut world = fixture.clone();
+    world["agents"]["agents"][2]["status"] = json!({ "type": "switched_off", "call_type": "one_on_one", "after_calls": 10, "dismissed_pct": 82, "change_id": null, "acknowledged": false });
+    r.ok("main", "harness.world_set", json!({ "world": world }))
+        .await;
+    let view = r.ok("main", "agents_get", json!({})).await;
+    assert_eq!(view["agents"][2]["status"]["type"], "switched_off");
+    assert_eq!(view["agents"][2]["status"]["call_type"], "one_on_one");
+    let id = view["agents"][2]["id"].clone();
+    r.ok(
+        "main",
+        "harness.agent_skill_missing",
+        json!({ "agent_id": id }),
+    )
+    .await;
+    let skill = r
+        .ok("main", "agent_skill_get", json!({ "agent_id": id }))
+        .await;
+    assert_eq!(skill["missing"], true);
+    let reset = r
+        .ok("main", "agent_skill_reset", json!({ "agent_id": id }))
+        .await;
+    assert_eq!(reset["missing"], false);
+    r.finish().await;
+}
+
 #[tokio::test]
 async fn world_set_refuses_a_slice_no_service_owns_yet() {
     let mut r = start().await;

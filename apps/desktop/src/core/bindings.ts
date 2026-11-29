@@ -91,6 +91,11 @@ export type Actor = { type: "you" } | { type: "job"; job_id: JobId; name: string
 
 export type ActorFilter = "all" | "you" | "jobs" | "models";
 
+export type AgentCallTypeArgs = {
+	agent_id: AgentId,
+	call_type: CallTypeId,
+};
+
 export type AgentCreateArgs = {
 	template: AgentTemplate,
 	name?: string | null,
@@ -139,6 +144,23 @@ export type AgentRef = {
 	badge: string,
 };
 
+export type AgentShare = {
+	agent_id: AgentId,
+	rev: Rev,
+	/**  0..100. */
+	budget_share: number,
+};
+
+export type AgentSharesArgs = {
+	shares: AgentShare[],
+};
+
+export type AgentSharesMutation = {
+	agents: AgentsView,
+	/**  One History batch: Undo restores every share. */
+	batch_id: BatchId,
+};
+
 export type AgentSkill = {
 	agent_id: AgentId,
 	rev: Rev,
@@ -146,12 +168,37 @@ export type AgentSkill = {
 	is_default: boolean,
 	/**  The skill file is missing on disk. */
 	missing: boolean,
+	/**  Set by save, reset and import: History's Undo brings the previous version back. */
+	change_id: ChangeId | null,
 };
 
 export type AgentSkillSaveArgs = {
 	agent_id: AgentId,
 	rev: Rev,
 	body_md: string,
+};
+
+export type AgentSkillVersion = {
+	rev: Rev,
+	kind: SkillVersionKind,
+	created_at: TimestampMs,
+	current: boolean,
+};
+
+export type AgentSkillVersionArgs = {
+	agent_id: AgentId,
+	rev: Rev,
+};
+
+export type AgentSkillVersionBody = {
+	version: AgentSkillVersion,
+	body_md: string,
+};
+
+/**  Newest first. */
+export type AgentSkillVersions = {
+	agent_id: AgentId,
+	versions: AgentSkillVersion[],
 };
 
 export type AgentStats = {
@@ -168,7 +215,13 @@ export type AgentStatus = { type: "ok" } |
  *  over the last 10 calls of that type (D4). Logged in History, undoable, announced once
  *  on the Agents page.
  */
-{ type: "switched_off"; call_type: CallTypeId; after_calls: number } | { type: "disabled" };
+{ type: "switched_off"; call_type: CallTypeId; after_calls: number; 
+/**  0..100: the share of its cards dismissed over those calls. */
+dismissed_pct: number; 
+/**  The logged switch, for Undo; `None` when History no longer has it. */
+change_id: ChangeId | null; 
+/**  The one-time notice was shown (`agent_switched_off_ack`). */
+acknowledged: boolean } | { type: "disabled" };
 
 export type AgentTemplate = "security_reviewer" | "qa" | "customer" | "finance" | "blank";
 
@@ -959,6 +1012,11 @@ export type CardKeysState = {
 	 *  hidden for presenting; app hotkeys stay registered from launch.
 	 */
 	registered: boolean,
+	/**
+	 *  The card keys' modifiers (`CopilotSettings.card_keys`), for the key legend: pin is these
+	 *  plus 1–3, dismiss adds ⇧. The call screen cannot read the settings.
+	 */
+	modifiers: Modifiers,
 	/**  Dismiss with keys (⌃⌥⌘⇧1–3) is on. */
 	dismiss_keys: boolean,
 	/**  Keys another app took. */
@@ -1030,6 +1088,8 @@ export type CardView = {
 	 *  2 minutes ("used"); thresholds are tuned from ratings.
 	 */
 	used: boolean,
+	/**  The accepted item of a pinned card; `None` while the card is not pinned. */
+	item_id: ItemId | null,
 };
 
 export type CardsSnapshot = {
@@ -3254,6 +3314,10 @@ export type SignOutArgs = {
 	also_in_cli: boolean,
 };
 
+export type SkillVersionKind = 
+/**  The shipped text of a built-in agent or a template; a reset adds another. */
+"built_in" | "user_edit" | "imported";
+
 export type SourceAddFolderArgs = {
 	/**  `null` = the core shows the open panel (grants a security-scoped bookmark). */
 	path?: string | null,
@@ -3917,7 +3981,7 @@ export type WriterInfo = {
 // ───────────────────────── contract surface ─────────────────────────
 
 // @cpt-interface:cpt-noter-interface-ui-core-ipc:p1
-export const CONTRACT_VERSION = "2.40";
+export const CONTRACT_VERSION = "2.42";
 
 export type Result<T, E = CoreError> = { status: "ok"; data: T } | { status: "error"; error: E };
 
@@ -3956,7 +4020,7 @@ export const COMMANDS = {
   audio_stop: { group: "transcript", stability: "frozen", windows: ["call-screen", "main"], channel: false },
   audio_delete: { group: "transcript", stability: "frozen", windows: ["main"], channel: false },
   audio_delete_older: { group: "transcript", stability: "frozen", windows: ["main"], channel: false },
-  cards_subscribe: { group: "copilot", stability: "draft", windows: ["call-screen"], channel: true },
+  cards_subscribe: { group: "copilot", stability: "draft", windows: ["call-screen", "main"], channel: true },
   card_pin: { group: "copilot", stability: "draft", windows: ["call-screen"], channel: false },
   card_dismiss: { group: "copilot", stability: "draft", windows: ["call-screen"], channel: false },
   card_unpin: { group: "copilot", stability: "draft", windows: ["call-screen"], channel: false },
@@ -4036,10 +4100,15 @@ export const COMMANDS = {
   agent_create: { group: "agents", stability: "draft", windows: ["main"], channel: false },
   agent_update: { group: "agents", stability: "draft", windows: ["main"], channel: false },
   agents_reorder: { group: "agents", stability: "draft", windows: ["main"], channel: false },
+  agents_set_shares: { group: "agents", stability: "draft", windows: ["main"], channel: false },
   agent_remove: { group: "agents", stability: "draft", windows: ["main"], channel: false },
   agent_skill_get: { group: "agents", stability: "draft", windows: ["main"], channel: false },
   agent_skill_save: { group: "agents", stability: "draft", windows: ["main"], channel: false },
   agent_skill_reset: { group: "agents", stability: "draft", windows: ["main"], channel: false },
+  agent_skill_versions: { group: "agents", stability: "draft", windows: ["main"], channel: false },
+  agent_skill_version_get: { group: "agents", stability: "draft", windows: ["main"], channel: false },
+  agent_skill_import: { group: "agents", stability: "draft", windows: ["main"], channel: false },
+  agent_switched_off_ack: { group: "agents", stability: "draft", windows: ["main"], channel: false },
   council_set_mode: { group: "agents", stability: "draft", windows: ["main"], channel: false },
   settings_get: { group: "settings_and_credentials", stability: "frozen", windows: ["main", "settings", "first-run"], channel: false },
   settings_update: { group: "settings_and_credentials", stability: "frozen", windows: ["settings", "first-run"], channel: false },
@@ -4224,10 +4293,15 @@ export interface CommandArgs {
   agent_create: AgentCreateArgs;
   agent_update: AgentUpdateArgs;
   agents_reorder: AgentsReorderArgs;
+  agents_set_shares: AgentSharesArgs;
   agent_remove: AgentIdArgs;
   agent_skill_get: AgentIdArgs;
   agent_skill_save: AgentSkillSaveArgs;
   agent_skill_reset: AgentIdArgs;
+  agent_skill_versions: AgentIdArgs;
+  agent_skill_version_get: AgentSkillVersionArgs;
+  agent_skill_import: AgentIdArgs;
+  agent_switched_off_ack: AgentCallTypeArgs;
   council_set_mode: CouncilModeArgs;
   settings_get: NoArgs;
   settings_update: SettingsUpdateArgs;
@@ -4410,10 +4484,15 @@ export interface CommandResults {
   agent_create: AgentMutation;
   agent_update: AgentMutation;
   agents_reorder: AgentsView;
+  agents_set_shares: AgentSharesMutation;
   agent_remove: DeleteResult;
   agent_skill_get: AgentSkill;
   agent_skill_save: AgentSkill;
   agent_skill_reset: AgentSkill;
+  agent_skill_versions: AgentSkillVersions;
+  agent_skill_version_get: AgentSkillVersionBody;
+  agent_skill_import: AgentSkill;
+  agent_switched_off_ack: AgentView;
   council_set_mode: AgentsView;
   settings_get: Settings;
   settings_update: Settings;
@@ -4836,6 +4915,8 @@ export function createCore(transport: Transport) {
     audioDeleteOlder: (args: DeleteOldAudioArgs) => call("audio_delete_older", args),
     /**
      * Visible and earlier cards, pinned items and status, then the card stream.
+     * The main window reads any call's cards with it (Call page, Agent Reviews); a call that is
+     * not live has no stream (`subscription_id` is null).
      */
     cardsSubscribe: (args: CardsSubscribeArgs, onMessage: (message: CardMsg) => void) => call("cards_subscribe", args, onMessage),
     cardPin: (args: CardArgs) => call("card_pin", args),
@@ -5005,12 +5086,31 @@ export function createCore(transport: Transport) {
     agentUpdate: (args: AgentUpdateArgs) => call("agent_update", args),
     agentsReorder: (args: AgentsReorderArgs) => call("agents_reorder", args),
     /**
+     * Saves several agents' budget shares, all or nothing: the total after the whole set must
+     * stay within 100 %, so lowering one share can make room for raising another.
+     */
+    agentsSetShares: (args: AgentSharesArgs) => call("agents_set_shares", args),
+    /**
      * Only added agents; built-in ones can be disabled, not removed.
      */
     agentRemove: (args: AgentIdArgs) => call("agent_remove", args),
     agentSkillGet: (args: AgentIdArgs) => call("agent_skill_get", args),
     agentSkillSave: (args: AgentSkillSaveArgs) => call("agent_skill_save", args),
     agentSkillReset: (args: AgentIdArgs) => call("agent_skill_reset", args),
+    /**
+     * Newest first; the diff against built-in uses the newest `built_in` version.
+     */
+    agentSkillVersions: (args: AgentIdArgs) => call("agent_skill_versions", args),
+    agentSkillVersionGet: (args: AgentSkillVersionArgs) => call("agent_skill_version_get", args),
+    /**
+     * Choose File…: the core opens the native panel and stores the file as the current skill;
+     * closing the panel is `cancelled`.
+     */
+    agentSkillImport: (args: AgentIdArgs) => call("agent_skill_import", args),
+    /**
+     * The one-time notice was shown. Idempotent, not undoable; publishes the agent.
+     */
+    agentSwitchedOffAck: (args: AgentCallTypeArgs) => call("agent_switched_off_ack", args),
     councilSetMode: (args: CouncilModeArgs) => call("council_set_mode", args),
     settingsGet: (args: NoArgs) => call("settings_get", args),
     /**

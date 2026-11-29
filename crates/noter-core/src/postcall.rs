@@ -20,10 +20,13 @@ use noter_llm::{
 use noter_protocol::ipc::event_names;
 use noter_protocol::model::settings::{AuditWhat, SummaryLanguage};
 use noter_protocol::model::*;
-use noter_protocol::skills::{ExtractedItem, ParticipantNotes, PostCallOutput, SuggestedCallType};
+use noter_protocol::skills::{
+    ExtractedItem, ParticipantNotes, PostCallOutput, RoleReviewOutput, SuggestedCallType,
+};
 use noter_protocol::*;
 use serde_json::{json, Value};
 
+use crate::agents::{CouncilAgent, CouncilPhase};
 use crate::merge::merge;
 use crate::notify::{Notification, NotificationKind};
 use crate::speakers::speaker_name;
@@ -273,6 +276,46 @@ fn stored(c: &Connection, by: &str, value: &str) -> noter_db::rusqlite::Result<V
         .collect())
 }
 
+/// The role reviews of a call in council order; a removed agent keeps its id as its name, so
+/// past attribution stays.
+fn reviews(c: &Connection, call: &str) -> noter_db::rusqlite::Result<Vec<RoleReview>> {
+    let mut stmt = c.prepare(&format!(
+        "{STORED} WHERE s.call_id = ?1 AND s.agent_id IS NOT NULL"
+    ))?;
+    let rows: Vec<Stored> = stmt
+        .query_map([call], stored_row)?
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .flatten()
+        .collect();
+    let mut out = vec![];
+    for row in rows {
+        let Some(writer) = row.writer else { continue };
+        let (agent, name, badge, ord): (String, Option<String>, Option<String>, Option<i64>) = c
+            .query_row(
+                "SELECT s.agent_id, a.name, a.badge, a.ord FROM summaries s
+                 LEFT JOIN agents a ON a.id = s.agent_id WHERE s.id = ?1",
+                [&row.id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )?;
+        let review = RoleReview {
+            agent: AgentRef {
+                name: name.unwrap_or_else(|| agent.clone()),
+                id: AgentId::new(agent),
+                badge: badge.unwrap_or_default(),
+            },
+            summary_id: SummaryId::new(row.id),
+            rev: Rev(row.rev),
+            body_md: row.body_md,
+            writer,
+            user_edited: row.user_edited,
+        };
+        out.push((ord.unwrap_or(i64::MAX), review));
+    }
+    out.sort_by_key(|(ord, _)| *ord);
+    Ok(out.into_iter().map(|(_, r)| r).collect())
+}
+
 // @cpt-algo:cpt-noter-algo-core-speakers-audio-correct:p1
 pub(crate) fn named_sections(
     c: &Connection,
@@ -506,6 +549,15 @@ fn heading(kind: SectionKind) -> &'static str {
 /// D4: an agent switches itself off for a call type when at least 80 % of its cards over the
 /// last ten calls of that type were dismissed. `per_call` holds (dismissed, shown) per call,
 /// oldest first; fewer than ten calls with cards decide nothing.
+/// 0..100: the dismissed share of an agent's cards over the last ten calls of a type.
+pub(crate) fn dismissed_pct(per_call: &[(u32, u32)]) -> u8 {
+    let last = &per_call[per_call.len().saturating_sub(10)..];
+    let (dismissed, shown) = last
+        .iter()
+        .fold((0u32, 0u32), |(d, s), (cd, cs)| (d + cd, s + cs));
+    (dismissed * 100).checked_div(shown).unwrap_or(0).min(100) as u8
+}
+
 pub(crate) fn switches_off(per_call: &[(u32, u32)]) -> bool {
     if per_call.len() < 10 {
         return false;
@@ -1197,6 +1249,11 @@ impl Core {
                     "level": "info", "module": "postcall", "code": "agent_switch_off",
                     "agent": agent, "call_type": call_type
                 })));
+                if let Err(e) = self.switch_agent_off(&agent, call_type, dismissed_pct(&per_call)) {
+                    self.log(object(json!({
+                        "level": "warn", "module": "postcall", "code": e.code, "agent": agent
+                    })));
+                }
             }
         }
     }
@@ -1272,7 +1329,8 @@ impl Core {
             // @cpt-end:cpt-noter-flow-core-postcall-write:p1:inst-write-commit
         }
         // @cpt-end:cpt-noter-flow-core-postcall-write:p1:inst-write-sections
-        // Role reviews run last for enabled agents: none before the agents table (M4).
+        // Role reviews run last; a failed review never fails the call's outputs.
+        self.write_role_reviews(ctx, call, &head, &packet).await?;
         let status = match (committed, first_failure) {
             (_, None) => OutputsStatus::Ready,
             (0, Some(_)) => OutputsStatus::Failed,
@@ -1300,7 +1358,9 @@ impl Core {
         self.write_files(call);
         // @cpt-begin:cpt-noter-flow-core-postcall-write:p1:inst-write-notify
         self.notify_outputs(call, status);
+        // @cpt-begin:cpt-noter-algo-core-agents-effective:p1:inst-notify-return
         self.evaluate_role_policy(&head.call_type);
+        // @cpt-end:cpt-noter-algo-core-agents-effective:p1:inst-notify-return
         // @cpt-end:cpt-noter-flow-core-postcall-write:p1:inst-write-notify
         // @cpt-begin:cpt-noter-flow-core-postcall-write:p1:inst-write-return
         // The session manager queued the archive pass at the stop; it checks the audio itself.
@@ -1312,6 +1372,203 @@ impl Core {
             None => Ok(()),
         }
         // @cpt-end:cpt-noter-flow-core-postcall-write:p1:inst-write-return
+    }
+
+    /// The post-call council's reviews (core-agents): one router run per eligible agent with
+    /// its own skill, runtime, model and effort, started together; each committed review is a
+    /// `role_reviews` section row for that agent, versioned like any section.
+    async fn write_role_reviews(
+        &self,
+        ctx: &mut RunCtx,
+        call: &CallId,
+        head: &Header,
+        packet: &Packet,
+    ) -> Result<(), Stop> {
+        // @cpt-begin:cpt-noter-algo-core-agents-effective:p1:inst-write-reviews
+        let call_type = CallTypeId(head.call_type.clone());
+        // A failed review never fails the call's outputs: errors are logged and the run goes on.
+        let council =
+            match self.effective_council(&call_type, CouncilPhase::PostCall, &[], head.sensitive) {
+                Ok(council) => council,
+                Err(e) => {
+                    self.log(object(json!({
+                    "level": "warn", "module": "postcall", "code": e.code, "step": "role_reviews"
+                })));
+                    return Ok(());
+                }
+            };
+        let core = self.this.get().and_then(Weak::upgrade);
+        let (Some(core), false, false) = (core, council.agents.is_empty(), packet.items.is_empty())
+        else {
+            return Ok(());
+        };
+        let kind = SectionKind::RoleReviews;
+        self.postcall.set(call, kind, SectionState::Writing);
+        self.progress(call, kind, SectionState::Writing);
+        // shortcut: fused mode runs one request per agent too; send them as one fused request
+        // when the router takes several role skills in one run.
+        let mut runs = tokio::task::JoinSet::new();
+        for agent in council.agents {
+            let (core, call, packet) = (core.clone(), call.clone(), packet.clone());
+            runs.spawn(async move {
+                let review = core.review(&call, &agent, &packet).await;
+                (agent, review)
+            });
+        }
+        let mut rows = vec![];
+        let mut failure = None;
+        while let Some(joined) = runs.join_next().await {
+            let Ok((agent, review)) = joined else {
+                continue;
+            };
+            match review.map(|g| self.review_rows(call, &agent, &g)) {
+                Ok(Ok(review)) => rows.extend(review),
+                Ok(Err(e)) => {
+                    self.log(object(json!({
+                        "level": "warn", "module": "postcall", "code": e.code,
+                        "agent": agent.agent.id
+                    })));
+                    failure.get_or_insert(e.code);
+                }
+                Err(None) => return Err(Stop::Cancelled),
+                Err(Some(code)) => {
+                    self.log(object(json!({
+                        "level": "warn", "module": "postcall", "code": code,
+                        "agent": agent.agent.id
+                    })));
+                    failure.get_or_insert(code);
+                }
+            }
+        }
+        let state = match (rows.is_empty(), failure) {
+            (true, Some(code)) => SectionState::Failed {
+                code,
+                local_fallback_available: self.local_fallback(),
+            },
+            (true, None) => SectionState::Ready,
+            (false, _) => match ctx.commit_batch(rows, vec![], None).await {
+                Ok(_) => SectionState::Ready,
+                Err(Stop::Failed(e)) => SectionState::Failed {
+                    code: e.code,
+                    local_fallback_available: self.local_fallback(),
+                },
+                Err(stop) => return Err(stop),
+            },
+        };
+        self.postcall.set(call, kind, state.clone());
+        self.progress(call, kind, state);
+        Ok(())
+        // @cpt-end:cpt-noter-algo-core-agents-effective:p1:inst-write-reviews
+    }
+
+    /// One agent's review through the router: its skill leads the packet and leaves with it,
+    /// redacted like the lines; the gate checks the review's schema and evidence.
+    async fn review(
+        &self,
+        call: &CallId,
+        agent: &CouncilAgent,
+        packet: &Packet,
+    ) -> Result<Generated, Option<ErrorCode>> {
+        let rx = self
+            .run_privacy(vec![call.clone()])
+            .map_err(|e| Some(e.code))?;
+        let mut packet = packet.clone();
+        let source = if rx.borrow().sensitive {
+            SourceClass::Sensitive
+        } else {
+            SourceClass::Normal
+        };
+        for item in &mut packet.items {
+            item.source = source;
+        }
+        packet.items.insert(
+            0,
+            PacketItem {
+                id: format!("skill_{}", agent.agent.id),
+                source,
+                text: agent.skill_md.clone(),
+            },
+        );
+        let lang = packet.context.language.clone().unwrap_or(Lang::En);
+        let version = format!("role-{}", agent.skill_rev.0);
+        let mut req = RunRequest::new(Skill::RoleReview, &version, packet, TaskKind::PostCall, rx);
+        req.call_id = Some(call.clone());
+        req.agent_id = Some(agent.agent.id.clone());
+        req.settings.configured = Some(agent.agent.runtime);
+        req.settings.local_only = agent.agent.runtime == RuntimeChoice::Local;
+        req.settings.model = Some(agent.agent.model.clone());
+        req.settings.effort = agent.agent.effort;
+        // After the call the agent's own permitted tools apply; live ticks get none (`select`).
+        req.settings.tools = agent.agent.tools.clone();
+        req.settings.pseudonyms = lock(&self.settings).privacy.pseudonymise_names;
+        let done = self.llm().run_once(req).await.map_err(|f| code_of(&f))?;
+        let out: RoleReviewOutput =
+            serde_json::from_value(done.output).map_err(|_| Some(ErrorCode::Internal))?;
+        Ok(Generated {
+            title: None,
+            call_type: None,
+            body_md: plain(out.review_md.trim()),
+            lang,
+            llm_run_id: Some(done.provenance.llm_run_id.as_str().to_owned()),
+            items: vec![],
+        })
+    }
+
+    /// The rows of one review: a new generated version, and the agent's section pointing at it.
+    // shortcut: a new review becomes current over the user's edit of the previous one (kept as
+    // a version); merge it as `section_rows` does when reviews become editable.
+    fn review_rows(
+        &self,
+        call: &CallId,
+        agent: &CouncilAgent,
+        g: &Generated,
+    ) -> Result<Vec<Mutation>, CoreError> {
+        let (id, agent_id) = (call.as_str().to_owned(), agent.agent.id.as_str().to_owned());
+        let (existing, archived) = self.store().read(move |c| {
+            let existing: Option<(String, u32, u32)> = c
+                .query_row(
+                    "SELECT s.id, s.rev, (SELECT count(*) FROM summary_versions WHERE summary_id = s.id)
+                     FROM summaries s WHERE s.call_id = ?1 AND s.kind = 'role_reviews' AND s.agent_id = ?2",
+                    [&id, &agent_id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?;
+            let archived: bool = c.query_row(
+                "SELECT EXISTS (SELECT 1 FROM segments WHERE call_id = ?1 AND pass = 'archive')",
+                [&id],
+                |r| r.get(0),
+            )?;
+            Ok((existing, archived))
+        })?;
+        let from_pass = if archived { "archive" } else { "live" };
+        let summary = existing.as_ref().map_or_else(
+            || format!("sum_{}", ulid::Ulid::generate()),
+            |e| e.0.clone(),
+        );
+        let n = existing.as_ref().map_or(0, |e| e.2);
+        let mut version = self.version_row(&summary, n + 1, "generated", &g.body_md, g, from_pass);
+        for (column, value) in &mut version.values {
+            if *column == "skill_version" {
+                *value = json!(format!("role-{}", agent.skill_rev.0));
+            }
+        }
+        let mut values = vec![("current_version_id", json!(version.id))];
+        if existing.is_none() {
+            values.extend([
+                ("call_id", json!(call.as_str())),
+                ("kind", json!("role_reviews")),
+                ("agent_id", json!(agent.agent.id.as_str())),
+            ]);
+        }
+        let section = Mutation {
+            entity_type: "summary",
+            table: "summaries",
+            id: summary,
+            base_rev: existing.map(|e| Rev(e.1)),
+            bump_rev: true,
+            values,
+        };
+        Ok(vec![version, section])
     }
 
     fn section_failed(&self, call: &CallId, kind: SectionKind, code: ErrorCode) {
@@ -1493,6 +1750,10 @@ mod tests {
         assert!(switches_off(&long));
         // Calls with no cards shown decide nothing.
         assert!(!switches_off(&[(0, 0); 10]));
+        // The notice's percentage counts the same last ten calls.
+        assert_eq!(dismissed_pct(&[(4, 5); 10]), 80);
+        assert_eq!(dismissed_pct(&long), 100);
+        assert_eq!(dismissed_pct(&[(0, 0); 10]), 0);
     }
 
     #[test]

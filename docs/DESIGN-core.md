@@ -200,7 +200,7 @@ Every boundary (UI ↔ core, core ↔ engine, runtime ↔ noter-mcp, core ↔ sk
 
 - [ ] `p1` - **ID**: `cpt-noter-principle-core-single-writer`
 
-The core is the only process that writes the database, and every write that a user, a job or a model makes is a change-log row in the same transaction, with actor, before, after, reason and evidence. Undo is the change log played backwards; there is no second history. Capture data (confirmed segments, live speakers, gaps and marks written by capture, including user-pressed marks and pause gaps) is inserted in batches without change rows, because capture writes it as it happens, not as an edit of a record; the user's later edits to it are logged. Deleting calls (`capture_discard`, `calls_delete`) writes one change row per deleted call, not undoable, and that row carries no record content (PRD › Deletion) (Backend Teamlead M1 decision, 18 Oct 2026).
+The core is the only process that writes the database, and every write that a user, a job or a model makes is a change-log row in the same transaction, with actor, before, after, reason and evidence. Undo is the change log played backwards; there is no second history. Capture data (confirmed segments, live speakers, gaps and marks written by capture, including user-pressed marks and pause gaps) is inserted in batches without change rows, because capture writes it as it happens, not as an edit of a record; the user's later edits to it are logged. Copilot card rows (state, outcome, rating) are written without change rows: they are the copilot's working record with its own 30-second undo and History has no card entity; the item a pin creates is logged (owner decision, 29 Nov 2026). Deleting calls (`capture_discard`, `calls_delete`) writes one change row per deleted call, not undoable, and that row carries no record content (PRD › Deletion) (Backend Teamlead M1 decision, 18 Oct 2026).
 
 **ADRs**: PRD › Decision log (core is the only SQLite writer; change log with undo).
 
@@ -1118,7 +1118,7 @@ Four contracts, all defined in `crates/noter-protocol`. The first is the one the
 | Command | `audio_stop` | Transcript corrections, transcript stream and audio. `NoArgs → PlaybackState`. Windows: CM. | frozen |
 | Command | `audio_delete` | Transcript corrections, transcript stream and audio. Delete the audio of calls (irreversible; native alert first). `DeleteAudioArgs → DeleteAudioResult`. Windows: M. | frozen |
 | Command | `audio_delete_older` | Transcript corrections, transcript stream and audio. Delete Old Audio… sheet. `DeleteOldAudioArgs → DeleteAudioResult`. Windows: M. | frozen |
-| Command + Channel | `cards_subscribe` | Copilot. Visible and earlier cards, pinned items and status, then the card stream. `CardsSubscribeArgs → CardsSnapshot; Channel `CardMsg``. Windows: C. | draft |
+| Command + Channel | `cards_subscribe` | Copilot. Visible and earlier cards, pinned items and status, then the card stream. The main window reads any call's cards with it (Call page, Agent Reviews); a call that is not live has no stream (`subscription_id` is null). `CardsSubscribeArgs → CardsSnapshot; Channel `CardMsg``. Windows: MC. | draft |
 | Command | `card_pin` | Copilot. `CardArgs → CardMutation`. Windows: C. | draft |
 | Command | `card_unpin` | Copilot. Unpin a pinned card; its item is removed through the change log. `CardArgs → CardMutation`. Windows: C. | draft |
 | Command | `card_dismiss` | Copilot. `CardArgs → CardMutation`. Windows: C. | draft |
@@ -1196,10 +1196,15 @@ Four contracts, all defined in `crates/noter-protocol`. The first is the one the
 | Command | `agent_create` | Agents. `AgentCreateArgs → AgentMutation`. Windows: M. | draft |
 | Command | `agent_update` | Agents. Edit an agent, including its runtime choice (PM-58). Takes effect at the next tick. `AgentUpdateArgs → AgentMutation`. Windows: M. | draft |
 | Command | `agents_reorder` | Agents. `AgentsReorderArgs → AgentsView`. Windows: M. | draft |
+| Command | `agents_set_shares` | Agents. Saves several agents' budget shares, all or nothing: the total after the whole set must stay within 100 %, so lowering one share can make room for raising another. One History batch. `AgentSharesArgs → AgentSharesMutation`. Windows: M. | draft |
 | Command | `agent_remove` | Agents. Only added agents; built-in ones can be disabled, not removed. `AgentIdArgs → DeleteResult`. Windows: M. | draft |
 | Command | `agent_skill_get` | Agents. `AgentIdArgs → AgentSkill`. Windows: M. | draft |
 | Command | `agent_skill_save` | Agents. `AgentSkillSaveArgs → AgentSkill`. Windows: M. | draft |
 | Command | `agent_skill_reset` | Agents. `AgentIdArgs → AgentSkill`. Windows: M. | draft |
+| Command | `agent_skill_versions` | Agents. Newest first; the diff against built-in uses the newest `built_in` version. `AgentIdArgs → AgentSkillVersions`. Windows: M. | draft |
+| Command | `agent_skill_version_get` | Agents. `AgentSkillVersionArgs → AgentSkillVersionBody`. Windows: M. | draft |
+| Command | `agent_skill_import` | Agents. Choose File…: the core opens the native panel and stores the file as the current skill; closing the panel is `cancelled`. `AgentIdArgs → AgentSkill`. Windows: M. | draft |
+| Command | `agent_switched_off_ack` | Agents. The one-time notice was shown. Idempotent, not undoable; publishes the agent. `AgentCallTypeArgs → AgentView`. Windows: M. | draft |
 | Command | `council_set_mode` | Agents. `CouncilModeArgs → AgentsView`. Windows: M. | draft |
 | Command | `settings_get` | Settings and credentials. `NoArgs → Settings`. Windows: MSF. | frozen |
 | Command | `settings_update` | Settings and credentials. Replace one section (wanted state). `SettingsUpdateArgs → Settings`. Windows: SF. | frozen |
@@ -2506,7 +2511,7 @@ The council registry. Change from the PRD: adds `rev`, `badge`, `switched_off_ca
 | tools, call_types | TEXT | JSON lists |
 | budget_share | INTEGER | Percent |
 | enabled, ord | INTEGER | Order is the ranking tie-break |
-| switched_off_call_types | TEXT | JSON: call type, time and change id of each self-switch-off (80 % or more dismissed over the last 10 calls of the type, owner decision D4) |
+| switched_off_call_types | TEXT | JSON: call type, time, number of calls, dismissed percentage, change id and whether the notice was acknowledged, for each self-switch-off (80 % or more dismissed over the last 10 calls of the type, owner decision D4) |
 
 **PK**: id
 
@@ -2519,6 +2524,34 @@ The council registry. Change from the PRD: adds `rev`, `badge`, `switched_off_ca
 | Row (key columns in order, abridged) |
 |------|
 | agt_pm · 1 · Product manager · 1 · skills/roles/pm/SKILL.md · claude_api_key · claude-haiku · low |
+
+#### Table: agent_skill_versions
+
+**ID**: `cpt-noter-dbtable-agent-skill-versions`
+
+Every version of an agent's skill, so the Skill view can switch between them and diff against the built-in text. Change from the PRD: new (owner decision, 28 Nov 2026).
+
+**Schema**:
+
+| Column | Type | Description |
+|--------|------|-------------|
+| agent_id | TEXT | FK agents |
+| rev | INTEGER | The skill revision, from 1 |
+| kind | TEXT | `built_in`, `user_edit` or `imported` |
+| body_md | TEXT | The skill text |
+| created_at | INTEGER | ms |
+
+**PK**: (agent_id, rev)
+
+**Constraints**: The highest `rev` of an agent is its current skill and equals the file on disk
+
+**Additional info**: A built-in agent or one made from a template starts with a `built_in` row holding the shipped text; a reset adds another. Save, reset and import each add a row and a change, so History's Undo brings the previous version back. Rows go with their agent when it is removed.
+
+**Example**:
+
+| Row (key columns in order, abridged) |
+|------|
+| agt_architect · 2 · user_edit · ‹md› · 1795860000000 |
 
 #### Table: ask_threads
 
@@ -2804,7 +2837,7 @@ Everything runs on the user's Mac; nothing is deployed to a server.
 | Tier | Surfaces now | May change | How |
 | --- | --- | --- | --- |
 | Frozen | App, Capture control, Transcript, Items, Today, Outputs and sharing, Handoff, Library and Ask, History and undo, People, Settings and credentials (except `storage_move`), First run and permissions, Windows; all events except `copilot:status` | Only additively in a minor version (new optional field, new command, new enum variant the UI can ignore); anything else is a major version | PR to `noter-protocol` approved by one core and one UI owner |
-| Draft | Copilot (14 commands including the cards Channel, and `copilot:status`), Agents (9), Performance (3), `storage_move` | Any change in a minor version | PR approved by the side that needs it; the other side is notified in the PR |
+| Draft | Copilot (14 commands including the cards Channel, and `copilot:status`), Agents (14), Performance (3), `storage_move` | Any change in a minor version | PR approved by the side that needs it; the other side is notified in the PR |
 
 A draft surface becomes frozen at its milestone gate: Copilot and Agents when the M4 latency gate passes, Performance at M5. Additive rules for the UI: unknown enum values render as the neutral state; unknown fields are ignored; optional fields may be absent or `null`.
 
@@ -2978,7 +3011,7 @@ Items of the DESIGN checklist that do not apply, with the reason; everything els
 | Library and Ask | `library_and_ask` | 19, incl. the Ask Channel | frozen |
 | History and undo | `history_and_undo` | 8 | frozen |
 | People | `people` | 8 | frozen |
-| Agents | `agents` | 9 | draft |
+| Agents | `agents` | 14 | draft |
 | Settings and credentials | `settings_and_credentials` | 39 | frozen (except `storage_move`) |
 | Performance | `performance` | 3 | draft |
 | First run and permissions | `first_run_and_permissions` | 7, incl. the self-test Channel | frozen |
@@ -2991,4 +3024,6 @@ Items of the DESIGN checklist that do not apply, with the reason; everything els
 
 ## Change Log
 
+- 2026-11-28: Copilot contract before the M4 freeze (owner decisions): `cards_subscribe` is also allowed from the main window; `card_pin` accepts expired and dismissed cards (DESIGN.md D27); a pinned card names its item (`CardView.item_id`) and `CardKeysState` carries the card-key modifiers; copilot card rows are exempt from change rows (principle "One writer, one log"); `context_chip_set` stays draft when the group is frozen; "Why now" and the expanded quote are not part of v1.
+- 2026-11-28: Agents contract before the M4 freeze (owner decisions): skill versions, comparison and file import (`agent_skill_versions`, `agent_skill_version_get`, `agent_skill_import`, `AgentSkill.change_id`, table `agent_skill_versions`), the switched-off notice (`dismissed_pct`, `change_id`, `acknowledged`, `agent_switched_off_ack`) and an atomic share save (`agents_set_shares`).
 - 2026-11-13: Documented the internal retrieval exclusion used during bounded source cleanup and privacy repartition.

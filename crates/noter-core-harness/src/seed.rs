@@ -131,6 +131,7 @@ impl Harness {
         noter_core::testing::seed_self_test(&self.core, w.app.setup.self_test.clone());
         self.seed_people(&wanted)?;
         self.seed_calls(&wanted)?;
+        self.seed_agents(w)?;
         self.native.set_calendar(&w.today);
         if !w.app.banners.banners.is_empty() {
             self.core.set_banners(w.app.banners.banners.clone());
@@ -224,6 +225,17 @@ impl Harness {
     /// topic its items named, leaving no change row behind: a seed is not something the user
     /// did, and the store logs every write it is given (the log is append-only), so the harness
     /// deletes on a connection of its own.
+    /// Replaces the core's registry with the world's agents and council modes (core-agents).
+    pub(super) fn seed_agents(&self, w: &FakeWorld) -> Result<(), CoreError> {
+        let db = noter_db::rusqlite::Connection::open(self.dir.join("noter.db"))
+            .map_err(crate::internal)?;
+        db.busy_timeout(std::time::Duration::from_secs(10))
+            .map_err(crate::internal)?;
+        db.execute_batch("DELETE FROM agents; DELETE FROM council_modes;")
+            .map_err(crate::internal)?;
+        noter_core::testing::seed_agents(&self.core, &w.agents)
+    }
+
     pub(super) fn clear_calls(&self) -> Result<(), CoreError> {
         let db = noter_db::rusqlite::Connection::open(self.dir.join("noter.db"))
             .map_err(crate::internal)?;

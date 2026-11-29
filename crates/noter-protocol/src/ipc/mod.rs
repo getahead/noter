@@ -388,7 +388,9 @@ commands! {
 
     // ── Copilot (draft until the M4 latency gate) ─────────────────────────
     /// Visible and earlier cards, pinned items and status, then the card stream.
-    cards_subscribe(CardsSubscribeArgs, channel: CardMsg) -> CardsSnapshot [Copilot, Draft, CallScreen];
+    /// The main window reads any call's cards with it (Call page, Agent Reviews); a call that is
+    /// not live has no stream (`subscription_id` is null).
+    cards_subscribe(CardsSubscribeArgs, channel: CardMsg) -> CardsSnapshot [Copilot, Draft, CallScreen | Main];
     card_pin(CardArgs) -> CardMutation [Copilot, Draft, CallScreen];
     card_dismiss(CardArgs) -> CardMutation [Copilot, Draft, CallScreen];
     /// Unpin a pinned card; the item the pin created is removed.
@@ -515,11 +517,22 @@ commands! {
     /// Edit an agent, including its runtime choice (PM-58). Takes effect at the next tick.
     agent_update(AgentUpdateArgs) -> AgentMutation [Agents, Draft, Main];
     agents_reorder(AgentsReorderArgs) -> AgentsView [Agents, Draft, Main];
+    /// Saves several agents' budget shares, all or nothing: the total after the whole set must
+    /// stay within 100 %, so lowering one share can make room for raising another.
+    agents_set_shares(AgentSharesArgs) -> AgentSharesMutation [Agents, Draft, Main];
     /// Only added agents; built-in ones can be disabled, not removed.
     agent_remove(AgentIdArgs) -> DeleteResult [Agents, Draft, Main];
     agent_skill_get(AgentIdArgs) -> AgentSkill [Agents, Draft, Main];
     agent_skill_save(AgentSkillSaveArgs) -> AgentSkill [Agents, Draft, Main];
     agent_skill_reset(AgentIdArgs) -> AgentSkill [Agents, Draft, Main];
+    /// Newest first; the diff against built-in uses the newest `built_in` version.
+    agent_skill_versions(AgentIdArgs) -> AgentSkillVersions [Agents, Draft, Main];
+    agent_skill_version_get(AgentSkillVersionArgs) -> AgentSkillVersionBody [Agents, Draft, Main];
+    /// Choose File…: the core opens the native panel and stores the file as the current skill;
+    /// closing the panel is `cancelled`.
+    agent_skill_import(AgentIdArgs) -> AgentSkill [Agents, Draft, Main];
+    /// The one-time notice was shown. Idempotent, not undoable; publishes the agent.
+    agent_switched_off_ack(AgentCallTypeArgs) -> AgentView [Agents, Draft, Main];
     council_set_mode(CouncilModeArgs) -> AgentsView [Agents, Draft, Main];
 
     // ── Settings and credentials ──────────────────────────────────────────

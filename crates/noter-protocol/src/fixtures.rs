@@ -359,6 +359,11 @@ fn copilot_status() -> CopilotStatus {
         ],
         card_keys: CardKeysState {
             registered: true,
+            modifiers: crate::model::settings::Modifiers {
+                control: true,
+                option: true,
+                command: true,
+            },
             dismiss_keys: false,
             conflicts: vec![],
         },
@@ -680,12 +685,39 @@ fn agents_view() -> AgentsView {
             mk("agt_frontend", "Frontend engineer", "macwindow", 5, 15),
             mk("agt_teamlead", "Teamlead", "person.2", 6, 15),
         ],
-        council: vec![CouncilModeRow {
-            call_type: ct("planning"),
+        // As the core reads it: a row per call type, with the agents that run on it.
+        council: [
+            "one_on_one",
+            "standup",
+            "planning",
+            "presentation_demo",
+            "cross_team",
+            "vendor",
+            "interview",
+            "incident",
+        ]
+        .iter()
+        .map(|t| CouncilModeRow {
+            call_type: ct(t),
             live: CouncilMode::Fused,
             post_call: CouncilMode::Parallel,
-            agents: vec![],
-        }],
+            agents: if matches!(*t, "planning" | "cross_team") {
+                [
+                    "agt_pm",
+                    "agt_architect",
+                    "agt_designer",
+                    "agt_backend",
+                    "agt_frontend",
+                    "agt_teamlead",
+                ]
+                .iter()
+                .map(|id| AgentId::new(*id))
+                .collect()
+            } else {
+                vec![]
+            },
+        })
+        .collect(),
         budget_total_pct: 100,
         runtimes: vec![
             RuntimeAvailability {
@@ -1338,6 +1370,7 @@ pub fn world() -> FakeWorld {
             rating: None,
             carry_forward: None,
             used: false,
+            item_id: None,
         },
         CardView {
             id: CardId(s("card_2")),
@@ -1357,6 +1390,7 @@ pub fn world() -> FakeWorld {
             rating: None,
             carry_forward: None,
             used: false,
+            item_id: None,
         },
         CardView {
             id: CardId(s("card_3")),
@@ -1376,6 +1410,7 @@ pub fn world() -> FakeWorld {
             rating: None,
             carry_forward: None,
             used: false,
+            item_id: None,
         },
         // An earlier card: expired after the topic moved on; the user asked its question aloud.
         CardView {
@@ -1396,6 +1431,7 @@ pub fn world() -> FakeWorld {
             rating: None,
             carry_forward: None,
             used: true,
+            item_id: None,
         },
     ];
 
