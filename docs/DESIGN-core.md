@@ -1118,7 +1118,7 @@ Four contracts, all defined in `crates/noter-protocol`. The first is the one the
 | Command | `audio_stop` | Transcript corrections, transcript stream and audio. `NoArgs → PlaybackState`. Windows: CM. | frozen |
 | Command | `audio_delete` | Transcript corrections, transcript stream and audio. Delete the audio of calls (irreversible; native alert first). `DeleteAudioArgs → DeleteAudioResult`. Windows: M. | frozen |
 | Command | `audio_delete_older` | Transcript corrections, transcript stream and audio. Delete Old Audio… sheet. `DeleteOldAudioArgs → DeleteAudioResult`. Windows: M. | frozen |
-| Command + Channel | `cards_subscribe` | Copilot. Visible and earlier cards, pinned items and status, then the card stream. `CardsSubscribeArgs → CardsSnapshot; Channel `CardMsg``. Windows: C. | draft |
+| Command + Channel | `cards_subscribe` | Copilot. Visible and earlier cards, pinned items and status, then the card stream. The main window reads any call's cards with it (Call page, Agent Reviews); a call that is not live has no stream (`subscription_id` is null). `CardsSubscribeArgs → CardsSnapshot; Channel `CardMsg``. Windows: MC. | draft |
 | Command | `card_pin` | Copilot. `CardArgs → CardMutation`. Windows: C. | draft |
 | Command | `card_unpin` | Copilot. Unpin a pinned card; its item is removed through the change log. `CardArgs → CardMutation`. Windows: C. | draft |
 | Command | `card_dismiss` | Copilot. `CardArgs → CardMutation`. Windows: C. | draft |
@@ -3024,5 +3024,6 @@ Items of the DESIGN checklist that do not apply, with the reason; everything els
 
 ## Change Log
 
+- 2026-11-28: Copilot contract before the M4 freeze (owner decisions): `cards_subscribe` is also allowed from the main window; `card_pin` accepts expired and dismissed cards (DESIGN.md D27); a pinned card names its item (`CardView.item_id`) and `CardKeysState` carries the card-key modifiers; `context_chip_set` stays draft when the group is frozen; "Why now" and the expanded quote are not part of v1.
 - 2026-11-28: Agents contract before the M4 freeze (owner decisions): skill versions, comparison and file import (`agent_skill_versions`, `agent_skill_version_get`, `agent_skill_import`, `AgentSkill.change_id`, table `agent_skill_versions`), the switched-off notice (`dismissed_pct`, `change_id`, `acknowledged`, `agent_switched_off_ack`) and an atomic share save (`agents_set_shares`).
 - 2026-11-13: Documented the internal retrieval exclusion used during bounded source cleanup and privacy repartition.

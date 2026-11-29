@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FakeCore } from "./fake-core";
-import { createCore, type AgentMutation, type AgentSharesMutation, type AgentSkill, type AgentSkillVersionBody, type AgentSkillVersions, type AgentView, type AgentsView, type AskMsg, type CaptureState, type ItemView, type LevelsMsg, type TranscriptMsg } from "../bindings";
+import { createCore, type AgentMutation, type AgentSharesMutation, type AgentSkill, type AgentSkillVersionBody, type AgentSkillVersions, type AgentView, type AgentsView, type AskMsg, type CardMutation, type CardsSnapshot, type CopilotStatus, type CaptureState, type ItemView, type LevelsMsg, type TranscriptMsg } from "../bindings";
 
 const cores: FakeCore[] = [];
 const core = (window: "main" | "call-screen" | "settings" = "call-screen") => {
@@ -382,6 +382,35 @@ describe("fake core council modes", () => {
       code: "invalid_input",
       detail: { type: "validation", field: "call_type", rule: "invalid_format" },
     });
+describe("fake core cards", () => {
+  it("carries the card-key modifiers in the copilot status when the setting changes", async () => {
+    const fake = core("settings");
+    const heard: CopilotStatus[] = [];
+    await fake.listen("copilot:status", (p) => void heard.push(p as CopilotStatus));
+    const { copilot, rev } = fake.world.settings;
+    const modifiers = { control: true, option: false, command: false };
+    await fake.invoke("settings_update", { rev, section: { section: "copilot", value: { ...copilot, dismiss_with_keys: true, card_keys: { ...copilot.card_keys, modifiers } } } });
+    expect(heard.at(-1)?.card_keys).toMatchObject({ modifiers, dismiss_keys: true });
+  });
+
+  // DESIGN D27: Pin still works on Earlier cards; the 30-second undo puts the card back there.
+  it("pins an expired card from Earlier cards and undoes it back to expired", async () => {
+    const fake = core("call-screen");
+    const pinned = (await fake.invoke("card_pin", { card_id: "card_0" })) as CardMutation;
+    expect(pinned.card).toMatchObject({ state: "pinned", number: null, item_id: pinned.item?.id });
+    expect(pinned.item?.created_by).toBe("pin");
+    const undone = (await fake.invoke("card_undo_last", { call_id: "call_live" })) as CardMutation;
+    expect(undone.card).toMatchObject({ state: "expired", number: null, item_id: null });
+    expect(fake.world.items.some((i) => i.id === pinned.item?.id)).toBe(false);
+  });
+
+  it("gives the main window a call's stored cards, and the live stream for the live call", async () => {
+    const fake = core("main");
+    const stored = (await fake.invoke("cards_subscribe", { call_id: "call_backend" }, () => {})) as CardsSnapshot;
+    expect(stored.subscription_id).toBeNull();
+    const live = (await fake.invoke("cards_subscribe", { call_id: "call_live" }, () => {})) as CardsSnapshot;
+    expect(live.subscription_id).not.toBeNull();
+    expect(live.earlier.map((c) => c.id)).toEqual(["card_0"]);
   });
 });
 

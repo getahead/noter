@@ -388,7 +388,9 @@ commands! {
 
     // ── Copilot (draft until the M4 latency gate) ─────────────────────────
     /// Visible and earlier cards, pinned items and status, then the card stream.
-    cards_subscribe(CardsSubscribeArgs, channel: CardMsg) -> CardsSnapshot [Copilot, Draft, CallScreen];
+    /// The main window reads any call's cards with it (Call page, Agent Reviews); a call that is
+    /// not live has no stream (`subscription_id` is null).
+    cards_subscribe(CardsSubscribeArgs, channel: CardMsg) -> CardsSnapshot [Copilot, Draft, CallScreen | Main];
     card_pin(CardArgs) -> CardMutation [Copilot, Draft, CallScreen];
     card_dismiss(CardArgs) -> CardMutation [Copilot, Draft, CallScreen];
     /// Unpin a pinned card; the item the pin created is removed.

@@ -102,6 +102,8 @@ pub struct CardView {
     /// The user's microphone transcript matched the card's question or answer within
     /// 2 minutes ("used"); thresholds are tuned from ratings.
     pub used: bool,
+    /// The accepted item of a pinned card; `None` while the card is not pinned.
+    pub item_id: Option<ItemId>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -164,6 +166,9 @@ pub struct CardKeysState {
     /// registered only while capture runs, the copilot is on, not muted and Noter is not
     /// hidden for presenting; app hotkeys stay registered from launch.
     pub registered: bool,
+    /// The card keys' modifiers (`CopilotSettings.card_keys`), for the key legend: pin is these
+    /// plus 1–3, dismiss adds ⇧. The call screen cannot read the settings.
+    pub modifiers: crate::model::settings::Modifiers,
     /// Dismiss with keys (⌃⌥⌘⇧1–3) is on.
     pub dismiss_keys: bool,
     /// Keys another app took.

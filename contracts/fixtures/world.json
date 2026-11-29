@@ -379,7 +379,7 @@
       "transcription_language": null,
       "version": 1
     },
-    "contract_version": "2.41",
+    "contract_version": "2.42",
     "copilot": {
       "agents": [
         {
@@ -411,6 +411,11 @@
       "card_keys": {
         "conflicts": [],
         "dismiss_keys": false,
+        "modifiers": {
+          "command": true,
+          "control": true,
+          "option": true
+        },
         "registered": true
       },
       "council": "fused",
@@ -1261,6 +1266,7 @@
       "created_at": 1792138860000,
       "expires_at": 1792138950000,
       "id": "card_1",
+      "item_id": null,
       "kind": "context",
       "lang": "en",
       "merged_agents": [],
@@ -1298,6 +1304,7 @@
       "created_at": 1792138920000,
       "expires_at": 1792139010000,
       "id": "card_2",
+      "item_id": null,
       "kind": "ask",
       "lang": "en",
       "merged_agents": [
@@ -1335,6 +1342,7 @@
       "created_at": 1792138980000,
       "expires_at": 1792139070000,
       "id": "card_3",
+      "item_id": null,
       "kind": "answer",
       "lang": "en",
       "merged_agents": [],
@@ -1360,6 +1368,7 @@
       "created_at": 1792138740000,
       "expires_at": 1792138830000,
       "id": "card_0",
+      "item_id": null,
       "kind": "ask",
       "lang": "en",
       "merged_agents": [],
@@ -1491,6 +1500,11 @@
     "card_keys": {
       "conflicts": [],
       "dismiss_keys": false,
+      "modifiers": {
+        "command": true,
+        "control": true,
+        "option": true
+      },
       "registered": true
     },
     "council": "fused",
