@@ -82,6 +82,7 @@ fn row(id: &str, runtime: RuntimeChoice, types: &[&str]) -> Row {
         enabled: true,
         ord: 0,
         switched_off: vec![],
+        switch_change: None,
     }
 }
 
@@ -91,6 +92,8 @@ fn snapshot() -> Snapshot {
         call_type: CallTypeId("one_on_one".into()),
         at: 1,
         after_calls: 10,
+        dismissed_pct: 82,
+        acknowledged: false,
     }];
     let mut disabled = row("agt_pm", RuntimeChoice::ClaudeApiKey, &["one_on_one"]);
     disabled.enabled = false;

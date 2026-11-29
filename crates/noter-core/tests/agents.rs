@@ -541,15 +541,24 @@ async fn cpt_noter_seq_agents_tune_council() {
     assert!(!back.missing && back.body_md.starts_with("# Architect"));
 
     // Error — Agent switched itself off: Turn On ticks 1:1 again and clears the switch-off.
-    testing::switch_agent_off(&w.core, "agt_teamlead", "one_on_one").unwrap();
+    testing::switch_agent_off(&w.core, "agt_teamlead", "one_on_one", 82).unwrap();
     let teamlead = agent(&w, "agt_teamlead").await;
+    let AgentStatus::SwitchedOff {
+        call_type,
+        after_calls,
+        dismissed_pct,
+        change_id,
+        acknowledged,
+    } = teamlead.status.clone()
+    else {
+        panic!("{:?}", teamlead.status)
+    };
     assert_eq!(
-        teamlead.status,
-        AgentStatus::SwitchedOff {
-            call_type: ct("one_on_one"),
-            after_calls: 10
-        }
+        (call_type, after_calls, dismissed_pct, acknowledged),
+        (ct("one_on_one"), 10, 82, false)
     );
+    // The logged switch is the change History's Undo takes.
+    assert!(change_id.is_some());
     assert!(!teamlead.call_types.contains(&ct("one_on_one")));
     assert!(!row(&view(&w).await, "one_on_one")
         .agents

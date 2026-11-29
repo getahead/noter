@@ -349,8 +349,13 @@ pub fn set_copilot_flag(core: &Core, on: bool) {
 }
 
 /// The post-call pipeline's D4 switch-off for one agent and call type, logged and undoable.
-pub fn switch_agent_off(core: &Core, agent: &str, call_type: &str) -> Result<(), CoreError> {
-    core.switch_agent_off(agent, call_type)
+pub fn switch_agent_off(
+    core: &Core,
+    agent: &str,
+    call_type: &str,
+    dismissed_pct: u8,
+) -> Result<(), CoreError> {
+    core.switch_agent_off(agent, call_type, dismissed_pct)
 }
 
 /// Replaces the registry with the world's agents and council modes (the harness empties the

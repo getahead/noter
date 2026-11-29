@@ -549,6 +549,15 @@ fn heading(kind: SectionKind) -> &'static str {
 /// D4: an agent switches itself off for a call type when at least 80 % of its cards over the
 /// last ten calls of that type were dismissed. `per_call` holds (dismissed, shown) per call,
 /// oldest first; fewer than ten calls with cards decide nothing.
+/// 0..100: the dismissed share of an agent's cards over the last ten calls of a type.
+pub(crate) fn dismissed_pct(per_call: &[(u32, u32)]) -> u8 {
+    let last = &per_call[per_call.len().saturating_sub(10)..];
+    let (dismissed, shown) = last
+        .iter()
+        .fold((0u32, 0u32), |(d, s), (cd, cs)| (d + cd, s + cs));
+    (dismissed * 100).checked_div(shown).unwrap_or(0).min(100) as u8
+}
+
 pub(crate) fn switches_off(per_call: &[(u32, u32)]) -> bool {
     if per_call.len() < 10 {
         return false;
@@ -1240,7 +1249,7 @@ impl Core {
                     "level": "info", "module": "postcall", "code": "agent_switch_off",
                     "agent": agent, "call_type": call_type
                 })));
-                if let Err(e) = self.switch_agent_off(&agent, call_type) {
+                if let Err(e) = self.switch_agent_off(&agent, call_type, dismissed_pct(&per_call)) {
                     self.log(object(json!({
                         "level": "warn", "module": "postcall", "code": e.code, "agent": agent
                     })));
@@ -1741,6 +1750,10 @@ mod tests {
         assert!(switches_off(&long));
         // Calls with no cards shown decide nothing.
         assert!(!switches_off(&[(0, 0); 10]));
+        // The notice's percentage counts the same last ten calls.
+        assert_eq!(dismissed_pct(&[(4, 5); 10]), 80);
+        assert_eq!(dismissed_pct(&long), 100);
+        assert_eq!(dismissed_pct(&[(0, 0); 10]), 0);
     }
 
     #[test]

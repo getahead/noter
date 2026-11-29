@@ -447,8 +447,7 @@ async fn world_set_seeds_the_agents_and_a_skill_file_can_go_missing() {
         fixture["agents"]["agents"][0]["badge"]
     );
     let mut world = fixture.clone();
-    world["agents"]["agents"][2]["status"] =
-        json!({ "type": "switched_off", "call_type": "one_on_one", "after_calls": 10 });
+    world["agents"]["agents"][2]["status"] = json!({ "type": "switched_off", "call_type": "one_on_one", "after_calls": 10, "dismissed_pct": 82, "change_id": null, "acknowledged": false });
     r.ok("main", "harness.world_set", json!({ "world": world }))
         .await;
     let view = r.ok("main", "agents_get", json!({})).await;

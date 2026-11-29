@@ -113,6 +113,12 @@ struct SwitchOff {
     call_type: CallTypeId,
     at: i64,
     after_calls: u16,
+    /// 0..100: the share of its cards dismissed over those calls.
+    #[serde(default)]
+    dismissed_pct: u8,
+    /// The one-time Agents notice was shown (`agent_switched_off_ack`).
+    #[serde(default)]
+    acknowledged: bool,
 }
 
 /// One `agents` row.
@@ -136,6 +142,8 @@ struct Row {
     enabled: bool,
     ord: i64,
     switched_off: Vec<SwitchOff>,
+    /// The logged `agent_switch_off` change History still has, for Undo.
+    switch_change: Option<String>,
 }
 
 impl Row {
@@ -255,13 +263,25 @@ fn read_rows(c: &Connection) -> rusqlite::Result<Vec<Row>> {
             enabled: r.get(15)?,
             ord: r.get(16)?,
             switched_off: list(r.get(17)?)?,
+            switch_change: None,
         })
     })?;
     rows.collect()
 }
 
 fn read_snapshot(c: &Connection) -> rusqlite::Result<Snapshot> {
-    let rows = read_rows(c)?;
+    let mut rows = read_rows(c)?;
+    for row in rows.iter_mut().filter(|r| !r.switched_off.is_empty()) {
+        row.switch_change = c
+            .query_row(
+                "SELECT id FROM changes WHERE entity_type = 'agent' AND entity_id = ?1
+                   AND reason = 'agent_switch_off' AND status = 'applied'
+                 ORDER BY rowid DESC LIMIT 1",
+                [&row.id],
+                |r| r.get(0),
+            )
+            .optional()?;
+    }
     let mut stmt = c.prepare("SELECT id, live, post_call FROM council_modes")?;
     let modes = stmt
         .query_map([], |r| {
@@ -353,6 +373,9 @@ fn status_of(row: &Row, v: &AccountsView) -> AgentStatus {
         return AgentStatus::SwitchedOff {
             call_type: off.call_type.clone(),
             after_calls: off.after_calls,
+            dismissed_pct: off.dismissed_pct,
+            change_id: row.switch_change.clone().map(ChangeId::new),
+            acknowledged: off.acknowledged,
         };
     }
     // @cpt-end:cpt-noter-state-core-agents-availability:p1:inst-st-self-off
@@ -742,10 +765,15 @@ impl Core {
                 AgentStatus::SwitchedOff {
                     call_type,
                     after_calls,
+                    dismissed_pct,
+                    acknowledged,
+                    ..
                 } => vec![SwitchOff {
                     call_type: call_type.clone(),
                     at: self.deps.clock.now().0,
                     after_calls: *after_calls,
+                    dismissed_pct: *dismissed_pct,
+                    acknowledged: *acknowledged,
                 }],
                 _ => vec![],
             };
@@ -1311,6 +1339,7 @@ impl Core {
             is_default: body_md == row.default_skill(),
             body_md,
             missing,
+            change_id: None,
         })
         // @cpt-end:cpt-noter-flow-core-agents-skill:p1:inst-skill-read
     }
@@ -1443,6 +1472,7 @@ impl Core {
             is_default: body == row.default_skill(),
             body_md: body,
             missing: false,
+            change_id: committed.change_ids.first().cloned(),
         })
         // @cpt-end:cpt-noter-flow-core-agents-skill:p1:inst-skill-result
         // @cpt-end:cpt-noter-algo-core-agents-skill-write:p1:inst-file-return
@@ -1485,7 +1515,12 @@ impl Core {
 
     /// D4, from the post-call pipeline: the agent stops running on this call type, logged and
     /// undoable; Turn On (ticking the type again) or History's Undo brings it back.
-    pub(crate) fn switch_agent_off(&self, agent: &str, call_type: &str) -> Result<(), CoreError> {
+    pub(crate) fn switch_agent_off(
+        &self,
+        agent: &str,
+        call_type: &str,
+        dismissed_pct: u8,
+    ) -> Result<(), CoreError> {
         // @cpt-begin:cpt-noter-algo-core-agents-effective:p1:inst-notify-switch
         let Some(row) = self
             .agents_snapshot()?
@@ -1504,6 +1539,8 @@ impl Core {
             call_type: call_type.clone(),
             at: self.deps.clock.now().0,
             after_calls: SWITCH_OFF_CALLS,
+            dismissed_pct,
+            acknowledged: false,
         });
         let types: Vec<&CallTypeId> = row.call_types.iter().filter(|t| **t != call_type).collect();
         let mutation = Mutation {
