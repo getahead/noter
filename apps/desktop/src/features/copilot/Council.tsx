@@ -14,6 +14,7 @@ import { t } from "../../i18n/format";
 import { Icon } from "../../ui/icons";
 import { Disclosure } from "../../ui/primitives/disclosure";
 import { IconButton } from "../../ui/primitives/icon-button";
+import { KeyCap } from "../../ui/primitives/key-cap";
 import type { MenuItem } from "../../ui/primitives/menu";
 import { Popover } from "../../ui/primitives/popover";
 import { PushButton } from "../../ui/primitives/push-button";
@@ -297,11 +298,11 @@ export function CardLegend({ legend, cls }: { legend: Legend | null; cls?: strin
   if (!legend) return null;
   return (
     <span className={cls ? `cw-legend ${cls}` : "cw-legend"} data-component="cpt-noter-component-ui-copilot-card-stack" data-variant="key-legend">
-      <b>{t("copilot.legend_pin")}</b> {t("copilot.legend", { keys: legend.pin, numbers: legend.numbers })}
+      <b>{t("copilot.legend_pin")}</b> <KeyCap keys={legend.pin} /> {t("copilot.legend", { numbers: legend.numbers })}
       {legend.dismiss && (
         <>
           {" · "}
-          <b>{t("copilot.legend_dismiss")}</b> {t("copilot.legend", { keys: legend.dismiss, numbers: legend.numbers })}
+          <b>{t("copilot.legend_dismiss")}</b> <KeyCap keys={legend.dismiss} /> {t("copilot.legend", { numbers: legend.numbers })}
         </>
       )}
     </span>
@@ -494,7 +495,7 @@ export function PinnedButton({ c }: { c: Copilot }) {
 }
 
 /** CS-R4: the dedicated layout's council column. */
-export function CouncilColumn({ bridge, c, now, mode, banner, announce }: { bridge: Bridge; c: Copilot; now: number; mode: ReactNode; banner: ReactNode; announce: (e: AnnounceEvent) => void }) {
+export function CouncilColumn({ bridge, c, now, mode, banner, announce, askKey }: { bridge: Bridge; c: Copilot; now: number; mode: ReactNode; banner: ReactNode; announce: (e: AnnounceEvent) => void; askKey?: string }) {
   const [asking, setAsking] = useState(false);
   const agents = c.status?.agents.length ?? 0;
   return (
@@ -509,7 +510,7 @@ export function CouncilColumn({ bridge, c, now, mode, banner, announce }: { brid
         <div className="cs-r1__line">
           <CardLegend legend={c.legend} />
           <span className="np-tb__spacer" />
-          <PushButton label={t("copilot.ask")} size="small" onAction={() => setAsking(true)} />
+          <PushButton label={t("copilot.ask")} size="small" kbd={askKey || undefined} onAction={() => setAsking(true)} />
           <MoreMenu items={c.muteItems} text label={t("copilot.mute")} />
         </div>
       </header>

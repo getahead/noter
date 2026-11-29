@@ -5,7 +5,8 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import type { Bridge } from "../../app/bridge/bridge";
 import type { AgentRef, CardView, Rating } from "../../core/bindings";
 import type { MsgKey } from "../../i18n/en";
-import { t } from "../../i18n/format";
+import { shortDay, t } from "../../i18n/format";
+import { useWindow } from "../../app/use-window";
 import { Icon } from "../../ui/icons";
 import { Badge } from "../../ui/primitives/badge";
 import { cx } from "../../ui/primitives/attrs";
@@ -14,6 +15,7 @@ import { Menu } from "../../ui/primitives/menu";
 import { Popover } from "../../ui/primitives/popover";
 import { Progress } from "../../ui/primitives/progress";
 import { PushButton } from "../../ui/primitives/push-button";
+import { spanTime } from "../items/evidence";
 import { ProvenanceChip } from "../items/ProvenanceChip";
 import { langAttr } from "../transcript/model";
 import { cardAge, cardLabel, kindLabel, type Legend } from "./model";
@@ -66,6 +68,10 @@ export function AgentBadge({ agent, merged, onMute, onSettings }: { agent: Agent
   // @cpt-end:cpt-noter-flow-ui-copilot-read-cards:p1:inst-agent-menu
 }
 
+const ARIA_KEY: Record<string, string> = { "⌃": "Control", "⌥": "Alt", "⇧": "Shift", "⌘": "Meta" };
+/** aria-keyshortcuts for a caps chord and a card number: ⌃⌥⌘ and 2 give "Control+Alt+Meta+2". */
+export const ariaChord = (caps: string, n: number): string => [...[...caps].map((c) => ARIA_KEY[c] ?? c), String(n)].join("+");
+
 const OUTCOME: Partial<Record<CardView["state"], MsgKey>> = {
   pinned: "copilot.outcome.pinned",
   dismissed: "copilot.outcome.dismissed",
@@ -85,9 +91,17 @@ export interface CardHandlers {
 
 /** The source line: partial (**Finding the source…**), a guess, a time in a call, or the named source. */
 function Source({ bridge, card }: { bridge: Bridge; card: CardView }) {
+  const prefs = useWindow(bridge, (s) => s.app?.prefs);
   const p = card.provenance;
   if (!p) return card.state === "streaming" ? <span className="np-prov is-disabled" data-state="loading">{t("copilot.finding_source")}</span> : null;
-  if (p.type === "this_call" || p.type === "past_call") return <ProvenanceChip bridge={bridge} span={p.span} variant="chip" />;
+  // @cpt-begin:cpt-noter-flow-ui-copilot-read-cards:p1:inst-copy-source
+  // the bordered chip with its glyph: **This call · 00:22:41** or **Backend sync · 2 Oct · 00:41:10**
+  if (p.type === "this_call" || p.type === "past_call") {
+    const at = spanTime(p.span);
+    const text = p.type === "this_call" ? t("copilot.source_this_call", { at }) : t("copilot.source_past_call", { title: p.call.title, date: shortDay(p.call.started_at, prefs), at });
+    return <ProvenanceChip bridge={bridge} span={p.span} variant="chip" cls="np-prov--chip" glyph="history" arrow={false} text={text} />;
+  }
+  // @cpt-end:cpt-noter-flow-ui-copilot-read-cards:p1:inst-copy-source
   if (p.type === "model_guess")
     return (
       <span className="np-prov np-prov--guess" data-variant="unverified">
@@ -144,6 +158,8 @@ export function CopilotCard({ bridge, card, variant, single, now, legend, questi
   const kindVariant = card.carry_forward ? "carry-forward" : card.kind === "answer" && card.solicited ? "solicited-answer" : card.kind.replace("_", "-");
   const state = writing || (card.state === "streaming" && !card.provenance) ? "partial" : expanded ? "expanded" : age.aged ? "aged" : "fresh";
   const showNum = live && legend !== null && card.number !== null;
+  // VoiceOver hears the card's chords as the buttons' shortcuts (Control+Alt+Meta+2)
+  const keys = showNum ? { pin: ariaChord(legend.pin, card.number!), dismiss: legend.dismiss ? ariaChord(legend.dismiss, card.number!) : undefined } : null;
   const outcome = variant === "read-only" ? (card.used ? "copilot.outcome.used" : OUTCOME[card.state]) : undefined;
 
   // @cpt-begin:cpt-noter-flow-ui-copilot-read-cards:p1:inst-user-hold
@@ -174,8 +190,8 @@ export function CopilotCard({ bridge, card, variant, single, now, legend, questi
         // @cpt-end:cpt-noter-flow-ui-copilot-card-action:p1:inst-carry
         // @cpt-begin:cpt-noter-flow-ui-copilot-card-action:p1:inst-user-action
         <>
-          {card.kind !== "catch_up" && <PushButton label={t(card.kind === "pin" ? "copilot.pin_action" : "copilot.pin")} size="small" onAction={on.pin} />}
-          <PushButton label={t("copilot.dismiss")} size="small" variant="quiet" onAction={on.dismiss} />
+          {card.kind !== "catch_up" && <PushButton label={t(card.kind === "pin" ? "copilot.pin_action" : "copilot.pin")} size="small" shortcut={keys?.pin} onAction={on.pin} />}
+          <PushButton label={t("copilot.dismiss")} size="small" variant="quiet" shortcut={keys?.dismiss} onAction={on.dismiss} />
         </>
         // @cpt-end:cpt-noter-flow-ui-copilot-card-action:p1:inst-user-action
       )}
@@ -242,7 +258,7 @@ export function CopilotCard({ bridge, card, variant, single, now, legend, questi
       )}
       <div className="cw-card__foot">
         <span className="cw-card__prov">
-          <Source bridge={bridge} card={card} />
+          {!writing && <Source bridge={bridge} card={card} />}
         </span>
         <span className="np-tb__spacer" />
         {actions}

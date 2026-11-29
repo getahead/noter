@@ -24,7 +24,7 @@ import type { CardView, CommandName, CopilotStatus, EventName, Transport } from 
 import { FakeCore } from "../../core/fake/fake-core";
 import { rendered } from "../../ui/testing";
 import type { Feedback } from "../call-window/strip";
-import { CopilotCard } from "./CopilotCard";
+import { ariaChord, CopilotCard } from "./CopilotCard";
 import { AskField, bannerOf, CardStack, FloatingCards, CollapsedCardLine, CouncilColumn, EarlierCards, FloatingCouncilLine, PinnedButton, useCopilot, type Copilot } from "./Council";
 
 let fake: FakeCore;
@@ -258,6 +258,7 @@ describe("council views (cpt-noter-component-ui-copilot-card-stack)", () => {
     await open();
     const c = copilot();
     const page = renderToString(<CouncilColumn bridge={bridge} c={c} now={Date.now()} mode={null} banner={null} announce={announce} />);
+    expect(page).toContain('data-primitive="key-cap"');
     for (const s of ['data-region="CS-R4a"', "Council · 2 agents", "Ask…", "Mute", 'aria-label="Copilot cards"', 'data-variant="number-badge"', ">Pin<", ">Dismiss<", "Earlier cards (1)"]) expect(page).toContain(s);
     expect(page).toContain("Model guess · unverified");
     expect(page.match(/data-component="cpt-noter-component-ui-copilot-card"/g)).toHaveLength(3);
@@ -369,6 +370,19 @@ describe("CopilotCard (cpt-noter-component-ui-copilot-card)", () => {
     expect(carry).toContain("Yes, Landed");
     expect(carry).toContain("Keep Open");
     expect(renderToString(<CopilotCard bridge={bridge} card={{ ...card, carry_forward: { type: "evidence_closure", item_id: "i", evidence_id: "e" } }} variant="call" single now={0} legend={null} on={{} as never} />)).toContain("Reopen");
+  });
+
+  it("labels a source chip with its call and time, and gives Pin and Dismiss their chords as shortcuts", async () => {
+    const card = await base(); // card_1: a past call
+    const legend = { pin: "⌃⌥⌘", dismiss: "⌃⌥⇧⌘", numbers: "number" };
+    const page = renderToString(<CopilotCard bridge={bridge} card={card} variant="call" single now={0} legend={legend} on={{} as never} />);
+    expect(page).toMatch(/np-prov np-prov--chip/);
+    expect(page).toContain(`${card.provenance!.type === "past_call" ? (card.provenance as { call: { title: string } }).call.title : ""} · `);
+    expect(page).toContain('aria-keyshortcuts="Control+Alt+Meta+1"');
+    expect(page).toContain('aria-keyshortcuts="Control+Alt+Shift+Meta+1"');
+    const here = renderToString(<CopilotCard bridge={bridge} card={{ ...card, provenance: { type: "this_call", span: { call_id: "call_live", channel: null, t0_ms: 0, t1_ms: 1 } } }} variant="call" single now={0} legend={null} />);
+    expect(here).toMatch(/This call · /);
+    expect(ariaChord("⌘", 3)).toBe("Meta+3");
   });
 
   it("shows the number with its chord help, and a long agent name truncated with the full name as help", async () => {

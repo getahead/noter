@@ -109,6 +109,15 @@ test.describe("copilot ui — catch up and ask (call-screen-catch-up)", () => {
     await expect(cardsIn(page).first()).toHaveAttribute("aria-label", /^Catch-up from /);
   });
 
+  test("UI — other path: a new card is announced politely by type, agent and first sentence (the panel is not key: native)", async ({ page }) => {
+    if (!FAKE) return; // the copilot is the fake world's here; qa's m4-copilot-loop.spec.ts proves the real core
+    await openCall(page);
+    await strip(page).getByRole("button", { name: /^Catch Me Up/ }).click();
+    await expect.poll(async () => (await sent(page, "window_announce")).map((a) => a as { text: string; politeness: string })).toContainEqual(
+      expect.objectContaining({ politeness: "polite", text: expect.stringMatching(/^Catch-up from /) }),
+    );
+  });
+
   test("UI — other path: a catch-up still being written shows its lines and Writing catch-up…", async ({ page }) => {
     if (!FAKE) return; // the copilot is the fake world's here; qa's m4-copilot-loop.spec.ts proves the real core
     await openCall(page);

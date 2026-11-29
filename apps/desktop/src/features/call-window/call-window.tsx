@@ -57,6 +57,8 @@ const DEFAULT_KEYS: Partial<Record<HotkeyAction, string>> = {
   start_stop: "⌃⌥⌘R",
   open_call_screen: "⌃⌥⌘N",
   hide_for_presenting: "⌃⌥⌘0",
+  catch_me_up: "⌃⌥⌘C",
+  ask_about_call: "⌃⌥⌘A",
 };
 const live = (c: CaptureState | undefined) => !!c && (c.phase === "recording" || c.phase === "paused" || c.phase === "failed");
 /** Keep one Channel open while `on` holds: snapshot then stream; the cleanup ends it. */
@@ -607,7 +609,7 @@ export function CallWindow({ bridge }: { bridge: Bridge }) {
                 </div>
                 <TranscriptBar tr={tr} variant="live" />
               </div>
-              {regions.has("CS-R4") && <CouncilColumn bridge={bridge} c={copilot} now={now} mode={councilMode} banner={copilotBannerEl} announce={announceCard} />}
+              {regions.has("CS-R4") && <CouncilColumn bridge={bridge} c={copilot} now={now} mode={councilMode} banner={copilotBannerEl} announce={announceCard} askKey={key("ask_about_call")} />}
             </div>
           </>
         )}
