@@ -201,10 +201,9 @@ fn put_version(
     )
     .map_err(internal)?;
     tx.execute(
-        "INSERT INTO agent_skill_versions (id, agent_id, rev, kind, body_md, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO agent_skill_versions (agent_id, rev, kind, body_md, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
         rusqlite::params![
-            format!("asv_{}", ulid::Ulid::generate()),
             agent,
             rev,
             column(&kind).as_str().unwrap_or_default(),
@@ -216,7 +215,9 @@ fn put_version(
     Ok(())
 }
 
-/// The stored versions of one agent's skill, newest first, with their bodies.
+/// The stored versions of one agent's skill, newest first, with their bodies. A version above
+/// the current revision belongs to a save History undid: hidden, and replaced by the next save.
+// @cpt-dbtable:cpt-noter-dbtable-agent-skill-versions:p1
 fn read_versions(
     c: &Connection,
     agent: &str,
@@ -224,9 +225,9 @@ fn read_versions(
 ) -> rusqlite::Result<Vec<(AgentSkillVersion, String)>> {
     let mut stmt = c.prepare(
         "SELECT rev, kind, created_at, body_md FROM agent_skill_versions
-         WHERE agent_id = ?1 ORDER BY rev DESC",
+         WHERE agent_id = ?1 AND rev <= ?2 ORDER BY rev DESC",
     )?;
-    let rows = stmt.query_map([agent], |r| {
+    let rows = stmt.query_map(rusqlite::params![agent, current], |r| {
         let rev: u32 = r.get(0)?;
         Ok((
             AgentSkillVersion {
@@ -920,7 +921,6 @@ impl Core {
             let version = |rev: u32, kind: SkillVersionKind, body: &str| Insert {
                 table: "agent_skill_versions",
                 values: vec![
-                    ("id", json!(format!("asv_{}", ulid::Ulid::generate()))),
                     ("agent_id", json!(row.id)),
                     ("rev", json!(rev)),
                     ("kind", column(&kind)),
@@ -1081,6 +1081,7 @@ impl Core {
                 }
             }
         }
+        self.ensure_skill_versions()?;
         self.publish_agents([id])
     }
 
@@ -1398,6 +1399,12 @@ impl Core {
             let values = row_values(tx, &id)
                 .map_err(internal)?
                 .ok_or_else(not_found)?;
+            // Its versions go with it; an undone removal starts again from the restored skill.
+            tx.execute(
+                "DELETE FROM agent_skill_versions WHERE agent_id = ?1",
+                [&id],
+            )
+            .map_err(internal)?;
             tx.execute("DELETE FROM agents WHERE id = ?1", [&id])
                 .map_err(internal)?;
             if from.exists() {
