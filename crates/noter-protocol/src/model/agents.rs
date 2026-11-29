@@ -34,7 +34,8 @@ pub enum AgentStatus {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct AgentStats {
     pub cards_7d: u32,
-    /// 0..1 of its cards rated useful or used, over the last 20 calls.
+    /// 0..1 of its cards rated useful or used and of its reviews rated useful
+    /// (`role_review_rate`), over the last 20 calls.
     pub useful_share: Option<f32>,
 }
 

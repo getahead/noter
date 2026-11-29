@@ -203,7 +203,10 @@ export type AgentSkillVersions = {
 
 export type AgentStats = {
 	cards_7d: number,
-	/**  0..1 of its cards rated useful or used, over the last 20 calls. */
+	/**
+	 *  0..1 of its cards rated useful or used and of its reviews rated useful
+	 *  (`role_review_rate`), over the last 20 calls.
+	 */
 	useful_share: number | null,
 };
 
