@@ -5,13 +5,14 @@
 // Cyrillic (+40 %) and German (+30 %) pseudo-localised build, failing on any truncated label.
 import type { Page } from "@playwright/test";
 
+import { STEP_ORDER } from "../../src/features/first-run/steps";
+import { PANES as SETTINGS_PANES } from "../../src/features/settings/search";
 import { setPseudo, t, type Pseudo } from "../../src/i18n/format";
 import * as W from "../support/world-presets";
 import { openWindow } from "./support/app";
 import { startSelfTest } from "./support/self-test";
 import { expect, test } from "./support/fixtures";
 
-const SCREENS = ["main", "first-run", "settings"] as const;
 const frame = (page: Page) => page.locator('[data-region="window"]');
 
 const TRUNCATABLE =
@@ -37,11 +38,16 @@ const pseudo = (mode: Pseudo, key: Parameters<typeof t>[0]) => {
   return text;
 };
 
-/** The accessible name a screen reader would speak for the focused element. */
-const focusedName = (page: Page) =>
+/**
+ * The focused element after a key press, in one round trip: its marker (a Tab stop the scan has not marked yet, such as a
+ * control the walk itself enabled, gets the next one) and the accessible name a screen reader would speak for it.
+ * Querying only the focused element keeps a walk step from re-measuring every control on the page.
+ */
+const focused = (page: Page) =>
   page.evaluate(() => {
     const el = document.activeElement as HTMLElement | null;
     if (!el || el === document.body) return null;
+    if (!el.hasAttribute("data-kbd") && el.tabIndex >= 0) el.setAttribute("data-kbd", String(document.querySelectorAll("[data-kbd]").length));
     const byId = (ids: string | null) => (ids ?? "").split(/\s+/).map((i) => document.getElementById(i)?.textContent ?? "").join(" ").trim();
     const labelled = (el as HTMLInputElement).labels ? [...(el as HTMLInputElement).labels!].map((l) => l.textContent ?? "").join(" ").trim() : "";
     const name =
@@ -52,11 +58,12 @@ const focusedName = (page: Page) =>
       el.getAttribute("title")?.trim() ||
       el.getAttribute("placeholder")?.trim() ||
       "";
-    return { tag: el.tagName.toLowerCase(), role: el.getAttribute("role"), name, key: `${el.tagName}|${el.id}|${el.className}|${name}` };
+    return { mark: el.getAttribute("data-kbd"), tag: el.tagName.toLowerCase(), role: el.getAttribute("role"), name };
   });
+type Stop = NonNullable<Awaited<ReturnType<typeof focused>>>;
 
 /** Every control a user can reach by Tab: natively focusable or tabindex >= 0, enabled, drawn. Each gets a marker to be told apart. */
-const scan = (page: Page, frames = 0) =>
+const markTabbable = (page: Page, frames = 0) =>
   page.evaluate(async (frames) => {
     // `frames` animation frames pass first: the page's own updates land on frames, not on a fixed sleep
     for (let i = 0; i < frames; i++) await new Promise((r) => requestAnimationFrame(r));
@@ -74,27 +81,24 @@ const scan = (page: Page, frames = 0) =>
     // idempotent: controls that became enabled since (a selection enables Remove) are marked on the next call
     let next = document.querySelectorAll("[data-kbd]").length;
     els.filter((el) => !el.hasAttribute("data-kbd")).forEach((el) => el.setAttribute("data-kbd", String(next++)));
-    // the focused control's marker, and whether focus sits on the body: one round trip with the marking
-    return { count: next, mark: document.activeElement?.getAttribute("data-kbd") ?? null, onBody: document.activeElement === document.body || document.activeElement === null };
+    return next;
   }, frames);
-const markTabbable = async (page: Page, frames = 0) => (await scan(page, frames)).count;
 
-/** Walk Tab (or Shift+Tab) from the page start until the walk repeats or leaves the controls; return the markers reached, in order. */
-async function walk(page: Page, key: "Tab" | "Shift+Tab", limit: number): Promise<string[]> {
+/** Walk Tab (or Shift+Tab) from the page start until the walk repeats or leaves the controls; return the markers reached, in order, and every element focus landed on. */
+async function walk(page: Page, key: "Tab" | "Shift+Tab", limit: number): Promise<{ reached: string[]; stops: Stop[] }> {
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   const reached: string[] = [];
+  const stops: Stop[] = [];
   for (let i = 0; i < limit; i++) {
     await page.keyboard.press(key);
-    const { mark, onBody } = await scan(page);
-    if (mark === null) {
-      // focus left the page (not trapped), or sits on a programmatic target such as the page heading: keep walking
-      if (onBody) break;
-      continue;
-    }
-    if (reached.includes(mark)) break; // came round: not trapped
-    reached.push(mark);
+    const stop = await focused(page);
+    if (!stop) break; // focus left the page: not trapped
+    if (stop.mark !== null && reached.includes(stop.mark)) break; // came round: not trapped
+    stops.push(stop);
+    // a programmatic target such as the page heading (tabindex -1) has no marker: keep walking
+    if (stop.mark !== null) reached.push(stop.mark);
   }
-  return reached;
+  return { reached, stops };
 }
 
 /** Wait until the set of Tab stops stops changing (a streaming line, a late chip), so the walk is not racing the page's own updates. */
@@ -108,15 +112,15 @@ async function settleTabbable(page: Page): Promise<void> {
 }
 
 /** The controls (by identity) that `key` never lands on in a walk from the page start; Tab-reachable ones are all of them, or the screen traps focus. */
-async function unreachable(page: Page, key: "Tab" | "Shift+Tab"): Promise<{ missed: string[]; reached: number; total: number }> {
+async function unreachable(page: Page, key: "Tab" | "Shift+Tab"): Promise<{ missed: string[]; reached: number; total: number; stops: Stop[] }> {
   await settleTabbable(page);
   await page.evaluate(() => document.querySelectorAll("[data-kbd]").forEach((e) => e.removeAttribute("data-kbd")));
   let total = await markTabbable(page);
-  const reached = await walk(page, key, total + 5);
+  const { reached, stops } = await walk(page, key, total + 5);
   total = await markTabbable(page); // a control a stop enabled (selecting a row enables Remove) counts too
   // a roving list (Today's item rows) is one stop that moves with focus: a row that stopped being the stop during the walk is not owed a visit
   const missed = await page.$$eval("[data-kbd]", (els, got) => els.filter((e) => (e as HTMLElement).tabIndex >= 0 && !got.includes(e.getAttribute("data-kbd")!)).map((e) => `${e.tagName.toLowerCase()}${e.getAttribute("role") ? `[${e.getAttribute("role")}]` : ""} "${(e.getAttribute("aria-label") || e.textContent || "").trim().slice(0, 40)}"`), reached);
-  return { missed, reached: reached.length, total };
+  return { missed, reached: reached.length, total, stops };
 }
 
 /** Tab and Shift+Tab reach every control of the screen as it is now, each named, and the walk ends. */
@@ -126,50 +130,69 @@ async function assertReachable(page: Page, where: string): Promise<void> {
     const r = await unreachable(page, key);
     total = r.total;
     expect(r.missed, `${key} on ${where} did not reach (${r.reached} of ${r.total} reached)`).toEqual([]);
+    // every Tab stop of the walk is named (the walk from the page start covers each stop a Tab user lands on)
+    for (const f of r.stops) expect(f.name, `an unnamed ${f.tag}${f.role ? `[role=${f.role}]` : ""} took a ${key} stop on ${where}`).not.toBe("");
   }
   expect(total, `${where} has controls`).toBeGreaterThan(0);
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  for (let i = 0; i < total; i++) {
-    await page.keyboard.press("Tab");
-    const f = await focusedName(page);
-    if (!f) break;
-    expect(f.name, `an unnamed ${f.tag}${f.role ? `[role=${f.role}]` : ""} took a Tab stop on ${where}`).not.toBe("");
-  }
 }
 
+// Each walk presses Tab and Shift+Tab once per control, so a screen with many steps or panes is split into one test per
+// part: every part keeps its own walk and the default test time, however slow the machine running it.
+const KEYBOARD = "Tab and Shift+Tab reach every control, each with an accessible name, and the walk ends (no trap)";
 test.describe("cpt-noter-flow-ui-accessibility-l10n-keyboard", () => {
-  for (const label of SCREENS) {
-    test(`UI — ${label}: Tab and Shift+Tab reach every control, each with an accessible name, and the walk ends (no trap)`, async ({ page }) => {
-      await openWindow(page, label);
+  test(`UI — main: ${KEYBOARD}`, async ({ page }) => {
+    await openWindow(page, "main");
+    await expect(frame(page)).toHaveAttribute("data-state", /ready|capturing|pane|step/);
+    await assertReachable(page, "main");
+  });
+
+  // Every step of the wizard twice, as the walk always did: each step as reached from the step the wizard opens on (the
+  // one the core's setup has reached: Back towards Welcome, Continue past it), then each step Continue reaches from Welcome.
+  const firstRunWalks = [
+    ...STEP_ORDER.map((step) => ({ step, way: "opening" as const })),
+    ...STEP_ORDER.slice(1).map((step) => ({ step, way: "forward" as const })),
+  ];
+  for (const { step, way } of firstRunWalks) {
+    test(`UI — first-run, ${step} step ${way === "opening" ? "reached from the opening step" : "reached with Continue from Welcome"}: ${KEYBOARD}`, async ({ page }) => {
+      await openWindow(page, "first-run");
       await expect(frame(page)).toHaveAttribute("data-state", /ready|capturing|pane|step/);
-      await assertReachable(page, label);
-      if (label === "first-run") {
-        // every step of the wizard, the opening one first, then Back to Welcome and Continue to the end
-        const back = page.getByRole("button", { name: "Back", exact: true });
-        const next = page.getByRole("button", { name: "Continue", exact: true });
-        const screen = page.locator('[data-component="cpt-noter-component-screen-first-run"]');
-        // Continue saves through the core before the wizard moves: walk the next step, not the one being left
-        const moveWith = async (button: typeof next) => {
-          const from = await screen.getAttribute("data-variant");
-          await button.click();
-          await expect(screen).not.toHaveAttribute("data-variant", from!);
-        };
-        for (let i = 0; i < 6 && !(await back.isDisabled()); i++) {
-          await moveWith(back);
-          await assertReachable(page, `first-run back ${i + 1}`);
+      const back = page.getByRole("button", { name: "Back", exact: true });
+      const next = page.getByRole("button", { name: "Continue", exact: true });
+      const screen = page.locator('[data-component="cpt-noter-component-screen-first-run"]');
+      const stepAt = async () => {
+        const state = await screen.getAttribute("data-state");
+        return STEP_ORDER.findIndex((s) => s.replaceAll("_", "-") === state);
+      };
+      // Continue saves through the core before the wizard moves: walk the next step, not the one being left
+      const moveWith = async (button: typeof next) => {
+        const from = await screen.getAttribute("data-variant");
+        await button.click();
+        await expect(screen).not.toHaveAttribute("data-variant", from!);
+      };
+      const goTo = async (target: number) => {
+        for (let i = 0; i < STEP_ORDER.length; i++) {
+          const at = await stepAt();
+          expect(at, "the wizard shows one of its steps").toBeGreaterThanOrEqual(0);
+          if (at === target) return;
+          await moveWith(at > target ? back : next);
         }
-        for (let i = 0; i < 6 && (await next.count()) && !(await next.isDisabled()); i++) {
-          await moveWith(next);
-          await assertReachable(page, `first-run forward ${i + 1}`);
-        }
-      }
-      if (label === "settings") {
-        const panes = page.locator('[data-region="ST-R1"] [role="listbox"] > [role="option"]');
-        for (let i = 0; i < (await panes.count()); i++) {
-          await panes.nth(i).click();
-          await assertReachable(page, `settings pane ${i + 1}`);
-        }
-      }
+      };
+      if (way === "forward") await goTo(0);
+      await goTo(STEP_ORDER.indexOf(step));
+      await expect(screen).toHaveAttribute("data-state", step.replaceAll("_", "-"));
+      await assertReachable(page, `first-run ${step} (${way})`);
+    });
+  }
+
+  for (const [i, pane] of SETTINGS_PANES.entries()) {
+    test(`UI — settings, ${pane.label} pane: ${KEYBOARD}`, async ({ page }) => {
+      await openWindow(page, "settings");
+      await expect(frame(page)).toHaveAttribute("data-state", /ready|capturing|pane|step/);
+      const panes = page.locator('[data-region="ST-R1"] [role="listbox"] > [role="option"]');
+      await expect(panes).toHaveCount(SETTINGS_PANES.length); // a pane added to the window gets its own test here
+      await expect(panes.nth(i)).toHaveText(pane.label);
+      await panes.nth(i).click();
+      await assertReachable(page, `settings pane ${i + 1} (${pane.label})`);
     });
   }
 });
