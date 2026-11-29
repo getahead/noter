@@ -105,6 +105,18 @@ describe("Agents page (cpt-noter-state-ui-agents-editor)", () => {
     expect(agentsState().pane).toBe("skill");
     expect(renderToString(page(bridge))).toContain("security-reviewer".length ? "skills/a/SKILL.md" : "");
   });
+  it("with Council selected the first row takes Tab, and ↓ on Council enters the list", () => {
+    const { bridge } = bridgeOf();
+    setAgents({ status: "READY", view: view([agent({ id: "a" }), agent({ id: "b", name: "Backend", order: 2 })]), types });
+    const tree = page(bridge);
+    expect(all(tree, (p) => typeof p.onKey === "function").map((r) => r.props.tabbable)).toEqual([true, false]);
+    const e = { key: "ArrowDown", preventDefault: vi.fn() };
+    (find(tree, (p) => String(p.className).startsWith("ag-council")).props.onKeyDown as (e: object) => void)(e);
+    expect(e.preventDefault).toHaveBeenCalled();
+    expect(agentsState().selected).toBe("a");
+    (find(tree, (p) => String(p.className).startsWith("ag-council")).props.onKeyDown as (e: object) => void)({ key: "Tab", preventDefault: vi.fn() });
+    expect(renderToString(<AgentRow agent={agent()} runtimes={[]} selected={false} tabbable typeLabel={(x) => x} onSelect={vi.fn()} onToggle={vi.fn()} onFix={vi.fn()} onOpenSettings={vi.fn()} onTurnOn={vi.fn()} onKey={vi.fn()} onDrop={vi.fn()} />)).toContain('tabindex="0"');
+  });
   it("rows: ↑/↓ select, Space switches, ⌥⌘↓ reorders, a drop reorders; Back returns from the pushed pane", () => {
     const { bridge, core } = bridgeOf();
     setAgents({ status: "READY", view: view([agent({ id: "a" }), agent({ id: "b", name: "Backend", order: 2 })]), types, selected: "a" });
@@ -135,7 +147,7 @@ describe("Agents page (cpt-noter-state-ui-agents-editor)", () => {
 });
 
 describe("agent row (cpt-noter-component-ui-agent-list-row)", () => {
-  const props = (o: Partial<AgentRowProps>): AgentRowProps => ({ agent: agent(), runtimes: view([]).runtimes, selected: false, typeLabel: (id) => (id === "one_on_one" ? "1:1" : id), onSelect: vi.fn(), onToggle: vi.fn(), onFix: vi.fn(), onOpenSettings: vi.fn(), onTurnOn: vi.fn(), onKey: vi.fn(), onDrop: vi.fn(), ...o });
+  const props = (o: Partial<AgentRowProps>): AgentRowProps => ({ agent: agent(), runtimes: view([]).runtimes, selected: false, tabbable: false, typeLabel: (id) => (id === "one_on_one" ? "1:1" : id), onSelect: vi.fn(), onToggle: vi.fn(), onFix: vi.fn(), onOpenSettings: vi.fn(), onTurnOn: vi.fn(), onKey: vi.fn(), onDrop: vi.fn(), ...o });
   it("labels the row with name, state, hit rate and runtime; a paused row offers the fix or Open Settings", () => {
     const h = renderToString(<AgentRow {...props({ selected: true })} />);
     expect(h).toMatch(/aria-label="Architect, on, 31\s?%, Claude Code · haiku · low"/);
@@ -224,6 +236,7 @@ describe("council pane (cpt-noter-component-ui-council-mode-table)", () => {
     expect(h).toContain("Opt-in");
     expect(h).toContain('data-state="parallel-live-chosen"');
     expect(h).toContain("$2.00");
+    expect(renderToString(<CouncilPane {...p} capUsd={null} />)).toContain("No cap");
     expect(h).not.toContain(">Off<");
     const tree = rendered(CouncilPane, p);
     (find(tree, (x) => x.label === "Live mode for 1:1").props.onAction as (v: string) => void)("parallel");

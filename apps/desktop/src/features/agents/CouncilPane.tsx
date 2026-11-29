@@ -70,7 +70,7 @@ export function CouncilPane({ view, types, capUsd, onMode, onFilter }: CouncilPa
           <div className="e-form__ctl">
             {/* @cpt-begin:cpt-noter-flow-ui-agents-council:p1:inst-budget */}
             {/* shortcut: read-only — main may not call settings_update (spec §7); the cap becomes editable in Settings in the follow-up */}
-            <TextField cls="ag-money" value={capUsd == null ? "" : money(capUsd)} ariaLabel={t("agents.budget_call")} readonly />
+            <TextField cls="ag-money" value={capUsd == null ? t("agents.cap_unset") : money(capUsd)} ariaLabel={t("agents.budget_call")} readonly />
             {/* @cpt-end:cpt-noter-flow-ui-agents-council:p1:inst-budget */}
             <div className="e-form__note">{t("agents.budget_call_note")}</div>
           </div>

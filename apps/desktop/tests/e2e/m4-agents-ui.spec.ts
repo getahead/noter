@@ -109,6 +109,49 @@ test.describe("agents ui: registry and editor", () => {
   });
 });
 
+test.describe("agents ui: keyboard and layout", () => {
+  test("agents ui: Tab from Council reaches the first agent, and ↓ on Council selects it", async ({ page }) => {
+    await openAgents(page);
+    await button(page, "Council").focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(row(page, /^Product manager/)).toBeFocused();
+    await expect(row(page, /^Product manager/)).toHaveAttribute("aria-selected", "true");
+    await button(page, "Council").click();
+    await button(page, "Council").focus();
+    await page.keyboard.press("Tab");
+    await expect(row(page, /^Product manager/)).toBeFocused();
+  });
+
+  test("agents ui: a long agent name stays inside its row", async ({ page }) => {
+    await openAgents(page, (w) => {
+      W.idle(w);
+      w.agents.agents[0]!.name = "Principal staff engineer for platform reliability and incidents";
+    });
+    const list = page.locator('[data-region="AG-R2"]');
+    const badge = list.locator(".np-agent").first();
+    const [l, b] = [await list.boundingBox(), await badge.boundingBox()];
+    expect(b!.x + b!.width).toBeLessThanOrEqual(l!.x + l!.width);
+    await expect(badge).toHaveAttribute("title", /Principal staff engineer/);
+  });
+
+  for (const width of [700, 760]) {
+    test(`agents ui: at ${width} px Back shows only when the editor replaces the list`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await openAgents(page);
+      const list = page.locator('[data-region="AG-R2"]');
+      const back = page.locator('[data-region="AG-R3"]').getByRole("button", { name: "Back" });
+      if (await list.isVisible()) await expect(back).toBeHidden();
+      await row(page, /^Architect/).getByText("Architect", { exact: true }).click();
+      if (await list.isVisible()) await expect(back).toBeHidden();
+      else {
+        await expect(back).toBeVisible();
+        await back.click();
+        await expect(list).toBeVisible();
+      }
+    });
+  }
+});
+
 test.describe("agents ui: council and skill", () => {
   const switchedOff = (w: World) => {
     W.idle(w);

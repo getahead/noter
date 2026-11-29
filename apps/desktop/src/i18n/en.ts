@@ -2177,6 +2177,7 @@ export const en = {
   "agents.summary_none": "No agents",
   "agents.summary_many": { one: "{count} agent", other: "{count} agents" },
   "agents.budget_call": "Budget per call",
+  "agents.cap_unset": "No cap",
   "agents.budget_call_note": "The copilot pauses at the cap and says so on the call screen.",
   "agents.slow_note": "In parallel mode a slow agent misses the tick, so the tick is never delayed.",
   "agents.skill_missing": "The skill file is missing",

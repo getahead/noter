@@ -13,6 +13,8 @@ export interface AgentRowProps {
   agent: AgentView;
   runtimes: RuntimeAvailability[];
   selected: boolean;
+  /** The row that takes Tab into the list: the selected one, else the first. */
+  tabbable: boolean;
   /** The type's display name (1:1) for a switched-off warning. */
   typeLabel: (id: string) => string;
   onSelect: () => void;
@@ -27,7 +29,7 @@ export interface AgentRowProps {
 export const rowId = (id: string) => elementId("ag-row", id);
 
 // @cpt-component:cpt-noter-component-ui-agent-list-row:p1
-export function AgentRow({ agent: a, runtimes, selected, typeLabel, onSelect, onToggle, onFix, onOpenSettings, onTurnOn, onKey, onDrop }: AgentRowProps) {
+export function AgentRow({ agent: a, runtimes, selected, tabbable, typeLabel, onSelect, onToggle, onFix, onOpenSettings, onTurnOn, onKey, onDrop }: AgentRowProps) {
   const st = rowState(a);
   const on = a.enabled && a.status.type !== "disabled";
   const hit = hitText(a);
@@ -42,7 +44,7 @@ export function AgentRow({ agent: a, runtimes, selected, typeLabel, onSelect, on
       role="option"
       aria-selected={selected}
       aria-label={label}
-      tabIndex={selected ? 0 : -1}
+      tabIndex={tabbable ? 0 : -1}
       className={`e-agrow${selected ? " is-sel" : ""}${on ? "" : " is-off"}`}
       data-component="cpt-noter-component-ui-agent-list-row"
       data-variant={variant}

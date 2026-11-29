@@ -65,6 +65,14 @@ describe("slider", () => {
   });
 });
 
+describe("slider description", () => {
+  it("points the slider and its field at the describing text; an invalid field says so", () => {
+    const html = renderToString(<Slider value={40} label="Share" describedBy="err" state="invalid" />);
+    expect(html.match(/aria-describedby="err"/g)).toHaveLength(2);
+    expect(html).toContain('aria-invalid="true"');
+  });
+});
+
 describe("slider field (cpt-noter-flow-ui-primitives-operate-control)", () => {
   it("applies typed text only when it is a number, clamped to the range", async () => {
     const { fieldValue } = await import("./slider");

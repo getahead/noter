@@ -99,6 +99,7 @@ export function AgentsPage() {
       agent={a}
       runtimes={view.runtimes}
       selected={a.id === s.selected}
+      tabbable={a.id === (sel && visible.some((x) => x.id === sel.id) ? sel.id : visible[0]?.id)}
       typeLabel={callTypeLabel}
       onSelect={() => pick(a.id)}
       onToggle={(on) => void setEnabled(bridge, a, on)}
@@ -119,7 +120,13 @@ export function AgentsPage() {
       {s.status === "ERROR" && <InlineBanner banner={{ id: "ag-read", severity: "error", text: t("agents.read_error"), actions: [{ label: t("action.try_again"), onAction: () => void loadAgents(bridge) }] }} />}
       <div className={`ag-split${pushed ? " is-pushed" : ""}`} data-component="cpt-noter-component-screen-agents" data-state={sel ? s.pane : "council"}>
         <div className="ag-list" data-region="AG-R2" aria-label={t("agents.list")} role="region">
-          <button type="button" className={`ag-council${s.selected === COUNCIL ? " is-sel" : ""}`} aria-pressed={s.selected === COUNCIL} onClick={() => pick(COUNCIL)}>
+          <button type="button" className={`ag-council${s.selected === COUNCIL ? " is-sel" : ""}`} aria-pressed={s.selected === COUNCIL} onClick={() => pick(COUNCIL)} onKeyDown={(e) => {
+            // ↓ from Council enters the list
+            if (e.key !== "ArrowDown" || !visible[0]) return;
+            e.preventDefault();
+            select(visible[0].id);
+            focusRow(visible[0].id);
+          }}>
             <Icon name="gear" size={15} />
             <span>{t("agents.council")}</span>
             <span className="np-dim">{t("agents.council_hint")}</span>

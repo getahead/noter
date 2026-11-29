@@ -1,5 +1,5 @@
 /* Agents (prototype 50-e.css, .ag-* / .e-agrow* / .e-form* / .e-council* / .e-skel): the split list, the editor and the council. */
-.ag-page { container-type: inline-size; display: grid; gap: 8px; }
+.ag-page { container: ag-page / inline-size; display: grid; gap: 8px; }
 .ag-split { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 0; border: 1px solid var(--sep); border-radius: var(--r-card); background: var(--card-bg); min-height: 560px; overflow: hidden; }
 .ag-list { border-right: 1px solid var(--sep); padding: 10px 8px; display: grid; align-content: start; gap: 6px; background: var(--side-bg); }
 .ag-council { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; border-radius: var(--r-control); padding: 8px; cursor: pointer; text-align: left; color: var(--label); font: inherit; font-weight: 600; }
@@ -21,17 +21,18 @@
 .e-agrow .np-toggle { margin-top: 2px; }
 .e-agrow__main { flex: 1 1 auto; min-width: 0; display: grid; gap: 2px; }
 .e-agrow__top { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.e-agrow__top .np-agent { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; line-height: 18px; }
+.e-agrow__top .np-agent { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; line-height: 18px; }
 .e-agrow__hit { margin-left: auto; font-size: 12px; color: var(--label-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .e-agrow__sub { font-size: 12px; color: var(--label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .e-agrow.is-off .np-agent, .e-agrow.is-off .e-agrow__sub { color: var(--label-3); }
 .e-agrow__warn { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: var(--warning); }
-.ag-pane { padding: 16px 20px 24px; min-width: 0; container-type: inline-size; }
+.e-agrow__warn .np-link { white-space: nowrap; }
+.ag-pane { padding: 16px 20px 24px; min-width: 0; container: ag-pane / inline-size; }
 .ag-editor { display: grid; gap: 14px; max-width: 760px; }
 .ag-editor__head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .ag-editor__head h2 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-spacer { flex: 1 1 auto; }
-.ag-back { display: none; }
+.ag-pane .ag-back { display: none; }
 .ag-banners { display: grid; gap: 8px; }
 .ag-skill { display: grid; gap: 10px; }
 .ag-skill__bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -50,14 +51,16 @@
 .e-form__warn { font-size: 12px; color: var(--warning); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .e-form__err { font-size: 12px; color: var(--error); display: flex; gap: 4px; align-items: center; }
 /* labels move above their controls when the pane, not the window, is narrow (DESIGN › Agent editor) */
-@container (max-width: 600px) { .e-form__row { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
+@container ag-pane (max-width: 600px) { .e-form__row { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
+.e-council { overflow-x: auto; }
 .e-council .np-table td { white-space: nowrap; }
+.e-form__ctl .np-popup { max-width: 100%; }
 .e-council__cell { display: inline-flex; gap: 6px; align-items: center; }
-@container (max-width: 1100px) { .ag-split { grid-template-columns: 240px minmax(0, 1fr); } .e-agrow__hit { display: none; } }
+@container ag-page (max-width: 1100px) { .ag-split { grid-template-columns: 240px minmax(0, 1fr); } .e-agrow__hit { display: none; } }
 /* Narrow: list-to-editor push navigation with Back; selection and drafts stay */
-@container (max-width: 640px) {
+@container ag-page (max-width: 640px) {
   .ag-split { grid-template-columns: minmax(0, 1fr); }
   .ag-split.is-pushed .ag-list, .ag-split:not(.is-pushed) .ag-pane { display: none; }
   .ag-list { border-right: 0; }
-  .ag-back { display: inline-flex; }
+  .ag-pane .ag-back { display: inline-flex; }
 }

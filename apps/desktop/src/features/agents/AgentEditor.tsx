@@ -81,7 +81,7 @@ export function AgentEditor({ agent: a, view, types, draft, error, focusName, on
             onEdit({ runtime, model: view.runtimes.find((r) => r.runtime === runtime)?.models[0]?.id ?? f.model });
           }} />
           {/* @cpt-begin:cpt-noter-flow-ui-agents-runtime:p1:inst-models */}
-          <PopupButton label={t("agents.field.model")} options={(rt?.models ?? []).map((m) => ({ value: m.id, label: m.label }))} value={f.model} disabled={!rt?.models.length} onAction={(model) => onEdit({ model })} />
+          {rt?.models.length ? <PopupButton label={t("agents.field.model")} options={rt.models.map((m) => ({ value: m.id, label: m.label }))} value={f.model} onAction={(model) => onEdit({ model })} /> : null}
           {/* @cpt-end:cpt-noter-flow-ui-agents-runtime:p1:inst-models */}
         </div>
         {/* @cpt-end:cpt-noter-flow-ui-agents-runtime:p1:inst-select-runtime */}
@@ -98,9 +98,7 @@ export function AgentEditor({ agent: a, view, types, draft, error, focusName, on
         <SegmentedControl variant="option" label={t("agents.field.effort")} items={EFFORTS.map(([value, key]) => ({ value, label: t(key) }))} value={f.effort} onAction={(v) => onEdit({ effort: v as Effort })} />
       </Row>
       <Row label={t("agents.field.budget")}>
-        <div role="group" aria-label={t("agents.field.budget")} aria-describedby={err("budget_share") ? errId : undefined}>
-          <Slider id={elementId("ag-budget", a.id)} value={f.budget_share} min={0} max={100} unit="%" label={t("agents.field.budget")} state={err("budget_share") ? "invalid" : undefined} onAction={(budget_share) => onEdit({ budget_share })} />
-        </div>
+        <Slider id={elementId("ag-budget", a.id)} value={f.budget_share} min={0} max={100} unit="%" label={t("agents.field.budget")} valueText={t("progress.percent", { value: f.budget_share })} state={err("budget_share") ? "invalid" : undefined} describedBy={err("budget_share") ? errId : undefined} onAction={(budget_share) => onEdit({ budget_share })} />
         {show(err("budget_share"), errId)}
         {isAccount(f.runtime) && <div className="e-form__note">{t("agents.account_note")}</div>}
       </Row>
