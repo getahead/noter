@@ -18,7 +18,8 @@ use serde_json::{json, Map, Value};
 use crate::{internal, invalid, lock, Core};
 
 const COLUMNS: &str = "id, rev, name, badge, builtin, template, skill_path, skill_md, skill_rev, \
-     runtime, model, effort, tools, call_types, budget_share, enabled, ord, switched_off_call_types";
+     runtime, model, effort, tools, call_types, budget_share, enabled, ord, switched_off_call_types, \
+     switch_acks";
 
 /// Role skills live under the data folder, one directory per agent id (never a user name).
 const ROLES: &str = "skills/roles";
@@ -116,9 +117,6 @@ struct SwitchOff {
     /// 0..100: the share of its cards dismissed over those calls.
     #[serde(default)]
     dismissed_pct: u8,
-    /// The one-time Agents notice was shown (`agent_switched_off_ack`).
-    #[serde(default)]
-    acknowledged: bool,
 }
 
 /// One `agents` row.
@@ -142,6 +140,10 @@ struct Row {
     enabled: bool,
     ord: i64,
     switched_off: Vec<SwitchOff>,
+    /// The switch-offs (by their `at`) whose notice was shown. Kept apart from
+    /// `switched_off_call_types` so the acknowledgement never blocks the switch-off's Undo, and a
+    /// later switch-off of the same type gets its own notice.
+    switch_acks: Vec<i64>,
     /// The logged `agent_switch_off` change History still has, for Undo.
     switch_change: Option<String>,
 }
@@ -319,6 +321,7 @@ fn read_rows(c: &Connection) -> rusqlite::Result<Vec<Row>> {
             enabled: r.get(15)?,
             ord: r.get(16)?,
             switched_off: list(r.get(17)?)?,
+            switch_acks: list(r.get(18)?)?,
             switch_change: None,
         })
     })?;
@@ -435,7 +438,7 @@ fn status_of(row: &Row, v: &AccountsView) -> AgentStatus {
             after_calls: off.after_calls,
             dismissed_pct: off.dismissed_pct,
             change_id: row.switch_change.clone().map(ChangeId::new),
-            acknowledged: off.acknowledged,
+            acknowledged: row.switch_acks.contains(&off.at),
         };
     }
     // @cpt-end:cpt-noter-state-core-agents-availability:p1:inst-st-self-off
@@ -759,7 +762,13 @@ impl Core {
             .read(|c| c.query_row("SELECT EXISTS(SELECT 1 FROM agents)", [], |r| r.get(0)))?;
         if seeded {
             for row in self.agents_snapshot()?.rows {
-                settle_skill_file(&self.skill_file(&row)?, row.skill_rev)?;
+                // A file that cannot be settled now (a folder in its place) must not stop
+                // Noter from opening: its journal stays for the next try.
+                if let Err(e) = settle_skill_file(&self.skill_file(&row)?, row.skill_rev) {
+                    self.log(crate::object(json!({
+                        "level": "warn", "module": "agents", "step": "settle_skill", "code": e.code
+                    })));
+                }
             }
             return self.ensure_skill_versions();
         }
@@ -822,6 +831,8 @@ impl Core {
                         .map_err(internal)?;
                 }
             }
+            let now = self.deps.clock.now().0;
+            let mut acks: Vec<i64> = vec![];
             let switched_off: Vec<SwitchOff> = match &agent.status {
                 AgentStatus::SwitchedOff {
                     call_type,
@@ -829,13 +840,17 @@ impl Core {
                     dismissed_pct,
                     acknowledged,
                     ..
-                } => vec![SwitchOff {
-                    call_type: call_type.clone(),
-                    at: self.deps.clock.now().0,
-                    after_calls: *after_calls,
-                    dismissed_pct: *dismissed_pct,
-                    acknowledged: *acknowledged,
-                }],
+                } => {
+                    if *acknowledged {
+                        acks.push(now);
+                    }
+                    vec![SwitchOff {
+                        call_type: call_type.clone(),
+                        at: now,
+                        after_calls: *after_calls,
+                        dismissed_pct: *dismissed_pct,
+                    }]
+                }
                 _ => vec![],
             };
             rows.push(Insert {
@@ -857,6 +872,7 @@ impl Core {
                     ("enabled", json!(agent.enabled)),
                     ("ord", json!(agent.order)),
                     ("switched_off_call_types", column(&switched_off)),
+                    ("switch_acks", column(&acks)),
                 ],
             });
         }
@@ -1584,20 +1600,22 @@ impl Core {
     ) -> Result<AgentView, CoreError> {
         // @cpt-begin:cpt-noter-flow-core-agents-council:p1:inst-council-ack
         let row = self.agent_row(&args.agent_id)?;
-        let mut off = row.switched_off.clone();
-        let entry = off
-            .iter_mut()
+        let at = row
+            .switched_off
+            .iter()
             .find(|s| s.call_type == args.call_type)
-            .ok_or_else(|| CoreError::new(ErrorCode::NotFound, "switch-off"))?;
-        if !entry.acknowledged {
-            entry.acknowledged = true;
+            .ok_or_else(|| CoreError::new(ErrorCode::NotFound, "switch-off"))?
+            .at;
+        if !row.switch_acks.contains(&at) {
+            let mut acks = row.switch_acks.clone();
+            acks.push(at);
             let mutation = Mutation {
                 entity_type: "agent",
                 table: "agents",
                 id: row.id.clone(),
                 base_rev: None,
                 bump_rev: false,
-                values: vec![("switched_off_call_types", column(&off))],
+                values: vec![("switch_acks", column(&acks))],
             };
             let mut meta = self.change_meta(
                 ctx,
@@ -1847,7 +1865,6 @@ impl Core {
             at: self.deps.clock.now().0,
             after_calls: SWITCH_OFF_CALLS,
             dismissed_pct,
-            acknowledged: false,
         });
         let types: Vec<&CallTypeId> = row.call_types.iter().filter(|t| **t != call_type).collect();
         let mutation = Mutation {

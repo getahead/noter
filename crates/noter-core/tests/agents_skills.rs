@@ -298,6 +298,24 @@ async fn the_switch_off_notice_is_acknowledged_once_and_stays_listed() {
         .await
         .unwrap_err();
     assert_eq!(other.code, ErrorCode::NotFound);
+    // The notice's Undo still works after it was acknowledged.
+    let AgentStatus::SwitchedOff { change_id, .. } = acked.status else {
+        unreachable!()
+    };
+    w.core
+        .change_undo(
+            &main(),
+            UndoArgs {
+                target: UndoTarget::Change {
+                    change_id: change_id.expect("the logged switch-off"),
+                },
+            },
+        )
+        .await
+        .unwrap();
+    let back = agent(&w, "agt_designer").await;
+    assert!(!matches!(back.status, AgentStatus::SwitchedOff { .. }));
+    assert!(back.call_types.contains(&CallTypeId("one_on_one".into())));
 }
 
 // cpt-noter-seq-agents-add-agent (Error — Budget shares over 100 %): lowering one share makes
@@ -440,6 +458,8 @@ async fn a_failed_restore_after_undo_is_retried_at_launch() {
             .unwrap();
         w.core.shutdown().await;
     }
+    // Still blocked at launch: Noter opens anyway and keeps the journal for the next try.
+    drop(open(dir.path()));
     std::fs::remove_dir_all(&file).unwrap();
     let w = open(dir.path());
     let restored = std::fs::read_to_string(&file).unwrap();

@@ -422,7 +422,7 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration {
         owner: "noter-core",
         version: 20,
-        name: "agent skill versions",
+        name: "agent skill versions and switch-off acknowledgements",
         sql: include_str!("../migrations/0020_agent_skill_versions.sql"),
     },
 ];

@@ -10,3 +10,7 @@ CREATE TABLE agent_skill_versions (
     created_at INTEGER NOT NULL,
     UNIQUE (agent_id, rev)
 );
+
+-- The switch-offs (their `at`) whose one-time notice was shown (`agent_switched_off_ack`),
+-- apart from `switched_off_call_types` so an acknowledgement never blocks the switch-off's Undo.
+ALTER TABLE agents ADD COLUMN switch_acks TEXT NOT NULL DEFAULT '[]';
