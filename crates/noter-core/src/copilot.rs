@@ -321,7 +321,11 @@ impl Core {
             effective
         };
         // @cpt-end:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-privacy
-        let dismiss_keys = lock(&self.settings).copilot.dismiss_with_keys;
+        // The key legend's modifiers come with the status, so the call screen reads no settings.
+        let (dismiss_keys, modifiers) = {
+            let copilot = &lock(&self.settings).copilot;
+            (copilot.dismiss_with_keys, copilot.card_keys.modifiers)
+        };
         CopilotStatus {
             version,
             call_id: Some(live.call_id.clone()),
@@ -349,6 +353,7 @@ impl Core {
                 registered: false,
                 dismiss_keys,
                 conflicts: vec![],
+                modifiers,
             },
             listening: !live.handed,
         }
@@ -495,11 +500,6 @@ impl Core {
             council: CouncilMode::Off,
             muted: None,
             listening: false,
-            card_keys: CardKeysState {
-                registered: false,
-                dismiss_keys: false,
-                conflicts: vec![],
-            },
             ..self.copilot_status_of(live, &off_council())
         };
         let mut app = self.app();
@@ -1306,7 +1306,7 @@ impl Core {
             .is_some_and(|s| s.call_id.is_some() && s.muted.is_some())
     }
 
-    /// The privacy or degraded set changed: the status shows the new effective mode.
+    /// The privacy, degraded set or copilot settings changed: the whole status is sent again.
     pub(crate) fn copilot_privacy_changed(&self) {
         let mut slot = lock(&self.copilot.live);
         if let Some(live) = slot.as_mut() {

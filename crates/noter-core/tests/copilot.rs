@@ -165,6 +165,8 @@ impl Rig {
 
     /// The registry: only `agents`, assigned to Planning calls, with Planning's live mode.
     async fn council(&self, mode: CouncilMode, agents: &[(&str, bool)]) {
+        // The council reads runtime availability: wait for the accounts read start began.
+        testing::refresh_accounts(&self.core).await;
         let mut view = self
             .core
             .agents_get(&main_window(), NoArgs {})
@@ -287,6 +289,32 @@ async fn cpt_noter_seq_core_live_tick_a_question_runs_one_fused_tick_and_hands_i
     let status = r.status().await;
     assert!(status.flag_on && status.listening && status.call_id == Some(call_id()));
     assert!(status.single_agent, "one agent in the council");
+    let all = Modifiers {
+        control: true,
+        option: true,
+        command: true,
+    };
+    assert_eq!(
+        status.card_keys.modifiers, all,
+        "the default card-key modifiers"
+    );
+    // A card-key setting changed during the call: the status is sent again with it.
+    let mut settings = r
+        .core
+        .settings_get(&call_screen(), NoArgs {})
+        .await
+        .unwrap();
+    settings.copilot.card_keys.modifiers.command = false;
+    let update = SettingsUpdateArgs {
+        rev: settings.rev,
+        section: SettingsSection::Copilot(settings.copilot.clone()),
+    };
+    r.core
+        .settings_update(&main_window(), update)
+        .await
+        .unwrap();
+    let status = r.status().await;
+    assert!(!status.card_keys.modifiers.command);
     assert_eq!(status.mode, EffectiveMode::CloudRedacted);
     assert_eq!(status.budget.cap_usd, 1.0);
     r.confirmed(0, "The build is green.");

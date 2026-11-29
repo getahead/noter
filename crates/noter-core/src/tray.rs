@@ -1046,6 +1046,11 @@ mod tests {
                 registered: false,
                 dismiss_keys: false,
                 conflicts: vec![],
+                modifiers: Modifiers {
+                    control: true,
+                    option: true,
+                    command: true,
+                },
             },
             listening: true,
         }
