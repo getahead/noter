@@ -773,6 +773,8 @@ impl Harness {
         w["app"]["setup"] = self
             .call(WindowLabel::FirstRun, "setup_status", json!({}))
             .await?;
+        // The copilot flag is the core's (`features.copilot`), not the fixture's.
+        w["copilot"]["flag_on"] = w["app"]["features"]["copilot"].clone();
         // The library's read models: what `calls_list` and `call_get` serve over the seeded rows.
         let page = self
             .call(
@@ -835,8 +837,18 @@ impl Harness {
             .flatten()
             .all(|(key, value)| key == "topics" || current.get(key) == Some(value));
         let mut refused = vec![];
+        // Of the copilot status only its flag is the harness's to set (M4).
+        let unflagged = |w: &Value| {
+            let mut c = w["copilot"].clone();
+            c["flag_on"] = Value::Null;
+            c
+        };
+        if unflagged(&wanted) != unflagged(&current) {
+            refused.push("copilot".to_string());
+        }
         for (key, value) in wanted.as_object().into_iter().flatten() {
             if current.get(key) == Some(value)
+                || key == "copilot"
                 || matches!(
                     key.as_str(),
                     "now"
@@ -874,6 +886,9 @@ impl Harness {
         }
         self.write_settings(&wanted["settings"]).await?;
         self.write_setup(&wanted["app"]["setup"]).await?;
+        if let Some(on) = wanted["copilot"]["flag_on"].as_bool() {
+            noter_core::testing::set_copilot_flag(&self.core, on);
+        }
         // Compared with the last accepted world: the rows the core serves differ from the
         // fixture in the fields later features own (people, items).
         let accepted = to_json(&*lock(&self.world));
