@@ -231,8 +231,10 @@ impl Harness {
             .map_err(crate::internal)?;
         db.busy_timeout(std::time::Duration::from_secs(10))
             .map_err(crate::internal)?;
-        db.execute_batch("DELETE FROM agents; DELETE FROM council_modes;")
-            .map_err(crate::internal)?;
+        db.execute_batch(
+            "DELETE FROM agents; DELETE FROM council_modes; DELETE FROM agent_skill_versions;",
+        )
+        .map_err(crate::internal)?;
         noter_core::testing::seed_agents(&self.core, &w.agents)
     }
 
