@@ -1012,6 +1012,11 @@ export type CardKeysState = {
 	 *  hidden for presenting; app hotkeys stay registered from launch.
 	 */
 	registered: boolean,
+	/**
+	 *  The card keys' modifiers (`CopilotSettings.card_keys`), for the key legend: pin is these
+	 *  plus 1–3, dismiss adds ⇧. The call screen cannot read the settings.
+	 */
+	modifiers: Modifiers,
 	/**  Dismiss with keys (⌃⌥⌘⇧1–3) is on. */
 	dismiss_keys: boolean,
 	/**  Keys another app took. */
@@ -1083,6 +1088,8 @@ export type CardView = {
 	 *  2 minutes ("used"); thresholds are tuned from ratings.
 	 */
 	used: boolean,
+	/**  The accepted item of a pinned card; `None` while the card is not pinned. */
+	item_id: ItemId | null,
 };
 
 export type CardsSnapshot = {
@@ -3974,7 +3981,7 @@ export type WriterInfo = {
 // ───────────────────────── contract surface ─────────────────────────
 
 // @cpt-interface:cpt-noter-interface-ui-core-ipc:p1
-export const CONTRACT_VERSION = "2.41";
+export const CONTRACT_VERSION = "2.42";
 
 export type Result<T, E = CoreError> = { status: "ok"; data: T } | { status: "error"; error: E };
 
@@ -4013,7 +4020,7 @@ export const COMMANDS = {
   audio_stop: { group: "transcript", stability: "frozen", windows: ["call-screen", "main"], channel: false },
   audio_delete: { group: "transcript", stability: "frozen", windows: ["main"], channel: false },
   audio_delete_older: { group: "transcript", stability: "frozen", windows: ["main"], channel: false },
-  cards_subscribe: { group: "copilot", stability: "draft", windows: ["call-screen"], channel: true },
+  cards_subscribe: { group: "copilot", stability: "draft", windows: ["call-screen", "main"], channel: true },
   card_pin: { group: "copilot", stability: "draft", windows: ["call-screen"], channel: false },
   card_dismiss: { group: "copilot", stability: "draft", windows: ["call-screen"], channel: false },
   card_unpin: { group: "copilot", stability: "draft", windows: ["call-screen"], channel: false },
@@ -4908,6 +4915,8 @@ export function createCore(transport: Transport) {
     audioDeleteOlder: (args: DeleteOldAudioArgs) => call("audio_delete_older", args),
     /**
      * Visible and earlier cards, pinned items and status, then the card stream.
+     * The main window reads any call's cards with it (Call page, Agent Reviews); a call that is
+     * not live has no stream (`subscription_id` is null).
      */
     cardsSubscribe: (args: CardsSubscribeArgs, onMessage: (message: CardMsg) => void) => call("cards_subscribe", args, onMessage),
     cardPin: (args: CardArgs) => call("card_pin", args),

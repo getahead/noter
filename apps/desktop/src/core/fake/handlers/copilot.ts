@@ -21,13 +21,14 @@ export function copilotHandlers(fake: Core.FakeCore): Core.Handlers {
       last_seq: 0,
     };
   },
+  // D27: an expired or dismissed card (Earlier cards) can still be pinned.
   card_pin: (a, { world, fake }) => {
     const card = shared.findCard(world, a.card_id);
-    if (card.state === "expired" || card.state === "dismissed") throw coreError("card_gone");
     const c = shared.call(world, card.call_id);
     const item = shared.blankItem(fake, c, { lang: card.lang, kind: "action_item", text: card.title, created_by: "pin" });
     shared.cardAction(fake, card, item);
     card.state = "pinned";
+    card.item_id = item.id;
     world.items.push(item);
     shared.pushCards(fake, { event: { type: "updated", card } });
     return { card, item, change_id: shared.logChange(fake, world, { entity: { kind: "item", id: item.id, label: item.text }, summary: "Pinned a card" }) };
@@ -47,6 +48,7 @@ export function copilotHandlers(fake: Core.FakeCore): Core.Handlers {
     const item = world.items.find((i) => i.created_by === "pin" && i.text === card.title) ?? null;
     if (item) world.items = world.items.filter((i) => i !== item);
     card.state = "shown";
+    card.item_id = null;
     shared.pushCards(fake, { event: { type: "updated", card } });
     return { card, item: null, change_id: item ? shared.logChange(fake, world, { entity: { kind: "item", id: item.id, label: item.text }, summary: "Unpinned a card" }) : null };
   },
@@ -57,6 +59,7 @@ export function copilotHandlers(fake: Core.FakeCore): Core.Handlers {
     if (shared.now() - last.at > 30_000) throw coreError("undo_expired", "card undo is 30 seconds");
     card.state = last.state;
     card.number = last.number;
+    card.item_id = null;
     if (last.item_id) world.items = world.items.filter((i) => i.id !== last.item_id);
     fake.handlerState.lastCardAction = null;
     shared.pushCards(fake, { event: { type: "updated", card } });

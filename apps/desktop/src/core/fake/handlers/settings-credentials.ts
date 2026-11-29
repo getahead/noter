@@ -21,6 +21,11 @@ export function settingsHandlers(fake: Core.FakeCore): Core.Handlers {
     if (sec.section === "audio") sec.value.retention_next_run_deletes = world.settings.audio.retention_next_run_deletes;
     (world.settings as unknown as Record<string, unknown>)[sec.section] = sec.value;
     world.settings.rev += 1;
+    if (sec.section === "copilot") {
+      // The call screen reads the card keys from the status: it cannot read the settings.
+      Object.assign(world.copilot.card_keys, { modifiers: sec.value.card_keys.modifiers, dismiss_keys: sec.value.dismiss_with_keys });
+      publish("copilot:status");
+    }
     if (sec.section === "audio") {
       // as the core does: a device marked as headphones reads as headphones in Output devices
       const marked = sec.value.output.headphones_devices;

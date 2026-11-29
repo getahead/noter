@@ -359,6 +359,11 @@ fn copilot_status() -> CopilotStatus {
         ],
         card_keys: CardKeysState {
             registered: true,
+            modifiers: crate::model::settings::Modifiers {
+                control: true,
+                option: true,
+                command: true,
+            },
             dismiss_keys: false,
             conflicts: vec![],
         },
@@ -1365,6 +1370,7 @@ pub fn world() -> FakeWorld {
             rating: None,
             carry_forward: None,
             used: false,
+            item_id: None,
         },
         CardView {
             id: CardId(s("card_2")),
@@ -1384,6 +1390,7 @@ pub fn world() -> FakeWorld {
             rating: None,
             carry_forward: None,
             used: false,
+            item_id: None,
         },
         CardView {
             id: CardId(s("card_3")),
@@ -1403,6 +1410,7 @@ pub fn world() -> FakeWorld {
             rating: None,
             carry_forward: None,
             used: false,
+            item_id: None,
         },
         // An earlier card: expired after the topic moved on; the user asked its question aloud.
         CardView {
@@ -1423,6 +1431,7 @@ pub fn world() -> FakeWorld {
             rating: None,
             carry_forward: None,
             used: true,
+            item_id: None,
         },
     ];
 

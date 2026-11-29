@@ -133,7 +133,7 @@ Backend presentation tests use scripted engine and runtime seams; native focus, 
 
 **Error Scenarios**:
 - A key has no visible card: `KeyFeedback { outcome: no_card }`; no item changes.
-- A direct action addresses an expired or removed card: `card_gone`; an unknown id: `not_found`.
+- Dismiss, hold or a key addresses an expired or removed card: `card_gone`; an unknown id: `not_found`. Pin is the exception (DESIGN.md D27, owner decision 28 Nov 2026): `card_pin` accepts an expired or dismissed card from Earlier cards and pins it as a visible one; undoing that pin returns the card to its earlier outcome, not to the stack.
 - Undo after 30 s: `undo_expired`; a later item edit prevents destructive undo through the History rules.
 
 **Steps**:

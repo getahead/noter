@@ -435,13 +435,14 @@
     {
       "args": "CardsSubscribeArgs",
       "channel": "CardMsg",
-      "doc": "Visible and earlier cards, pinned items and status, then the card stream.",
+      "doc": "Visible and earlier cards, pinned items and status, then the card stream.\n The main window reads any call's cards with it (Call page, Agent Reviews); a call that is\n not live has no stream (`subscription_id` is null).",
       "group": "copilot",
       "name": "cards_subscribe",
       "result": "CardsSnapshot",
       "stability": "draft",
       "windows": [
-        "call-screen"
+        "call-screen",
+        "main"
       ]
     },
     {
@@ -2370,7 +2371,7 @@
       ]
     }
   ],
-  "contract_version": "2.41",
+  "contract_version": "2.42",
   "default_retryable": [
     "not_ready",
     "internal",
