@@ -35,7 +35,7 @@ vi.mock("./header-fold", async (importOriginal) => {
 
 import { App } from "../../app/App";
 import { createBridge, type Bridge } from "../../app/bridge/bridge";
-import type { CallWindowState, CaptureState, CommandName, DegradedState, EventName, Transport } from "../../core/bindings";
+import type { CallWindowState, CaptureState, CommandName, CopilotStatus, DegradedState, EventName, Transport } from "../../core/bindings";
 import { FakeCore } from "../../core/fake/fake-core";
 import { BannerSlot, InlineBanner } from "../../ui/feedback/inline-banner";
 import { IconButton } from "../../ui/primitives/icon-button";
@@ -65,8 +65,10 @@ afterEach(async () => {
 const MIN = 60_000;
 
 /** The call window over the fake core, with the window state read as the window reads it on open. */
-async function open(cap: Partial<CaptureState> = {}, win: Partial<CallWindowState> = {}, degraded: DegradedState[] = []) {
+async function open(cap: Partial<CaptureState> = {}, win: Partial<CallWindowState> = {}, degraded: DegradedState[] = [], copilot: Partial<CopilotStatus> = {}) {
   fake = new FakeCore({ window: "call-screen" });
+  Object.assign(fake.world.copilot, copilot);
+  if (fake.world.app.copilot) Object.assign(fake.world.app.copilot, copilot);
   Object.assign(fake.world.app.capture, cap);
   fake.world.app.degraded.states = degraded;
   Object.assign(fake.callWindow, win);
@@ -252,12 +254,54 @@ describe("CallWindow (cpt-noter-component-shell-call-window)", () => {
   });
 
   it("cpt-noter-seq-call-screen-name-speaker: the floating live transcript sends rename feedback to the status strip", async () => {
-    await open({}, { layout: "floating" });
+    await open({}, { layout: "floating" }, [], { flag_on: false }); // with the copilot on, FP-R5 is a 3-line tail
     const log = find(tree(), (_props, type) => type === TranscriptLog).props as Pick<TranscriptLogProps, "variant" | "onNamed">;
     expect(log.variant).toBe("live");
     const text = "Speaker 3 named Anna K.";
     log.onNamed!(text, "change_rename");
     expect(stateWrites).toContainEqual({ variant: "notice", text });
+  });
+
+  it("cpt-noter-seq-call-screen-pin-card: with the copilot flag on, draws the council column, FP-R2/FP-R4, a 3-line tail and the strip's council controls", async () => {
+    await open();
+    let page = html();
+    for (const r of ["CS-R4", "CS-R4a", "CS-R4c"]) expect(page).toContain(`data-region="${r}"`);
+    expect(page).toContain('data-variant="council"');
+    expect(page).toContain("Budget $0.31 of $1.00");
+    expect(page).toContain("Catch Me Up");
+    await bridge!.close();
+    await open({}, { layout: "floating" });
+    page = html();
+    for (const r of ["FP-R2", "FP-R4", "FP-R5"]) expect(page).toContain(`data-region="${r}"`);
+    expect(page).not.toContain("fp-r5--full");
+    const log = find(tree(), (_props, type) => type === TranscriptLog).props as Pick<TranscriptLogProps, "variant" | "tailLines" | "onNamed">;
+    expect([log.variant, log.tailLines]).toEqual(["tail", 3]);
+    log.onNamed!("Speaker 3 named Anna K.", "c");
+    expect(stateWrites).toContainEqual({ variant: "notice", text: "Speaker 3 named Anna K." });
+    const council = strip().council!;
+    council.onAsk();
+    expect(stateWrites).toContain(true);
+    council.onCatchUp();
+    await settle();
+    expect(args("copilot_catch_up")).toEqual([live]);
+    await bridge!.close();
+    await open({}, { layout: "floating", collapsed: true });
+    expect(html()).toContain('data-region="FP-C1"');
+  });
+
+  it("cpt-noter-seq-call-screen-catch-up: a requested card expands the collapsed panel and collapses it again when it goes", async () => {
+    await open({}, { layout: "floating", collapsed: true });
+    await bridge!.subscribe("cards_subscribe", live);
+    const data = bridge!.store.getState().streams.cards_subscribe!.data!;
+    const put = (visible: typeof data.visible) =>
+      bridge!.store.setState((st) => ({ ...st, streams: { ...st.streams, cards_subscribe: { ...st.streams.cards_subscribe!, data: { ...data, visible } } } }));
+    const expandEffect = () => effects.filter((e) => e.toString().includes("expandedFor")).at(-1)!;
+    put([{ ...data.visible[0], id: "card_cu", kind: "catch_up", solicited: true }, ...data.visible]);
+    effects.length = 0;
+    html();
+    expandEffect()();
+    await settle();
+    expect(args("window_set_collapsed")).toEqual([{ collapsed: false }]);
   });
 
   it("draws the floating layout and the collapsed strip, Paused 3 min while paused", async () => {

@@ -106,6 +106,7 @@ function liveWith(extra: SegmentView[], hypothesis = true) {
       for (const list of [t.speakers, detail?.speakers ?? []])
         if (list.length && !list.some((sp) => sp.id === ref.speaker_id)) list.push({ ...list[0]!, id: ref.speaker_id, label: ref.label, channel: ref.label.type === "guest_your_side" ? "mic" : "sys" });
     if (!hypothesis) t.hypotheses = [];
+    if (FAKE) W.copilotOff(w); // the M1 layout: the transcript fills the window (the council column is M4)
     if (FAKE) w.live_script = []; // the real core's scripted engine keeps its own script (world_set refuses live_script)
   };
 }

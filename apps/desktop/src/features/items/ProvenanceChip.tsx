@@ -5,12 +5,13 @@ import { useState } from "react";
 import type { Bridge } from "../../app/bridge/bridge";
 import type { TimeSpan } from "../../core/bindings";
 import { t } from "../../i18n/format";
+import { Icon, type IconName } from "../../ui/icons";
 import { evidenceNotes, openEvidence, spanTime } from "./evidence";
 
 type Phase = "idle" | "loading" | "gone" | "error";
 
 // @cpt-component:cpt-noter-component-ui-provenance-chip:p1
-export function ProvenanceChip({ bridge, span, variant = "timestamp", unverified = false, arrow = variant === "timestamp" }: { bridge: Bridge; span: TimeSpan; variant?: "chip" | "inline" | "timestamp"; unverified?: boolean; /** The timestamp's trailing ↗, as the prototype draws it on item, decision, question and search rows; Ask's citations have none. */ arrow?: boolean }) {
+export function ProvenanceChip({ bridge, span, variant = "timestamp", unverified = false, arrow = variant === "timestamp", text, glyph, cls }: { bridge: Bridge; span: TimeSpan; variant?: "chip" | "inline" | "timestamp"; unverified?: boolean; /** The timestamp's trailing ↗, as the prototype draws it on item, decision, question and search rows; Ask's citations have none. */ arrow?: boolean; /** The whole label in place of the bare time (a copilot card's **Backend sync · 2 Oct · 00:41:10**). */ text?: string; glyph?: IconName; cls?: string }) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [notes, setNotes] = useState<ReturnType<typeof evidenceNotes> | null>(null);
   const open = async () => {
@@ -23,8 +24,9 @@ export function ProvenanceChip({ bridge, span, variant = "timestamp", unverified
   if (phase === "gone") return <span {...common} className="np-prov is-gone">{t("items.source_deleted")}</span>;
   return (
     <>
-      <button type="button" {...common} className="np-prov" disabled={phase === "loading"} aria-label={t("items.open_source", { at: spanTime(span) })} onClick={() => void open()}>
-        {phase === "loading" ? t("items.finding_source") : spanTime(span)}
+      <button type="button" {...common} className={cls ? `np-prov ${cls}` : "np-prov"} disabled={phase === "loading"} aria-label={t("items.open_source", { at: text ?? spanTime(span) })} onClick={() => void open()}>
+        {glyph && <Icon name={glyph} size={11} />}
+        {phase === "loading" ? t("items.finding_source") : (text ?? spanTime(span))}
         {arrow && phase !== "loading" && <span aria-hidden="true">↗</span>}
       </button>
       {notes?.audioGone && <span role="status" className="np-dim">{t("items.audio_gone")}</span>}

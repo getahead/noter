@@ -396,6 +396,62 @@ describe("stream flush", () => {
     expect(out.levels?.seq).toBe(2);
   });
 
+  it("cards: a repeated add or pin replaces by identity, a removed card frees its number, an older status loses", () => {
+    const card = (id: string, number: number | null = 1, state = "shown") =>
+      ({ id, number, state, merged_agents: [] }) as unknown as CardView;
+    const start = {
+      subscription_id: "s",
+      call_id: "c1",
+      visible: [card("x", 1)],
+      earlier: [],
+      pinned: [],
+      status: { ...world.copilot, version: 5 },
+      last_seq: 0,
+      feedback: null,
+    };
+    const out = reduceStream("cards_subscribe", start, [
+      { seq: 1, event: { type: "added", card: card("y", 2) } },
+      { seq: 2, event: { type: "added", card: { ...card("y", 2), title: "again" } } },
+      { seq: 3, event: { type: "updated", card: card("x", 1, "pinned") } },
+      { seq: 4, event: { type: "removed", card_id: "y", state: "dismissed" } },
+      { seq: 5, event: { type: "status", status: { ...world.copilot, version: 4, listening: true } } },
+    ]);
+    expect(out.visible.map((c) => [c.id, c.state])).toEqual([["x", "pinned"]]);
+    expect(out.earlier.map((c) => [c.id, c.number, c.state, c.title])).toEqual([["y", null, "dismissed", "again"]]);
+    expect(out.status.version).toBe(5);
+    const late = reduceStream("cards_subscribe", out, [
+      { seq: 6, event: { type: "dropped_late", agent: { id: "ag" } as never, trigger_at_ms: 0 } },
+    ]);
+    expect(late).toEqual(out);
+    const undone = reduceStream("cards_subscribe", out, [{ seq: 6, event: { type: "updated", card: card("y", 2) } }]);
+    expect(undone.visible.map((c) => [c.id, c.number])).toEqual([["y", 2], ["x", 1]]);
+    expect(undone.earlier).toEqual([]);
+  });
+
+  it("cards: the real core's pin removes the card; unpin or undo adds it back once; a pin on an Earlier card marks it pinned there", () => {
+    const card = (id: string, number: number | null = 1, state = "shown") =>
+      ({ id, number, state, merged_agents: [] }) as unknown as CardView;
+    const start = {
+      subscription_id: "s",
+      call_id: "c1",
+      visible: [card("x", 1)],
+      earlier: [card("old", null, "expired")],
+      pinned: [],
+      status: world.copilot,
+      last_seq: 0,
+      feedback: null,
+    };
+    const pinned = reduceStream("cards_subscribe", start, [{ seq: 1, event: { type: "removed", card_id: "x", state: "pinned" } }]);
+    expect(pinned.visible).toEqual([]);
+    expect(pinned.earlier.map((c) => [c.id, c.number, c.state])).toEqual([["x", null, "pinned"], ["old", null, "expired"]]);
+    const back = reduceStream("cards_subscribe", pinned, [{ seq: 2, event: { type: "added", card: card("x", 2) } }]);
+    expect(back.visible.map((c) => [c.id, c.number])).toEqual([["x", 2]]);
+    expect(back.earlier.map((c) => c.id)).toEqual(["old"]);
+    const earlierPin = reduceStream("cards_subscribe", back, [{ seq: 3, event: { type: "removed", card_id: "old", state: "pinned" } }]);
+    expect(earlierPin.earlier.map((c) => [c.id, c.state])).toEqual([["old", "pinned"]]);
+    expect(earlierPin.visible.map((c) => c.id)).toEqual(["x"]);
+  });
+
   it("cards: applied as the core sent them", () => {
     const card = (id: string, state = "shown") =>
       ({ id, state, merged_agents: [] }) as unknown as CardView;

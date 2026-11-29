@@ -103,23 +103,23 @@ Success criteria: at most three numbered cards, no replacement under the pointer
 - Reload or stream gap: the bridge reads a fresh snapshot rather than making up card positions
 
 **Steps**:
-1. [ ] - `p1` - UI: with the copilot flag on and a call id, subscribe through `cards_subscribe`; apply `visible`, `earlier`, `pinned`, `status` and `last_seq` - `inst-subscribe`
-2. [ ] - `p1` - Algorithm: reconcile the snapshot and Channel through `cpt-noter-algo-ui-copilot-card-stream` - `inst-reconcile`
-3. [ ] - `p1` - UI: render newest first, with stable core numbers; **Council · 6 agents**, or **Copilot** and no agent badges with one agent - `inst-render`
-4. [ ] - `p1` - User hovers, focuses or expands a card with click, Return or Space - `inst-user-hold`
-5. [ ] - `p1` - API: `card_set_held` with its id and wanted held state; keep it held until hover, focus and expansion have all ended - `inst-hold`
-6. [ ] - `p1` - UI: while the stack is hovered or the panel is key, show queued arrivals as a pluralised pill; clicking it or leaving the stack admits waiting, unexpired cards - `inst-queue`
-7. [ ] - `p1` - UI: expansion shows the source quote, speaker and time, **Why now:**, merged agents as text, **Useful**, **Not Useful**, and **Copy** on Answer cards - `inst-expand`
-8. [ ] - `p1` - User rates the card; API: `card_rate` with useful, not useful or null to clear the rating; show **Thanks · marked useful** or **Marked unhelpful** - `inst-rate`
-9. [ ] - `p1` - User copies an Answer; UI: copy plain text and show **Copied** for 2 s; a source opens the existing evidence preview without moving focus to the main window - `inst-copy-source`
-10. [ ] - `p1` - User opens the agent badge menu; **Mute Architect for This Call** calls `copilot_mute_agent` with wanted muted true; **Open Agent Settings** navigates to Agents with that agent selected - `inst-agent-menu`
-11. [ ] - `p1` - User opens **Earlier cards**; UI: read-only cards with outcomes and a separate **Pin** action, using the pin flow and the contract limitation in section 7 - `inst-earlier`
+1. [x] - `p1` - UI: with the copilot flag on and a call id, subscribe through `cards_subscribe`; apply `visible`, `earlier`, `pinned`, `status` and `last_seq` - `inst-subscribe`
+2. [x] - `p1` - Algorithm: reconcile the snapshot and Channel through `cpt-noter-algo-ui-copilot-card-stream` - `inst-reconcile`
+3. [x] - `p1` - UI: render newest first, with stable core numbers; **Council · 6 agents**, or **Copilot** and no agent badges with one agent - `inst-render`
+4. [x] - `p1` - User hovers, focuses or expands a card with click, Return or Space - `inst-user-hold`
+5. [x] - `p1` - API: `card_set_held` with its id and wanted held state; keep it held until hover, focus and expansion have all ended - `inst-hold`
+6. [x] - `p1` - UI: while the stack is hovered or the panel is key, show queued arrivals as a pluralised pill; clicking it or leaving the stack admits waiting, unexpired cards - `inst-queue`
+7. [x] - `p1` - UI: expansion shows the source quote, speaker and time, **Why now:**, merged agents as text, **Useful**, **Not Useful**, and **Copy** on Answer cards - `inst-expand`
+8. [x] - `p1` - User rates the card; API: `card_rate` with useful, not useful or null to clear the rating; show **Thanks · marked useful** or **Marked unhelpful** - `inst-rate`
+9. [x] - `p1` - User copies an Answer; UI: copy plain text and show **Copied** for 2 s; a source opens the existing evidence preview without moving focus to the main window - `inst-copy-source`
+10. [x] - `p1` - User opens the agent badge menu; **Mute Architect for This Call** calls `copilot_mute_agent` with wanted muted true; **Open Agent Settings** navigates to Agents with that agent selected - `inst-agent-menu`
+11. [x] - `p1` - User opens **Earlier cards**; UI: read-only cards with outcomes and a separate **Pin** action, using the pin flow and the contract limitation in section 7 - `inst-earlier`
 12. [ ] - `p1` - User opens Call page › **Agent Reviews**; UI: reuse the read-only card and static badge for **Cards from this call**, from core-owned stored data; section 7 records the missing read path - `inst-stored`
-13. [ ] - `p1` - **RETURN** a live or stored card surface with its source and outcome - `inst-return-read`
+13. [x] - `p1` - **RETURN** a live or stored card surface with its source and outcome - `inst-return-read`
 
 ### Pin, dismiss and undo a card
 
-- [ ] `p5` - **ID**: `cpt-noter-flow-ui-copilot-card-action`
+- [x] `p5` - **ID**: `cpt-noter-flow-ui-copilot-card-action`
 
 **Actor**: Primary user
 
@@ -133,21 +133,21 @@ Success criteria: at most three numbered cards, no replacement under the pointer
 - `card_gone` or `undo_expired`: show the named status and reconcile; no invented item or automatic retry
 
 **Steps**:
-1. [ ] - `p1` - User presses a registered global card key or clicks **Pin**, **Pin as Action Item** or **Dismiss** - `inst-user-action`
-2. [ ] - `p1` - **IF** a global key is used: core resolves the number to the card id and sends `key_feedback`; the UI does not send the same action again - `inst-global`
-3. [ ] - `p1` - **IF** a button or panel-local key is used: API `card_pin` or `card_dismiss` for the displayed id; Catch-up offers **Dismiss** only - `inst-local`
-4. [ ] - `p1` - UI: apply the returned card and item by identity; a pinned card leaves the stack and its accepted item enters the pinned list, never twice when the Channel repeats the update - `inst-apply`
-5. [ ] - `p1` - UI: show pin feedback for 3 s, with **Undo** ⌃⌥⌘Z; announce **Pinned card 2** through the native path when the panel is not key - `inst-feedback`
-6. [ ] - `p1` - User chooses **Undo**, or ⌘Z while the panel is key; API: `card_undo_last` with the call id within the core's 30-second window; the global undo key is handled by the core - `inst-undo`
-7. [ ] - `p1` - User opens the pinned popover; **Edit** delegates to the item editor and **Unpin** calls `card_unpin` with the associated card id - `inst-pinned`
-8. [ ] - `p1` - **IF** the card is carry-forward: **Yes, Landed**, **Keep Open** or **Reopen** delegates to the item's handoff-answer or reopen flow; show **Marked as landed**, **Kept open** or **Reopened** only after success - `inst-carry`
-9. [ ] - `p1` - **IF** the core reports no card for a number: show **No card 3** for 2 s without changing cards or undo history - `inst-no-card`
-10. [ ] - `p1` - **IF** a key conflicts: report it once per capture and open Settings › Hotkeys › **Card keys during calls** from **Change…** - `inst-conflict-key`
-11. [ ] - `p1` - **RETURN** the core's cards, pins and accepted items with the call app's focus preserved - `inst-return-action`
+1. [x] - `p1` - User presses a registered global card key or clicks **Pin**, **Pin as Action Item** or **Dismiss** - `inst-user-action`
+2. [x] - `p1` - **IF** a global key is used: core resolves the number to the card id and sends `key_feedback`; the UI does not send the same action again - `inst-global`
+3. [x] - `p1` - **IF** a button or panel-local key is used: API `card_pin` or `card_dismiss` for the displayed id; Catch-up offers **Dismiss** only - `inst-local`
+4. [x] - `p1` - UI: apply the returned card and item by identity; a pinned card leaves the stack and its accepted item enters the pinned list, never twice when the Channel repeats the update - `inst-apply`
+5. [x] - `p1` - UI: show pin feedback for 3 s, with **Undo** ⌃⌥⌘Z; announce **Pinned card 2** through the native path when the panel is not key - `inst-feedback`
+6. [x] - `p1` - User chooses **Undo**, or ⌘Z while the panel is key; API: `card_undo_last` with the call id within the core's 30-second window; the global undo key is handled by the core - `inst-undo`
+7. [x] - `p1` - User opens the pinned popover; **Edit** delegates to the item editor and **Unpin** calls `card_unpin` with the associated card id - `inst-pinned`
+8. [x] - `p1` - **IF** the card is carry-forward: **Yes, Landed**, **Keep Open** or **Reopen** delegates to the item's handoff-answer or reopen flow; show **Marked as landed**, **Kept open** or **Reopened** only after success - `inst-carry`
+9. [x] - `p1` - **IF** the core reports no card for a number: show **No card 3** for 2 s without changing cards or undo history - `inst-no-card`
+10. [x] - `p1` - **IF** a key conflicts: report it once per capture and open Settings › Hotkeys › **Card keys during calls** from **Change…** - `inst-conflict-key`
+11. [x] - `p1` - **RETURN** the core's cards, pins and accepted items with the call app's focus preserved - `inst-return-action`
 
 ### Catch up and ask about this call
 
-- [ ] `p5` - **ID**: `cpt-noter-flow-ui-copilot-catch-up-ask`
+- [x] `p5` - **ID**: `cpt-noter-flow-ui-copilot-catch-up-ask`
 
 **Actor**: Primary user
 
@@ -160,18 +160,18 @@ Success criteria: at most three numbered cards, no replacement under the pointer
 - `copilot_off`, `not_recording`, `runtime_unavailable` or retryable failure: show the state or inline error and preserve the question; do not send again automatically
 
 **Steps**:
-1. [ ] - `p1` - User requests catch-up from the strip, menu bar or global key; the corresponding core path calls `copilot_catch_up` with the call id once - `inst-catch-up`
-2. [ ] - `p1` - UI: a solicited Catch-up arrives on top immediately, including while arrivals are held; show the latest confirmed lines while it streams - `inst-partial`
-3. [ ] - `p1` - UI: replace the partial text with the short summary, **Being asked now** and this-call source as updates arrive - `inst-complete`
-4. [ ] - `p1` - **IF** the floating panel was collapsed: temporarily expand it for the requested card and return to the strip when that card is dismissed - `inst-temporary`
-5. [ ] - `p1` - User opens **Ask…**; UI: make the panel key for typing and focus the question field - `inst-ask-field`
-6. [ ] - `p1` - User enters a nonblank question and presses Return; API: `copilot_ask_about_call` with call id and question - `inst-ask-send`
-7. [ ] - `p1` - UI: show the solicited Answer first, with the question in quotes and its provenance; **Esc** closes the topmost expansion or field, then returns focus to the call app - `inst-answer`
-8. [ ] - `p1` - **RETURN** the solicited card, exempt from unsolicited arrival rate and late-drop limits - `inst-return-asked`
+1. [x] - `p1` - User requests catch-up from the strip, menu bar or global key; the corresponding core path calls `copilot_catch_up` with the call id once - `inst-catch-up`
+2. [x] - `p1` - UI: a solicited Catch-up arrives on top immediately, including while arrivals are held; show the latest confirmed lines while it streams - `inst-partial`
+3. [x] - `p1` - UI: replace the partial text with the short summary, **Being asked now** and this-call source as updates arrive - `inst-complete`
+4. [x] - `p1` - **IF** the floating panel was collapsed: temporarily expand it for the requested card and return to the strip when that card is dismissed - `inst-temporary`
+5. [x] - `p1` - User opens **Ask…**; UI: make the panel key for typing and focus the question field - `inst-ask-field`
+6. [x] - `p1` - User enters a nonblank question and presses Return; API: `copilot_ask_about_call` with call id and question - `inst-ask-send`
+7. [x] - `p1` - UI: show the solicited Answer first, with the question in quotes and its provenance; **Esc** closes the topmost expansion or field, then returns focus to the call app - `inst-answer`
+8. [x] - `p1` - **RETURN** the solicited card, exempt from unsolicited arrival rate and late-drop limits - `inst-return-asked`
 
 ### Mute and read degraded states
 
-- [ ] `p5` - **ID**: `cpt-noter-flow-ui-copilot-mute-status`
+- [x] `p5` - **ID**: `cpt-noter-flow-ui-copilot-mute-status`
 
 **Actor**: Primary user
 
@@ -184,15 +184,15 @@ Success criteria: at most three numbered cards, no replacement under the pointer
 - Runtime fallback: **Switched to local · trying Claude again in 10 min**; no transcript gap
 
 **Steps**:
-1. [ ] - `p1` - User chooses a mute scope in the header or native menu, or presses ⌃⌥⌘K; API: `copilot_mute` with the call id and wanted scope, using ten minutes for the timed action - `inst-mute`
-2. [ ] - `p1` - UI: apply returned `CopilotStatus` and later higher-version `copilot:status`; hide cards, number badges and legend, and show the mute banner with **Unmute** - `inst-muted`
-3. [ ] - `p1` - UI: the collapsed strip reads **Copilot muted**; the menu has **Unmute** above the mute submenu; native card keys are released by the core - `inst-muted-surfaces`
-4. [ ] - `p1` - User selects **Unmute**; API: `copilot_mute` with off scope; a timed mute also clears when the core reports its expiry - `inst-unmute`
-5. [ ] - `p1` - Algorithm: present mode, budget and key availability with `cpt-noter-algo-ui-copilot-status` - `inst-status`
-6. [ ] - `p1` - **IF** the cap is reached: show **Copilot paused: budget** and **Raise Cap to $2**; user action calls `copilot_raise_budget` with call id and the higher cap - `inst-cap`
-7. [ ] - `p1` - **IF** the cap change succeeds: show **Cap raised to $2 for this call** and resume listening from returned state - `inst-cap-raised`
-8. [ ] - `p1` - User chooses **Make This Call Sensitive** through the call-window feature; `capture_set_sensitive` makes the mode **Sensitive · local** and the strip says **From now on, nothing from this call leaves this Mac.** - `inst-sensitive`
-9. [ ] - `p1` - **RETURN** the current copilot state without changing capture or transcript state - `inst-return-status`
+1. [x] - `p1` - User chooses a mute scope in the header or native menu, or presses ⌃⌥⌘K; API: `copilot_mute` with the call id and wanted scope, using ten minutes for the timed action - `inst-mute`
+2. [x] - `p1` - UI: apply returned `CopilotStatus` and later higher-version `copilot:status`; hide cards, number badges and legend, and show the mute banner with **Unmute** - `inst-muted`
+3. [x] - `p1` - UI: the collapsed strip reads **Copilot muted**; the menu has **Unmute** above the mute submenu; native card keys are released by the core - `inst-muted-surfaces`
+4. [x] - `p1` - User selects **Unmute**; API: `copilot_mute` with off scope; a timed mute also clears when the core reports its expiry - `inst-unmute`
+5. [x] - `p1` - Algorithm: present mode, budget and key availability with `cpt-noter-algo-ui-copilot-status` - `inst-status`
+6. [x] - `p1` - **IF** the cap is reached: show **Copilot paused: budget** and **Raise Cap to $2**; user action calls `copilot_raise_budget` with call id and the higher cap - `inst-cap`
+7. [x] - `p1` - **IF** the cap change succeeds: show **Cap raised to $2 for this call** and resume listening from returned state - `inst-cap-raised`
+8. [x] - `p1` - User chooses **Make This Call Sensitive** through the call-window feature; `capture_set_sensitive` makes the mode **Sensitive · local** and the strip says **From now on, nothing from this call leaves this Mac.** - `inst-sensitive`
+9. [x] - `p1` - **RETURN** the current copilot state without changing capture or transcript state - `inst-return-status`
 
 ### Change context chips
 
@@ -218,89 +218,89 @@ Success criteria: at most three numbered cards, no replacement under the pointer
 
 ### Reconcile the card stream
 
-- [ ] `p5` - **ID**: `cpt-noter-algo-ui-copilot-card-stream`
+- [x] `p5` - **ID**: `cpt-noter-algo-ui-copilot-card-stream`
 
 **Input**: `CardsSnapshot`, ordered `CardMsg`, command results, panel hover/focus and layout
 
 **Output**: cards by id, visible order and numbers, earlier cards, pins, held count and paint reports
 
 **Steps**:
-1. [ ] - `p1` - Bridge: buffer Channel messages around the snapshot, discard duplicate sequence numbers and apply consecutive messages after `last_seq`; a gap starts snapshot recovery - `inst-sequence`
-2. [ ] - `p1` - **FOR EACH** accepted message: match its event - `inst-message`
-   1. [ ] - `p1` - **IF** added or updated: replace the card by id; respect queued, streaming, held and pinned states and its assigned number - `inst-upsert`
-   2. [ ] - `p1` - **IF** removed or expired: remove it from visible order, retain its known content with outcome in earlier cards, and free its number - `inst-remove`
-   3. [ ] - `p1` - **IF** merged: replace merged-agent text on the existing card without adding another badge - `inst-merge`
-   4. [ ] - `p1` - **IF** dropped late: do not render or announce a card - `inst-late`
-   5. [ ] - `p1` - **IF** key feedback or status: apply action feedback or the highest-version copilot state - `inst-other`
-3. [ ] - `p1` - UI: queue unsolicited arrivals while stack hover or panel key holds the stack; never evict a hovered, focused or expanded card; solicited cards take the top available place immediately - `inst-held-arrivals`
-4. [ ] - `p1` - UI: show at most three active cards, with 1 below 380 pt, 2 at 380–599 pt and 3 from 600 pt in the floating panel; **1 more** reveals the rest without growing on arrival - `inst-capacity`
-5. [ ] - `p1` - **FOR EACH** newly painted live card: call `card_shown` with id and actual paint timestamp, once for that presentation; queued and compact-hidden cards are not yet shown - `inst-painted`
-6. [ ] - `p1` - UI: announce type, agent and first sentence up to 100 characters politely; while held, announce the waiting count once; use a live region only when key, native announcement otherwise - `inst-announce`
-7. [ ] - `p1` - UI: update age text from `created_at`, secondary body colour from 60 s; expiry comes from the core, not the age timer - `inst-age`
-8. [ ] - `p1` - **IF** call id changes or the tree unmounts: release holds, unsubscribe and discard old-call messages; a layout change keeps the same store and subscription - `inst-cleanup`
-9. [ ] - `p1` - **RETURN** the reconciled view, preserving pins and numbers on reload from a new snapshot - `inst-return-stream`
+1. [x] - `p1` - Bridge: buffer Channel messages around the snapshot, discard duplicate sequence numbers and apply consecutive messages after `last_seq`; a gap starts snapshot recovery - `inst-sequence`
+2. [x] - `p1` - **FOR EACH** accepted message: match its event - `inst-message`
+   1. [x] - `p1` - **IF** added or updated: replace the card by id; respect queued, streaming, held and pinned states and its assigned number - `inst-upsert`
+   2. [x] - `p1` - **IF** removed or expired: remove it from visible order, retain its known content with outcome in earlier cards, and free its number - `inst-remove`
+   3. [x] - `p1` - **IF** merged: replace merged-agent text on the existing card without adding another badge - `inst-merge`
+   4. [x] - `p1` - **IF** dropped late: do not render or announce a card - `inst-late`
+   5. [x] - `p1` - **IF** key feedback or status: apply action feedback or the highest-version copilot state - `inst-other`
+3. [x] - `p1` - UI: queue unsolicited arrivals while stack hover or panel key holds the stack; never evict a hovered, focused or expanded card; solicited cards take the top available place immediately - `inst-held-arrivals`
+4. [x] - `p1` - UI: show at most three active cards, with 1 below 380 pt, 2 at 380–599 pt and 3 from 600 pt in the floating panel; **1 more** reveals the rest without growing on arrival - `inst-capacity`
+5. [x] - `p1` - **FOR EACH** newly painted live card: call `card_shown` with id and actual paint timestamp, once for that presentation; queued and compact-hidden cards are not yet shown - `inst-painted`
+6. [x] - `p1` - UI: announce type, agent and first sentence up to 100 characters politely; while held, announce the waiting count once; use a live region only when key, native announcement otherwise - `inst-announce`
+7. [x] - `p1` - UI: update age text from `created_at`, secondary body colour from 60 s; expiry comes from the core, not the age timer - `inst-age`
+8. [x] - `p1` - **IF** call id changes or the tree unmounts: release holds, unsubscribe and discard old-call messages; a layout change keeps the same store and subscription - `inst-cleanup`
+9. [x] - `p1` - **RETURN** the reconciled view, preserving pins and numbers on reload from a new snapshot - `inst-return-stream`
 
 ### Present copilot status
 
-- [ ] `p5` - **ID**: `cpt-noter-algo-ui-copilot-status`
+- [x] `p5` - **ID**: `cpt-noter-algo-ui-copilot-status`
 
 **Input**: current `CopilotStatus`, capture, presenting state, panel-key state and hotkey settings
 
 **Output**: header, banner, listening line, budget, legend and collapsed card line
 
 **Steps**:
-1. [ ] - `p1` - **IF** flag off: omit council column, budget, pins and catch-up; transcript fills the window - `inst-flag`
-2. [ ] - `p1` - **ELSE IF** muted: hide cards and show the mute banner with **Unmute**, retaining the prototype's listening line; collapsed view says **Copilot muted** - `inst-mute-view`
-3. [ ] - `p1` - **ELSE IF** sensitive with no local model: show **Sensitive · local** and the off message in banner and stack, without the listening line - `inst-sensitive-off`
-4. [ ] - `p1` - **ELSE**: show current cards or the listening line, with the effective mode; show local-fallback or budget banner when supplied - `inst-running`
-5. [ ] - `p1` - UI: format spend and cap in locale currency, warning at near-cap state; an account's usage limits are not invented dollar charges - `inst-budget`
-6. [ ] - `p1` - **IF** keys are registered and Noter is visible: derive legend and help tags from Settings, remove conflicting chords, add dismiss chords only when enabled; panel-local chords use ⌘ and ⌘⇧ - `inst-keys`
-7. [ ] - `p1` - **ELSE**: hide legend and number badges together - `inst-no-keys`
-8. [ ] - `p1` - **RETURN** consistent status across dedicated, floating, collapsed and native menu surfaces - `inst-return-status-view`
+1. [x] - `p1` - **IF** flag off: omit council column, budget, pins and catch-up; transcript fills the window - `inst-flag`
+2. [x] - `p1` - **ELSE IF** muted: hide cards and show the mute banner with **Unmute**, retaining the prototype's listening line; collapsed view says **Copilot muted** - `inst-mute-view`
+3. [x] - `p1` - **ELSE IF** sensitive with no local model: show **Sensitive · local** and the off message in banner and stack, without the listening line - `inst-sensitive-off`
+4. [x] - `p1` - **ELSE**: show current cards or the listening line, with the effective mode; show local-fallback or budget banner when supplied - `inst-running`
+5. [x] - `p1` - UI: format spend and cap in locale currency, warning at near-cap state; an account's usage limits are not invented dollar charges - `inst-budget`
+6. [x] - `p1` - **IF** keys are registered and Noter is visible: derive legend and help tags from Settings, remove conflicting chords, add dismiss chords only when enabled; panel-local chords use ⌘ and ⌘⇧ - `inst-keys`
+7. [x] - `p1` - **ELSE**: hide legend and number badges together - `inst-no-keys`
+8. [x] - `p1` - **RETURN** consistent status across dedicated, floating, collapsed and native menu surfaces - `inst-return-status-view`
 
 ## 4. States (CDSL)
 
 ### Card lifecycle
 
-- [ ] `p5` - **ID**: `cpt-noter-state-ui-copilot-card`
+- [x] `p5` - **ID**: `cpt-noter-state-ui-copilot-card`
 
 **States**: QUEUED, STREAMING, SHOWN, HELD, PINNED, DISMISSED, EXPIRED
 
 **Initial State**: supplied by snapshot or added event
 
 **Transitions**:
-1. [ ] - `p1` - **FROM** QUEUED **TO** STREAMING **WHEN** the core admits a partial card after the hold ends - `inst-admit-partial`
-2. [ ] - `p1` - **FROM** QUEUED **TO** SHOWN **WHEN** a complete waiting card is admitted - `inst-admit-complete`
-3. [ ] - `p1` - **FROM** STREAMING **TO** SHOWN **WHEN** its complete update arrives - `inst-streamed`
-4. [ ] - `p1` - **FROM** SHOWN **TO** HELD **WHEN** hover, focus or expansion starts - `inst-held`
-5. [ ] - `p1` - **FROM** HELD **TO** SHOWN **WHEN** all three hold reasons end and the core releases the card - `inst-release`
-6. [ ] - `p1` - **FROM** SHOWN, STREAMING or HELD **TO** PINNED **WHEN** the core accepts pin; Catch-up has no pin action - `inst-pin`
-7. [ ] - `p1` - **FROM** SHOWN, STREAMING or HELD **TO** DISMISSED **WHEN** the core accepts dismiss - `inst-dismiss`
-8. [ ] - `p1` - **FROM** QUEUED, STREAMING or SHOWN **TO** EXPIRED **WHEN** core expiry, topic change or late removal arrives; a held card stays until released - `inst-expire`
-9. [ ] - `p1` - **FROM** PINNED **TO** SHOWN **WHEN** successful unpin returns a shown card - `inst-unpin`
-10. [ ] - `p1` - **FROM** PINNED or DISMISSED **TO** SHOWN or HELD **WHEN** the core accepts undo within 30 s and returns that restored state - `inst-undo`
+1. [x] - `p1` - **FROM** QUEUED **TO** STREAMING **WHEN** the core admits a partial card after the hold ends - `inst-admit-partial`
+2. [x] - `p1` - **FROM** QUEUED **TO** SHOWN **WHEN** a complete waiting card is admitted - `inst-admit-complete`
+3. [x] - `p1` - **FROM** STREAMING **TO** SHOWN **WHEN** its complete update arrives - `inst-streamed`
+4. [x] - `p1` - **FROM** SHOWN **TO** HELD **WHEN** hover, focus or expansion starts - `inst-held`
+5. [x] - `p1` - **FROM** HELD **TO** SHOWN **WHEN** all three hold reasons end and the core releases the card - `inst-release`
+6. [x] - `p1` - **FROM** SHOWN, STREAMING or HELD **TO** PINNED **WHEN** the core accepts pin; Catch-up has no pin action - `inst-pin`
+7. [x] - `p1` - **FROM** SHOWN, STREAMING or HELD **TO** DISMISSED **WHEN** the core accepts dismiss - `inst-dismiss`
+8. [x] - `p1` - **FROM** QUEUED, STREAMING or SHOWN **TO** EXPIRED **WHEN** core expiry, topic change or late removal arrives; a held card stays until released - `inst-expire`
+9. [x] - `p1` - **FROM** PINNED **TO** SHOWN **WHEN** successful unpin returns a shown card - `inst-unpin`
+10. [x] - `p1` - **FROM** PINNED or DISMISSED **TO** SHOWN or HELD **WHEN** the core accepts undo within 30 s and returns that restored state - `inst-undo`
 
 ### Copilot surface
 
-- [ ] `p5` - **ID**: `cpt-noter-state-ui-copilot-surface`
+- [x] `p5` - **ID**: `cpt-noter-state-ui-copilot-surface`
 
 **States**: FLAG_OFF, LISTENING, ACTIVE, MUTED, BUDGET_PAUSED, SENSITIVE_OFF, NO_RUNTIME, ENDED
 
 **Initial State**: current snapshot status
 
 **Transitions**:
-1. [ ] - `p1` - **FROM** FLAG_OFF **TO** LISTENING **WHEN** the core enables the flag for a running call - `inst-enabled`
-2. [ ] - `p1` - **FROM** LISTENING **TO** ACTIVE **WHEN** the first visible card arrives - `inst-first-card`
-3. [ ] - `p1` - **FROM** ACTIVE **TO** LISTENING **WHEN** the last visible card leaves - `inst-empty`
-4. [ ] - `p1` - **FROM** LISTENING or ACTIVE **TO** MUTED **WHEN** core mute state is set - `inst-muted`
-5. [ ] - `p1` - **FROM** MUTED **TO** ACTIVE or LISTENING **WHEN** unmute or timed expiry returns the retained cards or an empty stack - `inst-unmuted`
-6. [ ] - `p1` - **FROM** LISTENING or ACTIVE **TO** BUDGET_PAUSED **WHEN** the budget reaches its cap - `inst-cap-reached`
-7. [ ] - `p1` - **FROM** BUDGET_PAUSED **TO** LISTENING or ACTIVE **WHEN** the core resumes under a raised cap - `inst-cap-resume`
-8. [ ] - `p1` - **FROM** LISTENING, ACTIVE or BUDGET_PAUSED **TO** SENSITIVE_OFF **WHEN** a sensitive call has no local runtime - `inst-local-missing`
-9. [ ] - `p1` - **FROM** LISTENING or ACTIVE **TO** NO_RUNTIME **WHEN** the core reports no usable runtime; show the shared degraded-state reason and Settings fix - `inst-no-runtime`
-10. [ ] - `p1` - **FROM** SENSITIVE_OFF or NO_RUNTIME **TO** LISTENING **WHEN** a permitted runtime becomes available - `inst-runtime-back`
-11. [ ] - `p1` - **FROM** any live state **TO** FLAG_OFF **WHEN** the core disables the flag - `inst-disabled`
-12. [ ] - `p1` - **FROM** any live state **TO** ENDED **WHEN** the call stream ends; retain stored outcomes - `inst-ended`
+1. [x] - `p1` - **FROM** FLAG_OFF **TO** LISTENING **WHEN** the core enables the flag for a running call - `inst-enabled`
+2. [x] - `p1` - **FROM** LISTENING **TO** ACTIVE **WHEN** the first visible card arrives - `inst-first-card`
+3. [x] - `p1` - **FROM** ACTIVE **TO** LISTENING **WHEN** the last visible card leaves - `inst-empty`
+4. [x] - `p1` - **FROM** LISTENING or ACTIVE **TO** MUTED **WHEN** core mute state is set - `inst-muted`
+5. [x] - `p1` - **FROM** MUTED **TO** ACTIVE or LISTENING **WHEN** unmute or timed expiry returns the retained cards or an empty stack - `inst-unmuted`
+6. [x] - `p1` - **FROM** LISTENING or ACTIVE **TO** BUDGET_PAUSED **WHEN** the budget reaches its cap - `inst-cap-reached`
+7. [x] - `p1` - **FROM** BUDGET_PAUSED **TO** LISTENING or ACTIVE **WHEN** the core resumes under a raised cap - `inst-cap-resume`
+8. [x] - `p1` - **FROM** LISTENING, ACTIVE or BUDGET_PAUSED **TO** SENSITIVE_OFF **WHEN** a sensitive call has no local runtime - `inst-local-missing`
+9. [x] - `p1` - **FROM** LISTENING or ACTIVE **TO** NO_RUNTIME **WHEN** the core reports no usable runtime; show the shared degraded-state reason and Settings fix - `inst-no-runtime`
+10. [x] - `p1` - **FROM** SENSITIVE_OFF or NO_RUNTIME **TO** LISTENING **WHEN** a permitted runtime becomes available - `inst-runtime-back`
+11. [x] - `p1` - **FROM** any live state **TO** FLAG_OFF **WHEN** the core disables the flag - `inst-disabled`
+12. [x] - `p1` - **FROM** any live state **TO** ENDED **WHEN** the call stream ends; retain stored outcomes - `inst-ended`
 
 Switched-to-local is a mode of LISTENING or ACTIVE; holds, key availability and presenting are independent of generation state. Status events always determine the final state when mute, budget and privacy conditions overlap.
 
@@ -308,7 +308,7 @@ Switched-to-local is a mode of LISTENING or ACTIVE; holds, key availability and 
 
 ### Cards, sources and outcomes
 
-- [ ] `p5` - **ID**: `cpt-noter-dod-ui-copilot-cards`
+- [x] `p5` - **ID**: `cpt-noter-dod-ui-copilot-cards`
 
 The system **MUST** render all six card kinds, partial provenance (**Finding the source…**), model guesses (**Model guess · unverified**), merged agents, age, evidence, feedback and read-only outcomes with the prototype's data attributes and styles. It must preserve core identity and numbers across layouts and reload, hold cards while read, and report actual paints. Contract gaps listed in section 7 must be resolved through the protocol owner before affected paths can pass M4 acceptance.
 
@@ -327,7 +327,7 @@ The system **MUST** render all six card kinds, partial provenance (**Finding the
 
 ### Card actions and requested help
 
-- [ ] `p5` - **ID**: `cpt-noter-dod-ui-copilot-actions`
+- [x] `p5` - **ID**: `cpt-noter-dod-ui-copilot-actions`
 
 The system **MUST** pin exactly one accepted item per successful action, dismiss and undo with core results, show key conflicts and empty-number feedback, provide the pinned popover and carry-forward actions, and bring solicited cards to the top. Global keys and menu actions must leave focus in the call app; typing **Ask…** is the deliberate key-window path.
 
@@ -343,7 +343,7 @@ The system **MUST** pin exactly one accepted item per successful action, dismiss
 
 ### Mute, budget and flag layouts
 
-- [ ] `p5` - **ID**: `cpt-noter-dod-ui-copilot-status`
+- [x] `p5` - **ID**: `cpt-noter-dod-ui-copilot-status`
 
 The system **MUST** mirror wanted mute scope, per-agent mute, effective mode and budget across the call layouts and native menu, release the legend and badges with the card keys, show local-only or off state for sensitive calls, and keep the transcript usable with the flag off. Muting and budget exhaustion must never pause capture.
 

@@ -75,7 +75,9 @@ async function markMoment(page: Page): Promise<string[]> {
   return marks(page).allInnerTexts();
 }
 const keptMarks = (page: Page, before: string[]) => expect(marks(page)).toHaveText(before, { useInnerText: true });
-const startLive = (page: Page, world: (w: Parameters<typeof W.idle>[0]) => void = () => {}) => openWindow(page, "call-screen", { world });
+// The copilot-off layout of M1 (the fake's fixture has the flag on; the M4 council is m4-copilot-ui's).
+const copilotOff = (world: (w: Parameters<typeof W.idle>[0]) => void) => (w: Parameters<typeof W.idle>[0]) => (FAKE && W.copilotOff(w), world(w));
+const startLive = (page: Page, world: (w: Parameters<typeof W.idle>[0]) => void = () => {}) => openWindow(page, "call-screen", { world: copilotOff(world) });
 
 test.describe("cpt-noter-seq-call-screen-recover-capture", () => {
   test("UI — happy path: Slack is also playing audio — Exclude Slack closes the banner, the transcript carries on", async ({ page }) => {
@@ -565,7 +567,7 @@ test.describe("cpt-noter-seq-menu-bar-control-recording", () => {
 });
 
 test.describe("cpt-noter-flow-ui-dialogs-host-inline-confirm", () => {
-  const nothingHeard = (w: Parameters<typeof W.idle>[0]) => W.notice(w, { type: "nothing_heard", since: Date.now() - 5 * W.MIN });
+  const nothingHeard = copilotOff((w: Parameters<typeof W.idle>[0]) => W.notice(w, { type: "nothing_heard", since: Date.now() - 5 * W.MIN }));
 
   test("UI — happy path (cpt-noter-seq-call-screen-recover-capture, Empty — Nothing heard yet): Discard Recording asks inline, Back has focus, Discard sends capture_discard, no alert", async ({ page }) => {
     await watchAlerts(page);

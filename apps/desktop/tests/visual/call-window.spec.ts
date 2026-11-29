@@ -14,7 +14,8 @@ const FLOATING = { width: 420, height: 560 };
 
 async function shot(page: Page, name: string, world: (w: World) => void = () => {}, win: Win = {}) {
   await page.setViewportSize(win.layout === "floating" ? (win.collapsed ? { width: 420, height: 56 } : FLOATING) : DEDICATED);
-  await openWindow(page, "call-screen", { world: (w) => { world(w); w.live_script = []; } });
+  // the M1 copilot-off layout (the fixture world has the flag on; the council column is copilot.spec.ts's)
+  await openWindow(page, "call-screen", { world: (w) => { W.copilotOff(w); world(w); w.live_script = []; } });
   if (Object.keys(win).length)
     await page.evaluate((p) => {
       const f = (globalThis as unknown as { __noterFake: { callWindow: object; publish(e: string): void } }).__noterFake;
@@ -59,6 +60,7 @@ test.describe("cpt-noter-dod-ui-call-window-capture capture notices and the clos
   test("nothing-heard: the waiting transcript and recovery notice", async ({ page }) => {
     await page.setViewportSize(DEDICATED);
     await openWindow(page, "call-screen", { world: (w) => {
+      W.copilotOff(w);
       w.live_script = [];
       W.notice(w, { type: "nothing_heard", since: NOW - 5 * W.MIN });
       const transcript = w.transcripts.find((item) => item.call_id === live)!;

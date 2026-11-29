@@ -22,7 +22,7 @@ import { dbToLevel } from "../first-run/self-test";
 import { capsOf, spokenChord } from "../settings/accelerator";
 import { elapsedSeconds, receivedAtOf } from "../shell/live-row";
 import { modeChangeAnnouncement, modeIndicator, type ModeState } from "../shell/mode-indicator";
-import { MODE_MSG } from "../shell/mode-indicator-view";
+import { MODE_MSG, ModeIndicator } from "../shell/mode-indicator-view";
 import { leaveTimer, tickWhile } from "../shell/shell-effects";
 import { captureAnnouncements, captureView, closingTitle, degradedBanners, failureAnnouncements, indicatorStatus, layoutRegions, layoutState, pausedMinutes, stopped, windowState, type BannerHandlers, type Seen } from "./model";
 import { CaptureNotice, ClosingState, type NoticeHandlers } from "./notice";
@@ -31,6 +31,8 @@ import { TranscriptBar, TranscriptLog, useTranscript } from "../transcript/hosts
 import { LanguageTag } from "../transcript/labels";
 import { langAttr, langName } from "../transcript/model";
 import { SpeakerRenamePopover } from "../speakers/SpeakerRenamePopover";
+import { bannerOf, CollapsedCardLine, CouncilColumn, FloatingCards, FloatingCouncilLine, PinnedButton, useCopilot } from "../copilot/Council";
+import { budgetText } from "../copilot/model";
 
 const NO_STATES: readonly DegradedState[] = [];
 const NO_IDS: ReadonlySet<string> = new Set();
@@ -55,6 +57,8 @@ const DEFAULT_KEYS: Partial<Record<HotkeyAction, string>> = {
   start_stop: "⌃⌥⌘R",
   open_call_screen: "⌃⌥⌘N",
   hide_for_presenting: "⌃⌥⌘0",
+  catch_me_up: "⌃⌥⌘C",
+  ask_about_call: "⌃⌥⌘A",
 };
 const live = (c: CaptureState | undefined) => !!c && (c.phase === "recording" || c.phase === "paused" || c.phase === "failed");
 /** Keep one Channel open while `on` holds: snapshot then stream; the cleanup ends it. */
@@ -84,6 +88,8 @@ function readWindowState(bridge: Bridge) {
 // @cpt-flow:cpt-noter-flow-ui-call-window-hide-reopen:p1
 // @cpt-flow:cpt-noter-flow-ui-call-window-controls:p1
 // @cpt-algo:cpt-noter-algo-ui-call-window-closing-state:p1
+// @cpt-flow:cpt-noter-flow-ui-copilot-catch-up-ask:p1
+// @cpt-flow:cpt-noter-flow-ui-copilot-mute-status:p1
 export function CallWindow({ bridge }: { bridge: Bridge }) {
   // @cpt-begin:cpt-noter-flow-ui-call-window-recover-capture:p1:inst-core-degraded
   // @cpt-begin:cpt-noter-flow-ui-call-window-stop-at-call-end:p1:inst-core-notice
@@ -193,6 +199,33 @@ export function CallWindow({ bridge }: { bridge: Bridge }) {
   }, [announce, cap, noticeSpoken]);
   // @cpt-end:cpt-noter-flow-ui-call-window-controls:p1:inst-store-capture
   // @cpt-end:cpt-noter-flow-ui-call-window-recover-capture:p1:inst-announce-failure
+
+  // the council column (copilot flag on): one hook for the window, so both layouts share its Channel
+  const copilot = useCopilot(bridge, {
+    callId,
+    live: !!cw && live(cap),
+    panelKey: cw?.key ?? false,
+    presenting,
+    feedback: setFeedback,
+    announce: (e) => void announce(e),
+  });
+  const announceCard = copilot.announce;
+  const council = copilot.surface !== "FLAG_OFF";
+  // @cpt-begin:cpt-noter-flow-ui-copilot-catch-up-ask:p1:inst-temporary
+  // a requested card expands a collapsed panel for itself, and the panel collapses again when that card goes
+  const solicited = copilot.visible.find((x) => x.solicited)?.id ?? null;
+  const expandedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (solicited && !expandedFor.current && bridge.store.getState().whole.callWindow?.collapsed) {
+      expandedFor.current = solicited;
+      void bridge.core.windowSetCollapsed({ collapsed: false });
+    } else if (expandedFor.current && solicited !== expandedFor.current) {
+      expandedFor.current = null;
+      void bridge.core.windowSetCollapsed({ collapsed: true });
+    }
+  }, [bridge, solicited]);
+  // @cpt-end:cpt-noter-flow-ui-copilot-catch-up-ask:p1:inst-temporary
+  const [asking, setAsking] = useState(false);
 
   // FP-R1: the title keeps 8 em; Move to Display 2, Collapse and the shield move into More, in that order, when it can't (issue 1186)
   const fpTitle = useRef<HTMLSpanElement>(null);
@@ -319,8 +352,10 @@ export function CallWindow({ bridge }: { bridge: Bridge }) {
   // @cpt-end:cpt-noter-flow-ui-call-window-controls:p1:inst-case-stop
   // @cpt-begin:cpt-noter-flow-ui-call-window-controls:p1:inst-case-sensitive
   const makeSensitive = async () => {
+    // @cpt-begin:cpt-noter-flow-ui-copilot-mute-status:p1:inst-sensitive
     const res = await run("capture_set_sensitive", () => bridge.core.captureSetSensitive({ ...id, sensitive: true }), capture);
     if (res.status === "ok") setFeedback({ text: t("cw.sensitive_done"), variant: "blind" });
+    // @cpt-end:cpt-noter-flow-ui-copilot-mute-status:p1:inst-sensitive
   };
   // @cpt-end:cpt-noter-flow-ui-call-window-controls:p1:inst-case-sensitive
   // @cpt-begin:cpt-noter-flow-ui-call-window-controls:p1:inst-case-layout
@@ -367,10 +402,15 @@ export function CallWindow({ bridge }: { bridge: Bridge }) {
     layoutRegions({
       layout,
       notice: !!noticeShown,
-      banners: bannerList.length > 0 || shareWarning,
+      banners: bannerList.length > 0 || shareWarning || (council && copilot.banner !== null),
       replaying,
+      council,
     }),
   );
+  const copilotBanner = council && bannerOf(copilot);
+  const copilotBannerEl = copilotBanner ? <InlineBanner banner={{ ...copilotBanner, compact: floating }} /> : null;
+  const councilMode = <ModeIndicator view={mode} variant={floating ? "floating" : "call-header"} />;
+  const budget = council && copilot.status ? budgetText(copilot.status) : null;
   const status = indicatorStatus(cap, degraded);
   const clock = callTime(elapsedSeconds(cap, receivedAt, Math.max(now, receivedAt)));
   const title = cap.title ?? "";
@@ -397,6 +437,19 @@ export function CallWindow({ bridge }: { bridge: Bridge }) {
         retry: busy("capture_resume_interrupted"),
       }}
       feedback={feedback}
+      council={
+        council
+          ? {
+              budget,
+              pinned: <PinnedButton c={copilot} />,
+              catchUpKey: key("catch_me_up"),
+              // @cpt-begin:cpt-noter-flow-ui-copilot-catch-up-ask:p1:inst-catch-up
+              onCatchUp: copilot.catchUp,
+              // @cpt-end:cpt-noter-flow-ui-copilot-catch-up-ask:p1:inst-catch-up
+              onAsk: () => setAsking(true),
+            }
+          : undefined
+      }
       onFeedbackExpire={() => setFeedback(null)}
       onMark={() => void mark()}
       onPause={pause}
@@ -505,7 +558,7 @@ export function CallWindow({ bridge }: { bridge: Bridge }) {
   let body;
   if (layout === "DEDICATED")
     body = (
-      <div className="cs is-copilot-off" data-component="cpt-noter-component-screen-call-screen" data-variant="copilot-off" data-state={state}>
+      <div className={cx("cs", !council && "is-copilot-off")} data-component="cpt-noter-component-screen-call-screen" data-variant={!council ? "copilot-off" : copilot.status?.single_agent ? "single-agent" : "council"} data-state={state}>
         {closing ? (
           <div className="cs-cols cs--closing">{closing}</div>
         ) : (
@@ -556,6 +609,7 @@ export function CallWindow({ bridge }: { bridge: Bridge }) {
                 </div>
                 <TranscriptBar tr={tr} variant="live" />
               </div>
+              {regions.has("CS-R4") && <CouncilColumn bridge={bridge} c={copilot} now={now} mode={councilMode} banner={copilotBannerEl} announce={announceCard} askKey={key("ask_about_call")} />}
             </div>
           </>
         )}
@@ -579,7 +633,7 @@ export function CallWindow({ bridge }: { bridge: Bridge }) {
     body = (
       // @cpt-begin:cpt-noter-flow-ui-call-window-collapse:p1:inst-render-strip
       // @cpt-begin:cpt-noter-flow-ui-call-window-collapse:p1:inst-return-collapse
-      <CollapsedCallStrip status={status} clock={clock} pausedFor={cap.phase === "paused" && cap.pause ? pausedMinutes(cap.pause, now) : null} mode={mode} stopKey={key("start_stop")} stopping={busy("capture_stop")} onStop={stop} onExpand={() => collapse(false)} />
+      <CollapsedCallStrip card={regions.has("FP-C2") && <CollapsedCardLine c={copilot} />} status={status} clock={clock} pausedFor={cap.phase === "paused" && cap.pause ? pausedMinutes(cap.pause, now) : null} mode={mode} stopKey={key("start_stop")} stopping={busy("capture_stop")} onStop={stop} onExpand={() => collapse(false)} />
       // @cpt-end:cpt-noter-flow-ui-call-window-collapse:p1:inst-return-collapse
       // @cpt-end:cpt-noter-flow-ui-call-window-collapse:p1:inst-render-strip
     );
@@ -587,7 +641,7 @@ export function CallWindow({ bridge }: { bridge: Bridge }) {
     // a double-click on the header collapses the panel; one on its buttons does not
     const onHeaderDouble = (e: MouseEvent) => !(e.target as Element).closest?.("button") && collapse(true);
     body = (
-      <div className="fp" data-component="cpt-noter-component-screen-floating-panel" data-variant="copilot-off" data-state={state}>
+      <div className="fp" data-component="cpt-noter-component-screen-floating-panel" data-variant={!council ? "copilot-off" : copilot.status?.single_agent ? "single-agent" : "council"} data-state={state}>
         {closing || (
           <>
             <header className="fp-r1" data-region="FP-R1" aria-label={t("cw.panel_header")} onDoubleClick={onHeaderDouble}>
@@ -615,9 +669,11 @@ export function CallWindow({ bridge }: { bridge: Bridge }) {
               {/* @cpt-end:cpt-noter-flow-ui-call-window-hide-reopen:p1:inst-return-reopen */}
             </header>
             {regions.has("FP-R0") && noticeSlot}
+            {regions.has("FP-R2") && <FloatingCouncilLine c={copilot} mode={councilMode} />}
             {regions.has("FP-R3") && (
               <div className="fp-r3" data-region="FP-R3">
                 {bannerSlot}
+                {copilotBannerEl}
                 {/* @cpt-begin:cpt-noter-flow-ui-call-window-hide-for-presenting:p1:inst-if-warning */}
                 {shareWarning && (
                   <InlineBanner
@@ -643,11 +699,18 @@ export function CallWindow({ bridge }: { bridge: Bridge }) {
                 {/* @cpt-end:cpt-noter-flow-ui-call-window-hide-for-presenting:p1:inst-if-warning */}
               </div>
             )}
-            {/* @cpt-begin:cpt-noter-algo-ui-call-window-layout-content:p1:inst-floating-copilot-off */}
-            <div className="fp-r5 fp-r5--full" data-region="FP-R5" aria-label={t("cw.transcript")}>
-              {replaying ? <TranscriptBar tr={tr} variant="tail" /> : <TranscriptLog tr={tr} variant="live" onNamed={(text) => setFeedback({ text, variant: "notice" })} />}
-            </div>
-            {/* @cpt-end:cpt-noter-algo-ui-call-window-layout-content:p1:inst-floating-copilot-off */}
+            {regions.has("FP-R4") && <FloatingCards bridge={bridge} c={copilot} asking={asking} onAsked={() => setAsking(false)} now={now} held={cw.key} announce={announceCard} />}
+            {council ? (
+              <div className="fp-r5" data-region="FP-R5" aria-label={t("cw.transcript")}>
+                {replaying ? <TranscriptBar tr={tr} variant="tail" /> : <TranscriptLog tr={tr} variant="tail" tailLines={3} onNamed={(text) => setFeedback({ text, variant: "notice" })} />}
+              </div>
+            ) : (
+              // @cpt-begin:cpt-noter-algo-ui-call-window-layout-content:p1:inst-floating-copilot-off
+              <div className="fp-r5 fp-r5--full" data-region="FP-R5" aria-label={t("cw.transcript")}>
+                {replaying ? <TranscriptBar tr={tr} variant="tail" /> : <TranscriptLog tr={tr} variant="live" onNamed={(text) => setFeedback({ text, variant: "notice" })} />}
+              </div>
+              // @cpt-end:cpt-noter-algo-ui-call-window-layout-content:p1:inst-floating-copilot-off
+            )}
           </>
         )}
         <footer className="fp-r6" data-region="FP-R6">

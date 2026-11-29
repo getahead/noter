@@ -311,6 +311,7 @@ export function createBridge(label: WindowLabel, transport: Transport) {
 
   /** Snapshot, then stream: fill the Channel's slice from the result, then keep it current. */
   // @cpt-algo:cpt-noter-algo-ui-core-bridge-snapshot-then-stream-v2:p1
+  // @cpt-algo:cpt-noter-algo-ui-copilot-card-stream:p1
   async function subscribe<K extends ChannelCommand>(
     cmd: K,
     args: CommandArgs[K],
@@ -354,9 +355,11 @@ export function createBridge(label: WindowLabel, transport: Transport) {
         // @cpt-end:cpt-noter-algo-ui-core-bridge-snapshot-then-stream-v2:p1:inst-resubscribe
       }
       // @cpt-end:cpt-noter-algo-ui-core-bridge-snapshot-then-stream-v2:p1:inst-if-gap
+      // @cpt-begin:cpt-noter-algo-ui-copilot-card-stream:p1:inst-sequence
       lastSeq = m.seq;
       if (m.event?.type === "ended") subs.delete(cmd); // the core ended it: nothing to unsubscribe
       buffer(cmd, m);
+      // @cpt-end:cpt-noter-algo-ui-copilot-card-stream:p1:inst-sequence
       // @cpt-end:cpt-noter-algo-ui-core-bridge-snapshot-then-stream-v2:p1:inst-for-each-msg
       // @cpt-end:cpt-noter-algo-ui-core-bridge-snapshot-then-stream:p1:inst-for-each-msg
     };
