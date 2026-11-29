@@ -285,10 +285,10 @@ impl Core {
     // @cpt-algo:cpt-noter-algo-core-copilot-degrade:p1
     fn copilot_status_of(&self, live: &mut Live, council: &Council) -> CopilotStatus {
         let muted = self.mute_now(live);
-        let (council_flag, effective, version) = {
+        let (effective, version) = {
             let app = self.app();
             let version = app.copilot.as_ref().map_or(StateVersion(0), |s| s.version);
-            (app.features.council, app.privacy.effective, version)
+            (app.privacy.effective, version)
         };
         // @cpt-begin:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-privacy
         let mode = if live.sensitive {
@@ -302,7 +302,10 @@ impl Core {
             version,
             call_id: Some(live.call_id.clone()),
             flag_on: true,
-            single_agent: !council_flag,
+            // One configured agent (D9), counted from the council the run uses. shortcut: the
+            // stand-in council lists paused agents with the rest; with the agents feature this is
+            // agents + paused + muted.
+            single_agent: council.agents.len() <= 1,
             mode,
             council: council.mode,
             muted,

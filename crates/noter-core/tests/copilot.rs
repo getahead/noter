@@ -195,6 +195,7 @@ async fn cpt_noter_seq_core_live_tick_a_question_runs_one_fused_tick_and_hands_i
     r.live(CouncilMode::Fused, &[PM]).await;
     let status = r.status().await;
     assert!(status.flag_on && status.listening && status.call_id == Some(call_id()));
+    assert!(status.single_agent, "one agent in the council");
     assert_eq!(status.mode, EffectiveMode::CloudRedacted);
     assert_eq!(status.budget.cap_usd, 1.0);
     r.confirmed(0, "The build is green.");
@@ -546,6 +547,7 @@ async fn a_paused_agent_keeps_its_reason_while_the_others_run() {
     let signed_out = ("agt_qa", "QA", true);
     r.live(CouncilMode::Fused, &[PM, signed_out]).await;
     let status = r.status().await;
+    assert!(!status.single_agent, "two configured agents, one paused");
     assert_eq!(
         status.agents[1].paused_reason,
         Some(noter_protocol::error::RuntimeUnavailableReason::AccountSignedOut)
