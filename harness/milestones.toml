@@ -122,7 +122,7 @@ commands = [
   "copilot_raise_budget", "context_chip_set",
   "agents_get", "agent_create", "agent_update", "agents_reorder", "agent_remove",
   "agent_skill_get", "agent_skill_save", "agent_skill_reset", "council_set_mode",
-  "agent_skill_versions", "agent_skill_version_get", "agent_skill_import", "agent_switched_off_ack", "agents_set_shares",
+  "agent_skill_versions", "agent_skill_version_get", "agent_skill_import", "agent_switched_off_ack", "agents_set_shares", "role_review_rate",
   "storage_move",
 ]
 stories = [

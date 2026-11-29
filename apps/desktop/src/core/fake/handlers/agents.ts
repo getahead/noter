@@ -128,6 +128,18 @@ export function agentsHandlers(fake: Core.FakeCore): Core.Handlers {
     });
     return { agents: view(world), batch_id };
   },
+  role_review_rate: (a, { world, emit }) => {
+    for (const out of world.outputs) {
+      for (const section of out.sections) {
+        const review = section.reviews.find((r) => r.summary_id === a.summary_id);
+        if (!review) continue;
+        review.rating = a.rating ?? null;
+        emit("entity:changed", { type: "section", call_id: out.call_id, section });
+        return review;
+      }
+    }
+    throw coreError("not_found", "no such role review");
+  },
   council_set_mode: (a, { world }) => {
     if (!world.call_types.call_types.some((t) => t.id === a.call_type)) throw coreError("invalid_input", "unknown call type", { type: "validation", field: "call_type", rule: "invalid_format" });
     const row = world.agents.council.find((r) => r.call_type === a.call_type);

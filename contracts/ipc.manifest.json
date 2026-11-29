@@ -1532,6 +1532,18 @@
       ]
     },
     {
+      "args": "RoleReviewRateArgs",
+      "channel": null,
+      "doc": "The thumbs on an agent's review (Call page, Agent Reviews): a toggle, `null` clears. It\n counts in the agent's useful share with its card ratings. Not undoable.",
+      "group": "agents",
+      "name": "role_review_rate",
+      "result": "RoleReview",
+      "stability": "draft",
+      "windows": [
+        "main"
+      ]
+    },
+    {
       "args": "NoArgs",
       "channel": null,
       "doc": "",
@@ -2371,7 +2383,7 @@
       ]
     }
   ],
-  "contract_version": "2.42",
+  "contract_version": "2.43",
   "default_retryable": [
     "not_ready",
     "internal",

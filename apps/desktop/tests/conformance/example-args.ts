@@ -130,6 +130,7 @@ export const EXAMPLE_ARGS: { [K in CommandName]: CommandArgs[K] } = {
   agent_skill_version_get: {"agent_id": "noter", "rev": 1},
   agent_skill_import: {"agent_id": "noter"},
   agent_switched_off_ack: {"agent_id": "noter", "call_type": "planning"},
+  role_review_rate: {"summary_id": "noter", "rating": "up"},
   settings_get: {},
   settings_update: {"rev": 1, "section": {"section": "general", "value": {"ignored_apps": [{"app_name": "Spotify", "bundle_id": "com.spotify.client"}], "launch_at_login": true, "notifications_enabled": false, "offer_to_record": true, "storage_in_cloud_folder": false, "storage_path": "~/Library/Application Support/Noter", "summary_language": "en"}}},
   settings_unignore_app: {"bundle_id": "noter"},

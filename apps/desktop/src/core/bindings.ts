@@ -2983,6 +2983,14 @@ export type RoleReview = {
 	body_md: string,
 	writer: WriterInfo,
 	user_edited: boolean,
+	/**  **Useful** or **Not useful** on the Call page (`role_review_rate`); absent until rated. */
+	rating?: Rating | null,
+};
+
+export type RoleReviewRateArgs = {
+	summary_id: SummaryId,
+	/**  `null` clears the rating. */
+	rating?: Rating | null,
 };
 
 export type RuntimeAvailability = {
@@ -3981,7 +3989,7 @@ export type WriterInfo = {
 // ───────────────────────── contract surface ─────────────────────────
 
 // @cpt-interface:cpt-noter-interface-ui-core-ipc:p1
-export const CONTRACT_VERSION = "2.42";
+export const CONTRACT_VERSION = "2.43";
 
 export type Result<T, E = CoreError> = { status: "ok"; data: T } | { status: "error"; error: E };
 
@@ -4110,6 +4118,7 @@ export const COMMANDS = {
   agent_skill_import: { group: "agents", stability: "draft", windows: ["main"], channel: false },
   agent_switched_off_ack: { group: "agents", stability: "draft", windows: ["main"], channel: false },
   council_set_mode: { group: "agents", stability: "draft", windows: ["main"], channel: false },
+  role_review_rate: { group: "agents", stability: "draft", windows: ["main"], channel: false },
   settings_get: { group: "settings_and_credentials", stability: "frozen", windows: ["main", "settings", "first-run"], channel: false },
   settings_update: { group: "settings_and_credentials", stability: "frozen", windows: ["settings", "first-run"], channel: false },
   settings_unignore_app: { group: "settings_and_credentials", stability: "frozen", windows: ["settings"], channel: false },
@@ -4303,6 +4312,7 @@ export interface CommandArgs {
   agent_skill_import: AgentIdArgs;
   agent_switched_off_ack: AgentCallTypeArgs;
   council_set_mode: CouncilModeArgs;
+  role_review_rate: RoleReviewRateArgs;
   settings_get: NoArgs;
   settings_update: SettingsUpdateArgs;
   settings_unignore_app: AppIdArgs;
@@ -4494,6 +4504,7 @@ export interface CommandResults {
   agent_skill_import: AgentSkill;
   agent_switched_off_ack: AgentView;
   council_set_mode: AgentsView;
+  role_review_rate: RoleReview;
   settings_get: Settings;
   settings_update: Settings;
   settings_unignore_app: Settings;
@@ -5112,6 +5123,11 @@ export function createCore(transport: Transport) {
      */
     agentSwitchedOffAck: (args: AgentCallTypeArgs) => call("agent_switched_off_ack", args),
     councilSetMode: (args: CouncilModeArgs) => call("council_set_mode", args),
+    /**
+     * The thumbs on an agent's review (Call page, Agent Reviews): a toggle, `null` clears. It
+     * counts in the agent's useful share with its card ratings. Not undoable.
+     */
+    roleReviewRate: (args: RoleReviewRateArgs) => call("role_review_rate", args),
     settingsGet: (args: NoArgs) => call("settings_get", args),
     /**
      * Replace one section (wanted state).

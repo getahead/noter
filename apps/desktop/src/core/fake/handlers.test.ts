@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FakeCore } from "./fake-core";
-import { createCore, type AgentMutation, type AgentSharesMutation, type AgentSkill, type AgentSkillVersionBody, type AgentSkillVersions, type AgentView, type AgentsView, type AskMsg, type CardMutation, type CardsSnapshot, type CopilotStatus, type CaptureState, type ItemView, type LevelsMsg, type TranscriptMsg } from "../bindings";
+import { createCore, type AgentMutation, type AgentSharesMutation, type AgentSkill, type AgentSkillVersionBody, type AgentSkillVersions, type AgentView, type AgentsView, type AskMsg, type RoleReview, type CardMutation, type CardsSnapshot, type CopilotStatus, type CaptureState, type ItemView, type LevelsMsg, type TranscriptMsg } from "../bindings";
 
 const cores: FakeCore[] = [];
 const core = (window: "main" | "call-screen" | "settings" = "call-screen") => {
@@ -299,6 +299,18 @@ describe("fake core stream and record parity", () => {
 });
 
 describe("fake core council modes", () => {
+  it("rates an agent's review, clears the rating, and refuses an id that is not a review", async () => {
+    const fake = core("main");
+    const section = fake.world.outputs[0].sections[0];
+    const architect = fake.world.agents.agents[1];
+    section.reviews.push({ agent: { id: architect.id, name: architect.name, badge: architect.badge }, summary_id: "sum_review", rev: 1, body_md: "Five sentences.", writer: fake.world.outputs.flatMap((o) => o.sections).find((s) => s.writer)!.writer!, user_edited: false });
+    const up = (await fake.invoke("role_review_rate", { summary_id: "sum_review", rating: "up" })) as RoleReview;
+    expect(up.rating).toBe("up");
+    const cleared = (await fake.invoke("role_review_rate", { summary_id: "sum_review", rating: null })) as RoleReview;
+    expect(cleared.rating).toBeNull();
+    await expect(fake.invoke("role_review_rate", { summary_id: "sum_nope", rating: "down" })).rejects.toMatchObject({ code: "not_found" });
+  });
+
   it("reads one council row per call type with the agents that run on it", async () => {
     const fake = core("main");
     fake.world.agents.agents[0].enabled = false;
