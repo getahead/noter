@@ -84,6 +84,8 @@ export function TranscriptView(p: TranscriptViewProps) {
   const [find, setFind] = useState<{ query: string; at: number } | null>(null);
   const [lastFocus, setLastFocus] = useState<string | null>(null);
   const findReturn = useRef<string | null>(null);
+  // ⌘F's handler lives in a memoised shortcut table: it reads the focused line from here, not from its render's state
+  const lastFocusRef = useRef<string | null>(null);
   const [status, setStatus] = useState<{ key: string; text: string } | null>(null);
   const keys = useMemo(() => rows.map((r) => r.key), [rows]);
   const matches = useMemo(() => (find ? findMatches(rows, find.query) : []), [rows, find]);
@@ -102,7 +104,7 @@ export function TranscriptView(p: TranscriptViewProps) {
   // @cpt-end:cpt-noter-flow-ui-live-transcript-replay-line:p1:inst-jump
   const moveMatch = (by: number) => setFind((f) => f && { ...f, at: f.at + by });
   const openFind = () => setFind((f) => {
-    if (!f) findReturn.current = lastFocus ?? rows.find((r) => r.kind === "segment")?.key ?? null;
+    if (!f) findReturn.current = lastFocusRef.current ?? rows.find((r) => r.kind === "segment")?.key ?? null;
     return f ?? { query: "", at: 0 };
   });
   const closeFind = () => {
@@ -217,7 +219,7 @@ export function TranscriptView(p: TranscriptViewProps) {
       )}
       <div className="cw-tv__scroll" ref={scroller} onScroll={scroll}
         onKeyDown={(e) => moveLineFocus(e, rows, keys, log.current, el()!, setPos)}
-        onFocus={(e) => { const key = (e.target as HTMLElement).closest("[data-segment-id]")?.getAttribute("data-segment-id"); if (key) setLastFocus(key); }}>
+        onFocus={(e) => { const key = (e.target as HTMLElement).closest("[data-segment-id]")?.getAttribute("data-segment-id"); if (key) { lastFocusRef.current = key; setLastFocus(key); } }}>
         <div
           ref={list}
           className="cw-tv__rows"
