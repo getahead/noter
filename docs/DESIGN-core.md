@@ -1206,6 +1206,7 @@ Four contracts, all defined in `crates/noter-protocol`. The first is the one the
 | Command | `agent_skill_import` | Agents. Choose File…: the core opens the native panel and stores the file as the current skill; closing the panel is `cancelled`. `AgentIdArgs → AgentSkill`. Windows: M. | draft |
 | Command | `agent_switched_off_ack` | Agents. The one-time notice was shown. Idempotent, not undoable; publishes the agent. `AgentCallTypeArgs → AgentView`. Windows: M. | draft |
 | Command | `council_set_mode` | Agents. `CouncilModeArgs → AgentsView`. Windows: M. | draft |
+| Command | `role_review_rate` | Agents. The thumbs on an agent's review (Call page, Agent Reviews): a toggle, `null` clears. It counts in the agent's useful share with its card ratings. Not undoable. `RoleReviewRateArgs → RoleReview`. Windows: M. | draft |
 | Command | `settings_get` | Settings and credentials. `NoArgs → Settings`. Windows: MSF. | frozen |
 | Command | `settings_update` | Settings and credentials. Replace one section (wanted state). `SettingsUpdateArgs → Settings`. Windows: SF. | frozen |
 | Command | `settings_unignore_app` | Settings and credentials. `AppIdArgs → Settings`. Windows: S. | frozen |
@@ -2324,6 +2325,7 @@ One generated text section per call and kind, and one role review per agent. Cha
 | call_id | TEXT | FK calls |
 | kind | TEXT | Section kind |
 | agent_id | TEXT NULL | FK agents, for role reviews |
+| rating | TEXT NULL | `up` or `down` on a role review (`role_review_rate`); counted in the agent's useful share |
 | current_version_id | TEXT | FK summary_versions |
 | user_edited | INTEGER | 0/1 |
 | regenerated_with_edits | INTEGER | 0/1 |
@@ -2837,7 +2839,7 @@ Everything runs on the user's Mac; nothing is deployed to a server.
 | Tier | Surfaces now | May change | How |
 | --- | --- | --- | --- |
 | Frozen | App, Capture control, Transcript, Items, Today, Outputs and sharing, Handoff, Library and Ask, History and undo, People, Settings and credentials (except `storage_move`), First run and permissions, Windows; all events except `copilot:status` | Only additively in a minor version (new optional field, new command, new enum variant the UI can ignore); anything else is a major version | PR to `noter-protocol` approved by one core and one UI owner |
-| Draft | Copilot (14 commands including the cards Channel, and `copilot:status`), Agents (14), Performance (3), `storage_move` | Any change in a minor version | PR approved by the side that needs it; the other side is notified in the PR |
+| Draft | Copilot (14 commands including the cards Channel, and `copilot:status`), Agents (15), Performance (3), `storage_move` | Any change in a minor version | PR approved by the side that needs it; the other side is notified in the PR |
 
 A draft surface becomes frozen at its milestone gate: Copilot and Agents when the M4 latency gate passes, Performance at M5. Additive rules for the UI: unknown enum values render as the neutral state; unknown fields are ignored; optional fields may be absent or `null`.
 
@@ -3011,7 +3013,7 @@ Items of the DESIGN checklist that do not apply, with the reason; everything els
 | Library and Ask | `library_and_ask` | 19, incl. the Ask Channel | frozen |
 | History and undo | `history_and_undo` | 8 | frozen |
 | People | `people` | 8 | frozen |
-| Agents | `agents` | 14 | draft |
+| Agents | `agents` | 15 | draft |
 | Settings and credentials | `settings_and_credentials` | 39 | frozen (except `storage_move`) |
 | Performance | `performance` | 3 | draft |
 | First run and permissions | `first_run_and_permissions` | 7, incl. the self-test Channel | frozen |
@@ -3024,6 +3026,7 @@ Items of the DESIGN checklist that do not apply, with the reason; everything els
 
 ## Change Log
 
+- 2026-11-29: `role_review_rate` and `RoleReview.rating` (owner decision): the Call page's **Useful** and **Not useful** on an agent's review, stored on the review's `summaries` row and counted in `AgentStats.useful_share` with card ratings.
 - 2026-11-28: Copilot contract before the M4 freeze (owner decisions): `cards_subscribe` is also allowed from the main window; `card_pin` accepts expired and dismissed cards (DESIGN.md D27); a pinned card names its item (`CardView.item_id`) and `CardKeysState` carries the card-key modifiers; copilot card rows are exempt from change rows (principle "One writer, one log"); `context_chip_set` stays draft when the group is frozen; "Why now" and the expanded quote are not part of v1.
 - 2026-11-28: Agents contract before the M4 freeze (owner decisions): skill versions, comparison and file import (`agent_skill_versions`, `agent_skill_version_get`, `agent_skill_import`, `AgentSkill.change_id`, table `agent_skill_versions`), the switched-off notice (`dismissed_pct`, `change_id`, `acknowledged`, `agent_switched_off_ack`) and an atomic share save (`agents_set_shares`).
 - 2026-11-13: Documented the internal retrieval exclusion used during bounded source cleanup and privacy repartition.

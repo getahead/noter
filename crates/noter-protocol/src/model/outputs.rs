@@ -56,6 +56,18 @@ pub struct RoleReview {
     pub body_md: String,
     pub writer: WriterInfo,
     pub user_edited: bool,
+    /// **Useful** or **Not useful** on the Call page (`role_review_rate`); absent until rated.
+    #[serde(default)]
+    #[specta(optional)]
+    pub rating: Option<crate::model::Rating>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct RoleReviewRateArgs {
+    pub summary_id: SummaryId,
+    /// `null` clears the rating.
+    #[serde(default)]
+    pub rating: Option<crate::model::Rating>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]

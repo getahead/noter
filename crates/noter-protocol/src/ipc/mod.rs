@@ -534,6 +534,9 @@ commands! {
     /// The one-time notice was shown. Idempotent, not undoable; publishes the agent.
     agent_switched_off_ack(AgentCallTypeArgs) -> AgentView [Agents, Draft, Main];
     council_set_mode(CouncilModeArgs) -> AgentsView [Agents, Draft, Main];
+    /// The thumbs on an agent's review (Call page, Agent Reviews): a toggle, `null` clears. It
+    /// counts in the agent's useful share with its card ratings. Not undoable.
+    role_review_rate(RoleReviewRateArgs) -> RoleReview [Agents, Draft, Main];
 
     // ── Settings and credentials ──────────────────────────────────────────
     settings_get(NoArgs) -> Settings [SettingsAndCredentials, Frozen, Main | Settings | FirstRun];
