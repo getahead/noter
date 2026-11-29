@@ -34,7 +34,7 @@ export interface CorePlan {
   world?: (world: World) => void;
   /** The window's first bundle download ends in `checksum_failed` once (harness.corrupt_next_download), set before the page loads. */
   corruptNextDownload?: boolean;
-  /** The window's first bundle download stops serving at this percent until `steer.releaseDownload()` (real core only: harness.hold_next_download; the fake's downloads finish at once). */
+  /** The window's first bundle download stops serving at this percent until `steer.releaseDownload()` (real core: harness.hold_next_download; fake: FakeCore.holdNextDownload). */
   holdDownloadAt?: number;
 }
 
@@ -45,7 +45,7 @@ export interface Steer {
   change(mutate: (world: World) => void): Promise<void>;
   failNext(cmd: CommandName, code: ErrorCode, detail?: ErrorDetail | null): Promise<void>;
   push(cmd: ChannelCommand, body: ChannelBody): Promise<void>;
-  /** A download held by `holdDownloadAt` serves the rest (a no-op on the fake). */
+  /** A download held by `holdDownloadAt` serves the rest. */
   releaseDownload(): Promise<void>;
   /** Hold the next self-test script for manually injected events. */
   holdNextSelfTest(): Promise<void>;
@@ -69,6 +69,7 @@ const HOOK = `
   const calls = (globalThis.__noterCalls ??= []);
   FakeCore.prototype.invoke = function (cmd, args, onMessage) {
     globalThis.__noterFake = this;
+    (globalThis.__noterCores ??= new Set()).add(this); // every core the page built: a held download is released on whichever holds it
     const steered = globalThis.__noterSteering === true;
     const plan = globalThis.__noterPlan;
     if (plan && !this.__noterPlanned) {
@@ -86,6 +87,7 @@ const HOOK = `
         if (plan.corruptNextDownload) {
           this.corruptNextDownload();
         }
+        if (plan.holdDownloadAt !== undefined) this.holdNextDownload(plan.holdDownloadAt);
       })();
     }
     const call = steered ? null : { kind: "invoke", name: cmd, args: structuredClone(args), completed: false };
@@ -252,7 +254,14 @@ function fakeSteer(page: Page): Steer {
     failNext: (cmd, code, detail = null) =>
       page.evaluate(([c, k, d]) => void (globalThis as unknown as PageFake).__noterFake.failNext(c, k, d), [cmd, code, detail] as const),
     push: (cmd, body) => page.evaluate(([c, b]) => void (globalThis as unknown as PageFake).__noterFake.push(c, b), [cmd, body] as const),
-    releaseDownload: async () => {},
+    // the fake engages a hold when its download reaches the percent (800 ms in): wait for that, then release it
+    releaseDownload: () =>
+      page.waitForFunction(() => {
+        const cores = [...((globalThis as unknown as { __noterCores?: Set<{ heldDownload: unknown; releaseDownload(): void }> }).__noterCores ?? [])];
+        const held = cores.filter((core) => core.heldDownload);
+        held.forEach((core) => core.releaseDownload());
+        return held.length > 0;
+      }).then(() => undefined),
     holdNextSelfTest: () => page.evaluate(() => { (globalThis as unknown as PageFake).__noterFake.holdSelfTest = true; }),
     captureStart: async () => { throw new Error("the fake core does not start native capture in E2E steering"); },
     captureStop: async () => {},
