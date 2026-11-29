@@ -471,6 +471,47 @@ async fn world_set_seeds_the_agents_and_a_skill_file_can_go_missing() {
     r.finish().await;
 }
 
+// The copilot flag (M4): `copilot.flag_on` turns `features.copilot` on and off on the real
+// core; the rest of the copilot status stays the copilot's own.
+#[tokio::test]
+async fn world_set_turns_the_copilot_flag_on_and_off() {
+    let mut r = start().await;
+    let mut world = r.ok("main", "harness.world_get", json!({})).await;
+    assert_eq!(world["copilot"]["flag_on"], false, "off until the M4 gate");
+    assert_eq!(world["app"]["features"]["copilot"], false);
+    // Off while off: nothing to do (the M1 specs send it unconditionally).
+    r.ok("main", "harness.world_set", json!({ "world": world }))
+        .await;
+    world["copilot"]["flag_on"] = json!(true);
+    r.ok("main", "harness.world_set", json!({ "world": world }))
+        .await;
+    let snap = r.ok("main", "app_snapshot", json!({})).await;
+    assert_eq!(snap["features"]["copilot"], true);
+    let mut world = r.ok("main", "harness.world_get", json!({})).await;
+    assert_eq!(world["copilot"]["flag_on"], true);
+    world["copilot"]["flag_on"] = json!(false);
+    r.ok("main", "harness.world_set", json!({ "world": world }))
+        .await;
+    let snap = r.ok("main", "app_snapshot", json!({})).await;
+    assert_eq!(snap["features"]["copilot"], false);
+    // Any other copilot field is not the harness's to set yet.
+    let mut world = r.ok("main", "harness.world_get", json!({})).await;
+    world["copilot"]["listening"] = json!(!world["copilot"]["listening"].as_bool().unwrap());
+    let (set, events) = r
+        .call("main", "harness.world_set", json!({ "world": world }))
+        .await;
+    assert_eq!(set["error"]["code"], "not_implemented", "{set}");
+    assert!(
+        set["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("copilot"),
+        "{set}"
+    );
+    assert!(events.is_empty());
+    r.finish().await;
+}
+
 #[tokio::test]
 async fn world_set_refuses_a_slice_no_service_owns_yet() {
     let mut r = start().await;
