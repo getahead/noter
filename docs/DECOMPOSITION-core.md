@@ -1534,6 +1534,7 @@ This decomposition breaks `docs/DESIGN-core.md` (v0.4) into backend features: th
 - **Data**:
 
   - `cpt-noter-dbtable-agents`
+  - `cpt-noter-dbtable-agent-skill-versions`
 
 ### 2.28 Copilot loop and cards - LOW
 
