@@ -23,7 +23,8 @@ function route(w: World, r: "headphones" | "speakers" | "unknown") {
 }
 
 async function live(page: Page, world: (w: World) => void): Promise<Steer> {
-  const steer = await openWindow(page, "call-screen", { world });
+  // the M1 transcript layout: the copilot's council column is copilot.spec.ts's
+  const steer = await openWindow(page, "call-screen", { world: (w) => (W.copilotOff(w), world(w)) });
   await expect(page.locator('[data-component="cpt-noter-component-ui-transcript-view"]')).toBeVisible();
   return steer;
 }
