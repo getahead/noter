@@ -49,3 +49,5 @@
 .cw-peek { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; }
 .cw-peek__kind { flex: none; }
 .cw-peek__text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; font-size: 12px; }
+.cw-pinrow { display: flex; align-items: center; gap: 6px; }
+.cw-pinrow__text { flex: 1 1 auto; min-width: 0; font-size: 12px; }

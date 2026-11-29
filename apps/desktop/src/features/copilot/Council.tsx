@@ -473,14 +473,14 @@ export function PinnedButton({ c }: { c: Copilot }) {
       <PushButton label={t("copilot.pinned", { count: items.length })} size="small" icon="pin" expanded={anchor !== null} onAction={() => setAnchor(anchor ? null : (ref.current?.querySelector("button") ?? null))} />
       {anchor && (
         <Popover variant="pinned" anchor={anchor} width={340} label={t("copilot.pinned_title", { count: items.length })} onClose={close}>
-          <div className="cw-pinned">
-            <div className="t-headline">
+          <div className="np-pop__body">
+            <div className="np-pop__title">
               <Icon name="pin" size={13} /> {t("copilot.pinned_title", { count: items.length })}
             </div>
             {items.length === 0 && <p className="np-muted">{t("copilot.pinned_empty")}</p>}
             {items.map((item) => (
-              <div className="cw-pinned__row" key={item.id}>
-                <span className="cw-pinned__text">{item.text}</span>
+              <div className="cw-pinrow" key={item.id}>
+                <span className="cw-pinrow__text">{item.text}</span>
                 <PushButton label={t("copilot.edit")} size="small" variant="quiet" onAction={() => c.edit(item)} />
                 <PushButton label={t("copilot.unpin")} size="small" onAction={() => void c.unpin(item)} />
               </div>
