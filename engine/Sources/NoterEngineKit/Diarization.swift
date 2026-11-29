@@ -5,8 +5,8 @@
 // al. 2022) learns the voices from the speakers with 2 s of such speech. Every speaker then joins
 // its likeliest voice that no cannot-link forbids (two speakers of one window are two people too);
 // must-links and shared names join voices afterwards in `Archive.voices`, as they join live labels.
-// shortcut: windows do not overlap (pyannote steps 1 s and averages); the upgrade if the golden
-// set (TL-17) shows errors at window edges.
+// Staggered windows add clustering evidence. The disjoint grid supplies utterance timing and
+// user span constraints.
 
 import Foundation
 
@@ -155,26 +155,24 @@ enum Diarization {
 
     /// pyannote's window: 10 s at 16 kHz.
     static let window = 160_000
+    /// Staggered windows give VBx more examples of speakers near a primary window boundary.
+    private static let hop = window / 5
     /// A speaker with less speech alone in a window has no vector; their words take the voice
     /// nearest them.
     static let shortestSpeechMs = 500
     /// VBx learns the voices from speakers with this much speech alone in a window (pyannote's 20 %).
     static let trainingSpeechMs = 2_000
     static let threshold = 0.6
-    /// The length VBx's x-vector transform sees a vector at. The pinned WeSpeaker conversion ends in an L2
-    /// normalisation, but the transform centres raw vectors on `mean1` (length 1.42, so raw vectors are longer)
-    /// before it normalises: at length 1 the centring erased the voices and a whole call was one speaker (#1273).
-    /// shortcut: the raw length is unknown (any length from 2 to 32 split the owner's call alike); measure the
-    /// raw WeSpeaker lengths against pyannote and use theirs.
-    static let rawLength = 10.0
+    /// The CoreML conversion emits unit vectors. Approximate the median raw WeSpeaker length measured
+    /// on matched AMI turns before the PLDA transform centres them (#1281).
+    static let rawLength = 3.0
     static let fa = 0.07
     static let fb = 0.8
 
     /// One local speaker of one window: the frames they talk in alone (their vector's), how
     /// much that is, and where they talk at all, in samples of the channel.
     struct Turn: Equatable {
-        let window: Int
-        let local: Int
+        let start: Int
         let alone: [Bool]
         let speech: Int
         let runs: [Range<Int>]
@@ -188,37 +186,39 @@ enum Diarization {
         _ models: (clustering: () throws -> Clustering, speaker: SpeakerModel), yieldIfNeeded: () -> Void = {}
     ) throws -> [(range: Range<Int>, voice: Int?)] {
         let turns = try turns(samples, { try models.clustering().segmentation }, yieldIfNeeded: yieldIfNeeded)
+        let primary = turns.indices.filter { turns[$0].start.isMultiple(of: window) }
         let gapCuts = time.cuts.map { $0 * Archive.rate / 1000 }
-        guard !turns.isEmpty else { return Archive.utterances(samples, cuts: gapCuts).map { ($0, nil) } }
+        guard !primary.isEmpty else { return Archive.utterances(samples, cuts: gapCuts).map { ($0, nil) } }
         let rate = Archive.rate
         let runs = turns.map {
             $0.runs.map { (t0: time.call($0.lowerBound * 1000 / rate), t1: time.call($0.upperBound * 1000 / rate, end: true)) }
         }
         var vectors = Array(repeating: [Double](), count: turns.count)
-        for windowIndex in Set(turns.map(\.window)).sorted() {
+        let windows = Dictionary(grouping: turns.indices, by: { turns[$0].start }).sorted { $0.key < $1.key }
+        for (from, indices) in windows {
             yieldIfNeeded()
-            let indices = turns.indices.filter { turns[$0].window == windowIndex }
-            let from = windowIndex * window
             let audio = Array(samples[from..<min(from + window, samples.count)])
-            let embedded = try models.speaker.embed(window: audio, speakers: indices.map { turns[$0].alone })
+            let embedded = try autoreleasepool {
+                try models.speaker.embed(window: audio, speakers: indices.map { turns[$0].alone })
+            }
             guard embedded.count == indices.count else { throw OfflineFailure(code: .internal) }
             for (index, vector) in zip(indices, embedded) {
                 vectors[index] = try Vectors.checked(vector, Vectors.speakerDims).map(Double.init)
             }
         }
         func overlap(_ k: Int, _ t0: Int, _ t1: Int) -> Int { runs[k].reduce(0) { $0 + max(0, min(t1, $1.t1) - max(t0, $1.t0)) } }
-        func inside(_ s: Span) -> [Int] { turns.indices.filter { overlap($0, s.t0Ms, s.t1Ms) > 0 } }
+        func inside(_ s: Span) -> [Int] { primary.filter { overlap($0, s.t0Ms, s.t1Ms) > 0 } }
         let cannot =
             c.cannotLink.flatMap { l in inside(l.a).flatMap { a in inside(l.b).map { (a, $0) } } }
-            + turns.indices.flatMap { i in
-                turns.indices.filter { turns[$0].window == turns[i].window && turns[$0].local > turns[i].local }.map { (i, $0) }
+            + windows.flatMap { _, indices in
+                indices.enumerated().flatMap { offset, i in indices.dropFirst(offset + 1).map { (i, $0) } }
             }
         yieldIfNeeded()
         let voices = cluster(
             vectors, training: turns.map { $0.speech * 1000 >= trainingSpeechMs * rate }, plda: try models.clustering().plda,
             cannot: cannot)
-        let speech = zip(turns, voices).flatMap { turn, voice in
-            turn.runs.map { (range: $0, voice: voice) }
+        let speech = primary.flatMap { i in
+            turns[i].runs.map { (range: $0, voice: voices[i]) }
         }.sorted { ($0.range.lowerBound, $0.range.upperBound, $0.voice) < ($1.range.lowerBound, $1.range.upperBound, $1.voice) }
         var cuts = gapCuts
         if var current = speech.first {
@@ -234,12 +234,12 @@ enum Diarization {
             let start = time.call(range.lowerBound * 1000 / rate)
             let end = time.call(range.upperBound * 1000 / rate, end: true)
             var heard: [Int: Int] = [:]
-            for k in turns.indices { heard[voices[k], default: 0] += overlap(k, start, end) }
+            for k in primary { heard[voices[k], default: 0] += overlap(k, start, end) }
             if let voice = heard.filter({ $0.value > 0 }).max(by: { ($0.value, -$0.key) < ($1.value, -$1.key) })?.key {
                 return (range, voice)
             }
             let gap = { (k: Int) in runs[k].map { max($0.t0 - end, start - $0.t1) }.min() ?? .max }
-            return (range, turns.indices.min { gap($0) < gap($1) }.map { voices[$0] })
+            return (range, primary.min { gap($0) < gap($1) }.map { voices[$0] })
         }
     }
 
@@ -248,11 +248,13 @@ enum Diarization {
         _ samples: [Float], _ makeModel: () throws -> SegmentationModel, yieldIfNeeded: () -> Void = {}
     ) throws -> [Turn] {
         var out: [Turn] = []
-        for (w, start) in stride(from: 0, to: samples.count, by: window).enumerated() {
+        for start in stride(from: 0, to: samples.count, by: hop)
+            where start.isMultiple(of: window) || samples.count - start >= window {
             yieldIfNeeded()
             let end = min(start + window, samples.count)
-            let model = try makeModel()
-            let frames = try model.speakers(Array(samples[start..<end]))
+            let frames = try autoreleasepool {
+                try makeModel().speakers(Array(samples[start..<end]))
+            }
             let at = { (f: Int) in min(end, start + f * window / max(frames.count, 1)) }
             for local in Set(frames.joined()).sorted() {
                 let alone = frames.map { $0 == [local] }
@@ -266,7 +268,7 @@ enum Diarization {
                         runs.append(at(f)..<at(f + 1))
                     }
                 }
-                out.append(Turn(window: w, local: local, alone: alone, speech: speech, runs: runs))
+                out.append(Turn(start: start, alone: alone, speech: speech, runs: runs))
             }
         }
         return out
