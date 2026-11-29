@@ -420,8 +420,11 @@ test("cpt-noter-seq-call-screen-name-speaker — live confirmed words offer Fix 
   await page.keyboard.press("Escape");
 });
 
+/** No scripted lines after the snapshot: S.CALL is the live call, whose script the fake streams into the transcript (the real core plays none). */
+const still = (w: Parameters<typeof W.idle>[0]) => void (process.env.NOTER_CORE !== "stdio" && ((w as unknown as { live_script: unknown[] }).live_script = []));
+
 test("cpt-noter-flow-ui-live-transcript-stored — the stored transcript is one Tab stop; ↑/↓, Home/End and ⌘↑/⌘↓ move between lines", async ({ page }) => {
-  await openWindow(page, "main");
+  await openWindow(page, "main", { world: still }); // "the last line" must not move while the keys walk
   await navigate(page, "transcript", S.CALL);
   const lines = page.locator('[data-region="PC-R5"] [data-segment-id]');
   const stops = page.locator('[data-region="PC-R5"] [data-segment-id][tabindex="0"]');
@@ -448,6 +451,20 @@ test("cpt-noter-flow-ui-live-transcript-stored — the stored transcript is one 
   await expect(find).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(lines.first()).toBeFocused();
+});
+
+test("cpt-noter-flow-ui-live-transcript-stored — Esc on the find bar returns focus to the line it was opened from, not the first line", async ({ page }) => {
+  await openWindow(page, "main", { world: still });
+  await navigate(page, "transcript", S.CALL);
+  const lines = page.locator('[data-region="PC-R5"] [data-segment-id]');
+  await expect(lines.nth(1)).toBeVisible();
+  await lines.first().focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(lines.nth(1)).toBeFocused();
+  await page.keyboard.press("Meta+KeyF");
+  await expect(page.getByPlaceholder("Find in transcript")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(lines.nth(1)).toBeFocused();
 });
 
 test("cpt-noter-flow-ui-speakers-fix-term — Esc on the Fix Term menu and on the popover returns focus to the line", async ({ page }) => {
