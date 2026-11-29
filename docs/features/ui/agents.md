@@ -218,24 +218,24 @@ Success criteria: a newly added Security reviewer is off until enabled, runs onl
 
 ### Validate and save agent fields
 
-- [ ] `p5` - **ID**: `cpt-noter-algo-ui-agents-save-fields`
+- [x] `p5` - **ID**: `cpt-noter-algo-ui-agents-save-fields`
 
 **Input**: confirmed `AgentsView`, per-agent drafts, current revisions, changed field and runtime availability
 
 **Output**: saved agent revision or retained drafts with labelled errors
 
 **Steps**:
-1. [ ] - `p1` - UI: keep each agent's unsaved fields separately from its last confirmed record; bind the slider and percent number field to the same draft - `inst-draft`
-2. [ ] - `p1` - Validate nonblank name, supported runtime/model, effort choice and percent from 0 to 100; tools and call types use the supplied option ids - `inst-validate`
-3. [ ] - `p1` - Sum budget shares across the current registry using drafts where present; account runtimes explain that a share does not limit plan usage - `inst-total`
-4. [ ] - `p1` - **IF** the total exceeds 100: retain all values, associate **Shares add up to 112 %. Lower one to save.** with the percent field, announce it politely and do not persist the invalid shares - `inst-over`
-5. [ ] - `p1` - **ELSE**: save valid changed fields through `agent_update` with id and latest confirmed rev; serialise saves per agent so a prior response cannot overwrite a newer draft - `inst-save`
-6. [ ] - `p1` - **IF** several shares were edited: save decreases before increases, applying returned revisions and stopping on failure; the lack of an atomic multi-agent save is recorded in section 7 - `inst-share-order`
-7. [ ] - `p1` - **IF** `invalid_input`: keep the value and attach the typed validation reason to the field; never display `CoreError.message` - `inst-invalid`
-8. [ ] - `p1` - **IF** `conflict`: read `agents_get`, retain the draft for review against the newer value and wait for explicit reapplication - `inst-conflict`
-9. [ ] - `p1` - **IF** `runtime_unavailable`: retain the confirmed runtime, show the typed reason and current fix, and refresh availability - `inst-unavailable`
-10. [ ] - `p1` - Store: apply higher-revision `entity:changed` records and mutation results by id; do not overwrite another agent's draft - `inst-store`
-11. [ ] - `p1` - **RETURN** confirmed fields, remaining drafts and the current validation total - `inst-return-save`
+1. [x] - `p1` - UI: keep each agent's unsaved fields separately from its last confirmed record; bind the slider and percent number field to the same draft - `inst-draft`
+2. [x] - `p1` - Validate nonblank name, supported runtime/model, effort choice and percent from 0 to 100; tools and call types use the supplied option ids - `inst-validate`
+3. [x] - `p1` - Sum budget shares across the current registry using drafts where present; account runtimes explain that a share does not limit plan usage - `inst-total`
+4. [x] - `p1` - **IF** the total exceeds 100: retain all values, associate **Shares add up to 112 %. Lower one to save.** with the percent field, announce it politely and do not persist the invalid shares - `inst-over`
+5. [x] - `p1` - **ELSE**: save valid changed fields through `agent_update` with id and latest confirmed rev; serialise saves per agent so a prior response cannot overwrite a newer draft - `inst-save`
+6. [x] - `p1` - **IF** several shares were edited: save decreases before increases, applying returned revisions and stopping on failure; the lack of an atomic multi-agent save is recorded in section 7 - `inst-share-order`
+7. [x] - `p1` - **IF** `invalid_input`: keep the value and attach the typed validation reason to the field; never display `CoreError.message` - `inst-invalid`
+8. [x] - `p1` - **IF** `conflict`: read `agents_get`, retain the draft for review against the newer value and wait for explicit reapplication - `inst-conflict`
+9. [x] - `p1` - **IF** `runtime_unavailable`: retain the confirmed runtime, show the typed reason and current fix, and refresh availability - `inst-unavailable`
+10. [x] - `p1` - Store: apply higher-revision `entity:changed` records and mutation results by id; do not overwrite another agent's draft - `inst-store`
+11. [x] - `p1` - **RETURN** confirmed fields, remaining drafts and the current validation total - `inst-return-save`
 
 ### Announce an agent switched off by the core
 

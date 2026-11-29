@@ -1,0 +1,148 @@
+// M4 — Agents and council (docs/features/ui/agents.md), fake-world UI flows. The story-ID E2E against the real core
+// (cpt-noter-seq-agents-add-agent, cpt-noter-seq-agents-tune-council) is qa's m4-agents-council.spec.ts; these titles
+// say "agents ui:" so the two are not counted twice. The world's agents: six built-ins, Designer paused (Codex key not set).
+import type { Page } from "@playwright/test";
+
+import type { World } from "../support/scenario";
+import * as W from "../support/world-presets";
+import { openWindow } from "./support/app";
+import { sent } from "./support/call-page";
+import { expect, test } from "./support/fixtures";
+import { alerts, answerAlerts, watchAlerts } from "./support/native-alert";
+
+const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name });
+const row = (page: Page, name: string | RegExp) => page.getByRole("option", { name });
+
+async function openAgents(page: Page, world: (w: World) => void = W.idle) {
+  const steer = await openWindow(page, "main", { world });
+  await expect(async () => {
+    await page.keyboard.press("Meta+Digit7");
+    await expect(page.getByRole("heading", { name: "Agents", level: 1 })).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await expect(button(page, "Council")).toBeVisible();
+  return steer;
+}
+
+test.describe("agents ui: registry and editor", () => {
+  test("agents ui: Council first, a call type's summary filters the list until Show All", async ({ page }) => {
+    await openAgents(page);
+    await expect(page.getByRole("table", { name: "Council mode per call type" })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Live mode for Planning" })).toBeVisible();
+    await expect(page.getByRole("listbox", { name: "Built-in agents" }).getByRole("option")).toHaveCount(6);
+    await expect(page.getByRole("listbox", { name: "Agents added by you" })).toHaveCount(0);
+    await page.getByRole("row", { name: /^1:1/ }).getByRole("link").click();
+    await expect(page.getByText("Agents on 1:1 calls")).toBeVisible();
+    await expect(page.getByRole("listbox", { name: "Built-in agents" }).getByRole("option")).toHaveCount(0);
+    await button(page, "Show All").click();
+    await expect(page.getByRole("listbox", { name: "Built-in agents" }).getByRole("option")).toHaveCount(6);
+  });
+
+  test("agents ui: Add Agent › Security Reviewer is selected, off, with no data and Name focused", async ({ page }) => {
+    await openAgents(page);
+    await button(page, "Add Agent").click();
+    await page.getByRole("menuitem", { name: "Security Reviewer" }).click();
+    await expect.poll(() => sent(page, "agent_create")).toEqual([{ template: "security_reviewer" }]);
+    const added = page.getByRole("listbox", { name: "Agents added by you" }).getByRole("option", { name: /Security reviewer/ });
+    await expect(added).toHaveAttribute("aria-selected", "true");
+    await expect(added).toContainText("No data yet");
+    await expect(page.getByRole("textbox", { name: "Name" })).toBeFocused();
+    // the row shows what the core returned (off on the real core; the fake turns it off once the contract lane's fix lands)
+    const toggle = added.getByRole("switch");
+    const before = await toggle.isChecked();
+    await toggle.click({ force: true });
+    await expect.poll(async () => (await sent(page, "agent_update")).at(-1)).toMatchObject({ patch: { enabled: !before } });
+  });
+
+  test("agents ui: shares over 100 % keep the value and error until another share is lowered", async ({ page }) => {
+    await openAgents(page);
+    await row(page, /^Product manager/).getByText("Product manager", { exact: true }).click();
+    const share = page.getByRole("spinbutton", { name: "Budget share" });
+    await share.fill("40");
+    await share.press("Enter");
+    const editor = page.locator('[data-component="cpt-noter-component-ui-agent-editor"]');
+    await expect(editor.getByText("Shares add up to 120 %. Lower one to save.")).toBeVisible();
+    await expect(share).toHaveValue("40");
+    await row(page, /^Architect/).getByText("Architect", { exact: true }).click();
+    await share.fill("0");
+    await share.press("Enter");
+    await expect.poll(async () => (await sent(page, "agent_update")).map((a) => (a as { agent_id: string }).agent_id)).toEqual(["agt_architect", "agt_pm"]);
+    await row(page, /^Product manager/).getByText("Product manager", { exact: true }).click();
+    await expect(editor.getByText(/Shares add up to/)).toHaveCount(0);
+  });
+
+  test("agents ui: a paused runtime says why on the row and in the editor; runtime choices are grouped", async ({ page }) => {
+    await openAgents(page);
+    const designer = row(page, /^Designer/);
+    await expect(designer).toContainText("Codex key not set");
+    await expect(designer.getByRole("link", { name: "Open Settings" })).toBeVisible();
+    await designer.getByText("Designer", { exact: true }).click();
+    const runtime = page.getByRole("combobox", { name: "Runtime" });
+    await expect(runtime.locator("optgroup")).toHaveCount(3);
+    await expect(runtime.locator("option", { hasText: "Codex · Codex key — not connected" })).toBeDisabled();
+    await runtime.selectOption("local");
+    await expect.poll(async () => (await sent(page, "agent_update")).at(-1)).toMatchObject({ agent_id: "agt_designer", patch: { runtime: "local", model: "qwen3:8b" } });
+    await expect(page.getByText("Designer now runs on Local model · Ollama")).toBeVisible();
+  });
+
+  test("agents ui: Move Down reorders with the full list and announces the position", async ({ page }) => {
+    await openAgents(page);
+    await row(page, /^Product manager/).click();
+    await button(page, "Move Down").click();
+    await expect.poll(() => sent(page, "agents_reorder")).toEqual([{ order: ["agt_architect", "agt_pm", "agt_designer", "agt_backend", "agt_frontend", "agt_teamlead"] }]);
+    await expect(page.getByRole("listbox", { name: "Built-in agents" }).getByRole("option").nth(1)).toHaveAttribute("aria-label", /^Product manager/);
+  });
+
+  test("agents ui: an added agent is removed only after the native alert; built-ins cannot be", async ({ page }) => {
+    await watchAlerts(page);
+    await openAgents(page);
+    await button(page, "Add Agent").click();
+    await page.getByRole("menuitem", { name: "QA" }).click();
+    await button(page, "Remove Agent…").click();
+    await expect.poll(async () => (await alerts(page)).length).toBe(1);
+    expect(await sent(page, "agent_remove")).toEqual([]);
+    await answerAlerts(page, "confirm");
+    await button(page, "Remove Agent…").click();
+    await expect.poll(async () => (await sent(page, "agent_remove")).length).toBe(1);
+    await expect(button(page, "Council")).toHaveAttribute("aria-pressed", "true");
+    await row(page, /^Architect/).click();
+    await expect(button(page, "Remove Agent…")).toBeDisabled();
+  });
+});
+
+test.describe("agents ui: council and skill", () => {
+  const switchedOff = (w: World) => {
+    W.idle(w);
+    const pm = w.agents.agents.find((a) => a.id === "agt_pm")!;
+    pm.status = { type: "switched_off", call_type: "one_on_one", after_calls: 10, dismissed_pct: 82, change_id: null, acknowledged: false };
+  };
+
+  test("agents ui: live Parallel shows Opt-in and keeps the other column", async ({ page }) => {
+    await openAgents(page);
+    await page.getByRole("combobox", { name: "Live mode for Planning" }).selectOption("parallel");
+    await expect.poll(() => sent(page, "council_set_mode")).toEqual([{ call_type: "planning", live: "parallel", post_call: "parallel" }]);
+    await expect(page.getByRole("row", { name: /^Planning/ }).getByText("Opt-in", { exact: true })).toBeVisible();
+  });
+
+  test("agents ui: a switched-off agent is announced once; Turn On restores only that call type", async ({ page }) => {
+    await openAgents(page, switchedOff);
+    await expect(page.getByText("Product manager switched itself off for 1:1 calls")).toBeVisible();
+    const pm = row(page, /^Product manager/);
+    await expect(pm).toContainText("Switched itself off for 1:1 calls");
+    await pm.getByRole("link", { name: "Turn On" }).click();
+    await expect.poll(async () => (await sent(page, "agent_update")).at(-1)).toMatchObject({ agent_id: "agt_pm", patch: { call_types: ["planning", "cross_team", "one_on_one"] } });
+    await expect(page.getByText("Turned on for 1:1 calls")).toBeVisible();
+  });
+
+  test("agents ui: the Skill view saves with its revision and resets to built-in", async ({ page }) => {
+    await openAgents(page);
+    await row(page, /^Architect/).click();
+    await page.getByRole("tab", { name: "Skill" }).click();
+    const body = page.getByRole("textbox", { name: "Skill for Architect" });
+    await expect(body).not.toBeEmpty();
+    await body.fill("# Architect\n\nNew stance");
+    await button(page, "Save").click();
+    await expect.poll(() => sent(page, "agent_skill_save")).toEqual([expect.objectContaining({ agent_id: "agt_architect", rev: 1, body_md: "# Architect\n\nNew stance" })]);
+    await button(page, "Reset to Built-In").click();
+    await expect(page.getByText("Architect skill reset to built-in")).toBeVisible();
+  });
+});

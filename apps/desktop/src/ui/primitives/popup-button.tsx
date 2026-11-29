@@ -3,9 +3,20 @@ import type { Ref } from "react";
 import { Icon } from "../icons";
 import { base, cx, type Common } from "./attrs";
 
-export type Choice = string | { value: string; label: string; disabled?: boolean };
+/** A choice with `group` sits under that group's header (consecutive choices share one). */
+export type Choice = string | { value: string; label: string; disabled?: boolean; group?: string };
 export const choiceValue = (c: Choice) => (typeof c === "string" ? c : c.value);
 export const choiceLabel = (c: Choice) => (typeof c === "string" ? c : c.label);
+
+const groupOf = (c: Choice) => (typeof c === "string" ? undefined : c.group);
+/** Consecutive choices of the same group, in order. */
+const runs = (options: Choice[]) =>
+  options.reduce<[string | undefined, Choice[]][]>((acc, c) => {
+    const last = acc.at(-1);
+    if (last && last[0] === groupOf(c)) last[1].push(c);
+    else acc.push([groupOf(c), [c]]);
+    return acc;
+  }, []);
 
 export interface PopupButtonProps extends Common {
   options: Choice[];
@@ -32,11 +43,14 @@ export function PopupButton({ options, value, variant = "form", label, disabled,
     <span ref={ref} className={cx("np-popup", `np-popup--${variant}`, o.cls)} {...base("popup-button", { ...o, variant })}>
       {/* a long value tail-truncates; the help tag keeps its full text (fit labels › inst-tail-truncate) */}
       <select id={id} aria-label={label} title={current && choiceLabel(current)} disabled={disabled} value={value} onChange={(e) => onAction?.(e.target.value)}>
-        {options.map((c) => (
-          <option key={choiceValue(c)} value={choiceValue(c)} disabled={typeof c !== "string" && c.disabled}>
-            {choiceLabel(c)}
-          </option>
-        ))}
+        {runs(options).map(([group, list]) => {
+          const items = list.map((c) => (
+            <option key={choiceValue(c)} value={choiceValue(c)} disabled={typeof c !== "string" && c.disabled}>
+              {choiceLabel(c)}
+            </option>
+          ));
+          return group ? <optgroup key={group} label={group}>{items}</optgroup> : items;
+        })}
       </select>
       <Icon name="updown" size={11} cls="np-popup__chev" />
     </span>
