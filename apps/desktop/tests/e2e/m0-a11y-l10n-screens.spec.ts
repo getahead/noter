@@ -146,31 +146,39 @@ test.describe("cpt-noter-flow-ui-accessibility-l10n-keyboard", () => {
     await assertReachable(page, "main");
   });
 
-  // Every step of the wizard twice, as the walk always did: each step Back reaches from the opening one (the fake opens
-  // on the last step, the real core on the first) down to Welcome, then each step Continue reaches from Welcome.
-  const opening = process.env.NOTER_CORE === "stdio" ? 0 : STEP_ORDER.length - 1;
+  // Every step of the wizard twice, as the walk always did: each step as reached from the step the wizard opens on (the
+  // one the core's setup has reached: Back towards Welcome, Continue past it), then each step Continue reaches from Welcome.
   const firstRunWalks = [
-    ...STEP_ORDER.slice(0, opening + 1).map((step) => ({ step, way: "back" as const })),
+    ...STEP_ORDER.map((step) => ({ step, way: "opening" as const })),
     ...STEP_ORDER.slice(1).map((step) => ({ step, way: "forward" as const })),
   ];
   for (const { step, way } of firstRunWalks) {
-    test(`UI — first-run, ${step} step ${way === "back" ? "reached with Back from the opening step" : "reached with Continue from Welcome"}: ${KEYBOARD}`, async ({ page }) => {
+    test(`UI — first-run, ${step} step ${way === "opening" ? "reached from the opening step" : "reached with Continue from Welcome"}: ${KEYBOARD}`, async ({ page }) => {
       await openWindow(page, "first-run");
       await expect(frame(page)).toHaveAttribute("data-state", /ready|capturing|pane|step/);
       const back = page.getByRole("button", { name: "Back", exact: true });
       const next = page.getByRole("button", { name: "Continue", exact: true });
       const screen = page.locator('[data-component="cpt-noter-component-screen-first-run"]');
-      const at = (s: string) => screen.getAttribute("data-state").then((v) => v === s.replaceAll("_", "-"));
-      await expect(screen).toHaveAttribute("data-state", STEP_ORDER[opening]!.replaceAll("_", "-"));
+      const stepAt = async () => {
+        const state = await screen.getAttribute("data-state");
+        return STEP_ORDER.findIndex((s) => s.replaceAll("_", "-") === state);
+      };
       // Continue saves through the core before the wizard moves: walk the next step, not the one being left
       const moveWith = async (button: typeof next) => {
         const from = await screen.getAttribute("data-variant");
         await button.click();
         await expect(screen).not.toHaveAttribute("data-variant", from!);
       };
-      const target = way === "back" ? step : "welcome";
-      for (let i = 0; i < 6 && !(await at(target)); i++) await moveWith(back);
-      for (let i = 0; way === "forward" && i < 6 && !(await at(step)); i++) await moveWith(next);
+      const goTo = async (target: number) => {
+        for (let i = 0; i < STEP_ORDER.length; i++) {
+          const at = await stepAt();
+          expect(at, "the wizard shows one of its steps").toBeGreaterThanOrEqual(0);
+          if (at === target) return;
+          await moveWith(at > target ? back : next);
+        }
+      };
+      if (way === "forward") await goTo(0);
+      await goTo(STEP_ORDER.indexOf(step));
       await expect(screen).toHaveAttribute("data-state", step.replaceAll("_", "-"));
       await assertReachable(page, `first-run ${step} (${way})`);
     });
