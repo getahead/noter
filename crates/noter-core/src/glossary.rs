@@ -40,7 +40,7 @@ pub(crate) fn read_terms(c: &Connection) -> noter_db::rusqlite::Result<Vec<Gloss
 }
 
 /// A stored column value as JSON (lists and the language stay the JSON text the table keeps).
-fn stored(v: noter_db::rusqlite::types::ValueRef<'_>) -> Value {
+pub(crate) fn stored(v: noter_db::rusqlite::types::ValueRef<'_>) -> Value {
     use noter_db::rusqlite::types::ValueRef;
     match v {
         ValueRef::Integer(i) => i.into(),

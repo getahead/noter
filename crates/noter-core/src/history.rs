@@ -157,31 +157,40 @@ impl Core {
             None => None,
         };
         let index_call = split_call.clone();
-        let reversed = self.store().reverse_with(
-            dir,
-            handle,
-            self.deps.clock.now().0,
-            move |tx, reversed| {
-                if let Some(call) = split_call {
-                    if reversed.skipped > 0 {
-                        return Err(CoreError::new(
-                            ErrorCode::Conflict,
-                            "a split line was edited later",
-                        ));
+        let reversed = {
+            let _skill_files = lock(&self.agent_skill_files);
+            let reversed = self.store().reverse_with(
+                dir,
+                handle,
+                self.deps.clock.now().0,
+                move |tx, reversed| {
+                    if reversed.touched.iter().any(|(kind, _)| kind == "agent") {
+                        crate::agents::validate_budget_total(tx)?;
                     }
-                    crate::chunks::reindex_split(tx, &call).map_err(crate::internal)?;
-                }
-                Ok(())
-            },
-        )?;
-        // @cpt-end:cpt-noter-flow-core-history-undo-reverse:p1:inst-reverse-apply
-        // @cpt-begin:cpt-noter-flow-core-history-undo-reverse:p1:inst-reverse-publish
-        if let Err(e) = self.publish_reversed(&reversed.touched, item_calls) {
-            // The change is committed; a window that missed the event catches up on its next read.
-            self.log(object(json!({
+                    if let Some(call) = split_call {
+                        if reversed.skipped > 0 {
+                            return Err(CoreError::new(
+                                ErrorCode::Conflict,
+                                "a split line was edited later",
+                            ));
+                        }
+                        crate::chunks::reindex_split(tx, &call).map_err(crate::internal)?;
+                    }
+                    Ok(())
+                },
+            )?;
+            // @cpt-end:cpt-noter-flow-core-history-undo-reverse:p1:inst-reverse-apply
+            // @cpt-begin:cpt-noter-flow-core-history-undo-reverse:p1:inst-reverse-publish
+            if let Err(e) =
+                self.publish_reversed(&reversed.touched, &reversed.agent_skills, item_calls)
+            {
+                // The change is committed; a window that missed the event catches up on its next read.
+                self.log(object(json!({
                 "level": "error", "module": "history", "code": "publish", "message_len": e.message.len()
             })));
-        }
+            }
+            reversed
+        };
         if let Some(call) = index_call {
             self.embed_split_chunks(&call).await;
         }
@@ -199,6 +208,7 @@ impl Core {
     fn publish_reversed(
         &self,
         touched: &[(String, String)],
+        agent_skills: &BTreeSet<String>,
         mut item_calls: BTreeSet<String>,
     ) -> Result<(), CoreError> {
         let mut settings_keys = BTreeSet::new();
@@ -224,6 +234,8 @@ impl Core {
                     settings_keys.insert(id.clone());
                 }
                 "glossary" => glossary = true,
+                "agent" if agent_skills.contains(id) => self.agent_skill_reversed(id)?,
+                "agent" => self.publish_agents([id.as_str()])?,
                 // @cpt-begin:cpt-noter-flow-core-items-today-tick:p1:inst-tick-undo
                 "item" => {
                     if let Some(item) = self.item_view(id)? {
@@ -503,7 +515,7 @@ fn change_row(r: Raw) -> Result<ChangeRow, CoreError> {
         "item" => EntityKind::Item,
         "summary" => EntityKind::Summary,
         "topic" => EntityKind::Topic,
-        "agent" => EntityKind::Agent,
+        "agent" | "council_mode" => EntityKind::Agent,
         "source" => EntityKind::Source,
         "glossary" => EntityKind::Glossary,
         "setting" => EntityKind::Setting,

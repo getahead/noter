@@ -13,10 +13,10 @@ impl Core {
     /// `outputs_get`: every section of the call in order, with its state and provenance.
     pub(crate) fn outputs_now(&self, call: &CallId) -> Result<CallOutputs, CoreError> {
         let id = call.as_str().to_owned();
-        let (head, rows) = self
+        let (head, rows, role_reviews) = self
             .store()
             .read(move |c| match header(c, &id)? {
-                Some(head) => Ok(Some((head, stored(c, "call_id", &id)?))),
+                Some(head) => Ok(Some((head, stored(c, "call_id", &id)?, reviews(c, &id)?))),
                 None => Ok(None),
             })?
             .ok_or_else(|| not_found("call"))?;
@@ -43,7 +43,7 @@ impl Core {
         let (rejected, items): (Vec<ItemView>, Vec<ItemView>) = listed
             .into_iter()
             .partition(|i| i.review == ReviewState::Rejected);
-        let sections: Vec<OutputSection> = kinds
+        let mut sections: Vec<OutputSection> = kinds
             .into_iter()
             .map(|kind| {
                 let row = rows.iter().find(|s| s.kind == kind);
@@ -61,6 +61,17 @@ impl Core {
                 out
             })
             .collect();
+        // Role reviews (core-agents): one row per agent, listed under one section when written.
+        let live = self.postcall.get(call, SectionKind::RoleReviews);
+        if !role_reviews.is_empty() || live.is_some() {
+            let mut out = section(None, SectionKind::RoleReviews, live.clone());
+            // A running or failed review run shows as such; otherwise the stored reviews are ready.
+            if !role_reviews.is_empty() && live.is_none() {
+                out.state = SectionState::Ready;
+            }
+            out.reviews = role_reviews;
+            sections.push(out);
+        }
         let writing = sections.iter().any(|s| s.state == SectionState::Writing);
         Ok(CallOutputs {
             processing_run: self.jobs.output_run(call)?.map(Box::new),

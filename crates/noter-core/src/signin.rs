@@ -548,23 +548,23 @@ impl Core {
         self.ready()?;
         // @cpt-begin:cpt-noter-flow-core-credentials-privacy-bind-signout:p1:inst-bind-validate
         self.connected(args.provider).await?;
-        // There is no `agents` table before M4: every requested agent is unknown.
-        if let Some(agent) = args.agent_ids.first() {
-            return Err(CoreError::new(
-                ErrorCode::NotFound,
-                format!("agent {agent}"),
-            ));
-        }
         // @cpt-end:cpt-noter-flow-core-credentials-privacy-bind-signout:p1:inst-bind-validate
         // @cpt-begin:cpt-noter-flow-core-credentials-privacy-bind-signout:p1:inst-bind-write
         let summary = format!("Set {:?} as the default for new agents", args.provider);
         let meta = self.change_meta(ctx, summary, "account_bind_agents");
-        let change_id =
-            self.accounts
-                .set_default(meta, args.provider, args.default_for_new_agents)?;
+        let mut ids = args.agent_ids;
+        ids.sort_unstable_by(|left, right| left.as_str().cmp(right.as_str()));
+        ids.dedup();
+        let change_id = self.accounts.bind_agents(
+            meta,
+            args.provider,
+            args.default_for_new_agents,
+            ids.clone(),
+        )?;
         // @cpt-end:cpt-noter-flow-core-credentials-privacy-bind-signout:p1:inst-bind-write
         // @cpt-begin:cpt-noter-flow-core-credentials-privacy-bind-signout:p1:inst-bind-return
         let accounts = self.accounts.observe(None);
+        self.publish_agents(ids.iter().map(AgentId::as_str))?;
         Ok(AccountBindResult {
             accounts,
             change_id,

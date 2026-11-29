@@ -1147,6 +1147,74 @@ impl CoreApi for Core {
         Ok(Ack {})
     }
 
+    async fn agents_get(&self, _ctx: &CommandCtx, _args: NoArgs) -> Result<AgentsView, CoreError> {
+        self.agents_view()
+    }
+
+    async fn agent_create(
+        &self,
+        ctx: &CommandCtx,
+        args: AgentCreateArgs,
+    ) -> Result<AgentMutation, CoreError> {
+        self.create_agent(ctx, args)
+    }
+
+    async fn agent_update(
+        &self,
+        ctx: &CommandCtx,
+        args: AgentUpdateArgs,
+    ) -> Result<AgentMutation, CoreError> {
+        self.update_agent(ctx, args)
+    }
+
+    async fn agents_reorder(
+        &self,
+        ctx: &CommandCtx,
+        args: AgentsReorderArgs,
+    ) -> Result<AgentsView, CoreError> {
+        self.reorder_agents(ctx, args)
+    }
+
+    async fn agent_remove(
+        &self,
+        ctx: &CommandCtx,
+        args: AgentIdArgs,
+    ) -> Result<DeleteResult, CoreError> {
+        self.remove_agent(ctx, args)
+    }
+
+    async fn agent_skill_get(
+        &self,
+        _ctx: &CommandCtx,
+        args: AgentIdArgs,
+    ) -> Result<AgentSkill, CoreError> {
+        self.agent_skill(args)
+    }
+
+    async fn agent_skill_save(
+        &self,
+        ctx: &CommandCtx,
+        args: AgentSkillSaveArgs,
+    ) -> Result<AgentSkill, CoreError> {
+        self.save_agent_skill(ctx, args)
+    }
+
+    async fn agent_skill_reset(
+        &self,
+        ctx: &CommandCtx,
+        args: AgentIdArgs,
+    ) -> Result<AgentSkill, CoreError> {
+        self.reset_agent_skill(ctx, args)
+    }
+
+    async fn council_set_mode(
+        &self,
+        ctx: &CommandCtx,
+        args: CouncilModeArgs,
+    ) -> Result<AgentsView, CoreError> {
+        self.set_council_mode(ctx, args)
+    }
+
     async fn account_use_existing(
         &self,
         ctx: &CommandCtx,
