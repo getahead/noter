@@ -3,7 +3,7 @@
 // them with the copilot flag on. One hook for the window, so a layout switch keeps the store and subscription.
 import "./copilot.css";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { AnnounceEvent } from "../../app/a11y/announce";
 import type { Bridge } from "../../app/bridge/bridge";
@@ -34,7 +34,6 @@ const ERR: Partial<Record<ErrorCode, MsgKey>> = {
 const errText = (code: ErrorCode): string => t(ERR[code] ?? "window.error");
 
 export type Copilot = ReturnType<typeof useCopilot>;
-const DEFAULT_CARD_KEYS = { control: true, option: true, command: true };
 
 // @cpt-flow:cpt-noter-flow-ui-copilot-read-cards:p1
 // @cpt-flow:cpt-noter-flow-ui-copilot-card-action:p1
@@ -48,9 +47,6 @@ export function useCopilot(bridge: Bridge, o: { callId: string | null; live: boo
   const { callId, feedback } = o;
   const app = useWindow(bridge, (s) => s.whole.copilot);
   const degraded = useWindow(bridge, (s) => s.whole.degraded?.states);
-  // shortcut: the call screen may not read settings (settings_get is main/settings only), so it shows the default
-  // ⌃⌥⌘ until a settings:changed event brings the user's chord; upgrade when the snapshot or status carries it.
-  const modifiers = useWindow(bridge, (s) => s.whole.settings?.copilot.card_keys.modifiers) ?? DEFAULT_CARD_KEYS;
   const data = useWindow(bridge, (s) => s.streams.cards_subscribe?.data);
   const cards = data?.call_id === callId ? data : null;
   const status: CopilotStatus | null = newest(app, cards?.status);
@@ -70,10 +66,19 @@ export function useCopilot(bridge: Bridge, o: { callId: string | null; live: boo
   // @cpt-end:cpt-noter-flow-ui-copilot-read-cards:p1:inst-subscribe
 
   // the accepted items of this call's pins: the snapshot's, then each pin, unpin and undo result
-  const [pinned, setPinned] = useState<{ sub: string | null; items: ItemView[] }>({ sub: null, items: [] });
+  // the snapshot's, each pin result, and the items a key pin publishes on entity:changed; minus unpinned and undone
+  const [pins, setPins] = useState<{ sub: string | null; added: ItemView[]; gone: ReadonlySet<string> }>({ sub: null, added: [], gone: new Set() });
   const sub = cards?.subscription_id ?? null;
-  const pinnedItems = pinned.sub === sub ? pinned.items : (cards?.pinned ?? []);
-  const setPins = (f: (items: ItemView[]) => ItemView[]) => setPinned({ sub, items: f(pinnedItems) });
+  const local = pins.sub === sub ? pins : { sub, added: [], gone: new Set<string>() };
+  const items = useWindow(bridge, (s) => s.entities.item);
+  const pinnedItems = useMemo(() => {
+    const byId = new Map<string, ItemView>();
+    for (const i of [...(cards?.pinned ?? []), ...local.added, ...Object.values(items)])
+      if (i.call.id === callId && i.created_by === "pin" && !local.gone.has(i.id)) byId.set(i.id, items[i.id] ?? i);
+    return [...byId.values()];
+  }, [cards?.pinned, local, items, callId]);
+  const addPin = (item: ItemView) => setPins({ ...local, added: [...local.added.filter((i) => i.id !== item.id), item] });
+  const dropPin = (id: string) => setPins({ ...local, gone: new Set(local.gone).add(id) });
   // the question each solicited Answer replies to (CardView carries none)
   const [asked, setAsked] = useState<{ q: string; at: number } | null>(null);
   const questions = useRef(new Map<string, string>());
@@ -88,7 +93,7 @@ export function useCopilot(bridge: Bridge, o: { callId: string | null; live: boo
   const off = offReason(degraded ?? [], callId);
   // @cpt-begin:cpt-noter-flow-ui-copilot-mute-status:p1:inst-status
   const surface: Surface = copilotSurface(status, off, visible.length);
-  const legend = cardLegend(status, surface, modifiers, o.panelKey, o.presenting);
+  const legend = cardLegend(status, surface, o.panelKey, o.presenting);
   // @cpt-end:cpt-noter-flow-ui-copilot-mute-status:p1:inst-status
   const id = { call_id: callId ?? "" };
 
@@ -104,7 +109,9 @@ export function useCopilot(bridge: Bridge, o: { callId: string | null; live: boo
   const undo = async () => {
     const res = await act("card_undo_last", () => bridge.core.cardUndoLast(id));
     if (res.status === "ok") {
-      setPins((items) => items.filter((i) => i.text !== res.data.card.title || i.call.id !== callId));
+      // the undone pin's item: the card named it before the undo
+      const before = [...(cards?.visible ?? []), ...(cards?.earlier ?? [])].find((c) => c.id === res.data.card.id)?.item_id;
+      if (before) dropPin(before);
       feedback({ text: t("copilot.undone"), variant: "blind" });
     }
   };
@@ -114,7 +121,7 @@ export function useCopilot(bridge: Bridge, o: { callId: string | null; live: boo
   // @cpt-end:cpt-noter-flow-ui-copilot-card-action:p1:inst-feedback
   // @cpt-begin:cpt-noter-flow-ui-copilot-card-action:p1:inst-apply
   // one accepted item per pin, by identity, however often the Channel repeats the card
-  const applyPin = (m: CardMutation) => m.item && setPins((items) => [...items.filter((i) => i.id !== m.item!.id), m.item!]);
+  const applyPin = (m: CardMutation) => m.item && addPin(m.item);
   // @cpt-end:cpt-noter-flow-ui-copilot-card-action:p1:inst-apply
 
   // @cpt-begin:cpt-noter-flow-ui-copilot-card-action:p1:inst-global
@@ -232,12 +239,11 @@ export function useCopilot(bridge: Bridge, o: { callId: string | null; live: boo
   };
   // @cpt-end:cpt-noter-flow-ui-copilot-catch-up-ask:p1:inst-ask-send
   // @cpt-begin:cpt-noter-flow-ui-copilot-card-action:p1:inst-pinned
-  // shortcut: a pin's card is found by its title, since ItemView names no card; upgrade when the contract links them.
   const unpin = async (item: ItemView) => {
-    const card = [...(cards?.visible ?? []), ...(cards?.earlier ?? [])].find((c) => c.state === "pinned" && c.title === item.text);
+    const card = [...(cards?.visible ?? []), ...(cards?.earlier ?? [])].find((c) => c.item_id === item.id);
     if (!card) return;
     const res = await act("card_unpin", () => bridge.core.cardUnpin({ card_id: card.id }));
-    if (res.status === "ok") setPins((items) => items.filter((i) => i.id !== item.id));
+    if (res.status === "ok") dropPin(item.id);
   };
   const edit = (item: ItemView) => void bridge.core.windowNavigate({ target: { type: "item", item_id: item.id } });
   // @cpt-end:cpt-noter-flow-ui-copilot-card-action:p1:inst-pinned

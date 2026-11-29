@@ -45,7 +45,7 @@ test.describe("copilot ui — pin a card (call-screen-pin-card)", () => {
     await expect(strip(page)).toContainText("Undone");
     await expect(strip(page)).not.toContainText("Pinned card 1");
     await expect(cardsIn(page)).toHaveCount(3);
-    await expect(cardsIn(page).first().locator('[data-variant="number-badge"]')).toHaveText("1");
+    await expect(cardsIn(page).filter({ hasText: "On 2 Oct" })).toHaveCount(1); // back in the stack, with the number the core gives it
   });
 
   test("UI — other path: 1 Pinned opens the pinned list with Edit, Unpin and where pinned items go; Unpin sends card_unpin", async ({ page }) => {
@@ -78,6 +78,17 @@ test.describe("copilot ui — pin a card (call-screen-pin-card)", () => {
     await expect(cardsIn(page)).toHaveCount(2);
     await button(page, "Earlier cards (2)").click();
     await expect(column(page).locator('[data-layout="read-only"]').filter({ hasText: "Dismissed" })).toHaveCount(1);
+  });
+
+  test("UI — other path: Pin on a dismissed Earlier card (D27) sends card_pin and says so", async ({ page }) => {
+    if (!FAKE) return; // the copilot is the fake world's here; qa's m4-copilot-loop.spec.ts proves the real core
+    await openCall(page);
+    await cardsIn(page).nth(1).getByRole("button", { name: "Dismiss", exact: true }).click();
+    await button(page, "Earlier cards (2)").click();
+    const row = column(page).locator(".cs-earlier__row").filter({ hasText: "Dismissed" });
+    await row.getByRole("button", { name: "Pin", exact: true }).click();
+    await expect.poll(() => sent(page, "card_pin")).toEqual([{ card_id: "card_2" }]);
+    await expect(strip(page)).toContainText("Pinned card");
   });
 
   test("UI — error path: a global key with no card says No card 3 and changes no card", async ({ page }) => {

@@ -57,20 +57,20 @@ describe("copilot banner", () => {
 });
 
 describe("card legend", () => {
-  it("derives chords from Settings and drops the numbers another app holds", () => {
-    expect(cardLegend(status(), "ACTIVE", keys, false, false)).toEqual({ pin: "⌃⌥⌘", dismiss: null, numbers: "number" });
-    expect(cardLegend(status({ card_keys: { registered: true, dismiss_keys: true, conflicts: ["⌃⌥⌘3"] } }), "ACTIVE", keys, false, false)).toEqual({ pin: "⌃⌥⌘", dismiss: "⌃⌥⇧⌘", numbers: "1–2" });
-    expect(cardLegend(status({ card_keys: { registered: true, dismiss_keys: false, conflicts: ["⌃⌥⌘2"] } }), "ACTIVE", keys, false, false)?.numbers).toBe("1, 3");
-    expect(cardLegend(status({ card_keys: { registered: true, dismiss_keys: false, conflicts: ["⌃⌥⌘1", "⌃⌥⌘2"] } }), "ACTIVE", keys, false, false)?.numbers).toBe("3");
-    expect(cardLegend(status(), "LISTENING", keys, true, false)).toEqual({ pin: "⌘", dismiss: "⇧⌘", numbers: "number" });
+  it("derives chords from the status' card keys and drops the numbers another app holds", () => {
+    expect(cardLegend(status(), "ACTIVE", false, false)).toEqual({ pin: "⌃⌥⌘", dismiss: null, numbers: "number" });
+    expect(cardLegend(status({ card_keys: { registered: true, dismiss_keys: true, conflicts: ["⌃⌥⌘3"], modifiers: keys } }), "ACTIVE", false, false)).toEqual({ pin: "⌃⌥⌘", dismiss: "⌃⌥⇧⌘", numbers: "1–2" });
+    expect(cardLegend(status({ card_keys: { registered: true, dismiss_keys: false, conflicts: ["⌃⌥⌘2"], modifiers: keys } }), "ACTIVE", false, false)?.numbers).toBe("1, 3");
+    expect(cardLegend(status({ card_keys: { registered: true, dismiss_keys: false, conflicts: ["⌃⌥⌘1", "⌃⌥⌘2"], modifiers: keys } }), "ACTIVE", false, false)?.numbers).toBe("3");
+    expect(cardLegend(status(), "LISTENING", true, false)).toEqual({ pin: "⌘", dismiss: "⇧⌘", numbers: "number" });
   });
 
   it("is hidden when the keys are released: muted, presenting, unregistered or all taken", () => {
-    expect(cardLegend(status(), "MUTED", keys, false, false)).toBeNull();
-    expect(cardLegend(status(), "ACTIVE", keys, false, true)).toBeNull();
-    expect(cardLegend(status({ card_keys: { registered: false, dismiss_keys: false, conflicts: [] } }), "ACTIVE", keys, false, false)).toBeNull();
-    expect(cardLegend(status({ card_keys: { registered: true, dismiss_keys: false, conflicts: ["a1", "a2", "a3"] } }), "ACTIVE", keys, false, false)).toBeNull();
-    expect(cardLegend(status(), "ACTIVE", undefined, false, false)).toBeNull();
+    expect(cardLegend(status(), "MUTED", false, false)).toBeNull();
+    expect(cardLegend(status(), "ACTIVE", false, true)).toBeNull();
+    expect(cardLegend(status({ card_keys: { registered: false, dismiss_keys: false, conflicts: [], modifiers: keys } }), "ACTIVE", false, false)).toBeNull();
+    expect(cardLegend(status({ card_keys: { registered: true, dismiss_keys: false, conflicts: ["a1", "a2", "a3"], modifiers: keys } }), "ACTIVE", false, false)).toBeNull();
+    expect(cardLegend(status({ card_keys: { ...base.card_keys, modifiers: { control: false, option: true, command: true } } }), "ACTIVE", false, false)?.pin).toBe("⌥⌘");
   });
 });
 

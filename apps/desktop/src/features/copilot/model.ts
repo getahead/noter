@@ -1,6 +1,6 @@
 // Live copilot cards (docs/features/ui/copilot.md): the pure parts of the council column — which surface the
 // status names, its banner, the key legend, the floating capacity, card age and the held-arrival queue.
-import type { CardKind, CardView, CopilotOffReason, CopilotStatus, DegradedState, Modifiers } from "../../core/bindings";
+import type { CardKind, CardView, CopilotOffReason, CopilotStatus, DegradedState } from "../../core/bindings";
 import type { MsgKey } from "../../i18n/en";
 import { locale, t } from "../../i18n/format";
 import { modifierCaps } from "../settings/accelerator";
@@ -109,9 +109,9 @@ export interface Legend {
 
 // @cpt-begin:cpt-noter-algo-ui-copilot-status:p1:inst-keys
 /** The key legend from Settings: hidden (with the number badges) when the core holds no card keys. */
-export function cardLegend(s: CopilotStatus | null, surface: Surface, modifiers: Modifiers | undefined, panelKey: boolean, presenting: boolean): Legend | null {
+export function cardLegend(s: CopilotStatus | null, surface: Surface, panelKey: boolean, presenting: boolean): Legend | null {
   // @cpt-begin:cpt-noter-algo-ui-copilot-status:p1:inst-no-keys
-  if (!s || !modifiers || !s.card_keys.registered || presenting || (surface !== "ACTIVE" && surface !== "LISTENING")) return null;
+  if (!s || !s.card_keys.registered || presenting || (surface !== "ACTIVE" && surface !== "LISTENING")) return null;
   // @cpt-end:cpt-noter-algo-ui-copilot-status:p1:inst-no-keys
   // a conflict names its chord, such as ⌃⌥⌘3: its last character is the card number
   const taken = new Set(s.card_keys.conflicts.map((c) => c.slice(-1)));
@@ -119,6 +119,7 @@ export function cardLegend(s: CopilotStatus | null, surface: Surface, modifiers:
   if (!free.length) return null;
   const numbers = free.length === 3 ? t("copilot.legend_number") : free.length === 1 ? free[0] : free.join(free.length === 2 && free[1] === String(+free[0] + 1) ? "–" : ", ");
   // panel-local chords use ⌘ and ⌘⇧ while the panel is key
+  const { modifiers } = s.card_keys;
   const pin = panelKey ? "⌘" : modifierCaps(modifiers);
   const dismiss = panelKey ? "⇧⌘" : s.card_keys.dismiss_keys ? modifierCaps({ ...modifiers, shift: true }) : null;
   return { pin, dismiss, numbers };

@@ -106,8 +106,8 @@ describe("card actions (cpt-noter-flow-ui-copilot-card-action)", () => {
     await c.handlers(card).pin();
     expect(args("card_pin")).toEqual([{ card_id: card.id }]);
     expect(feedback.at(-1)).toMatchObject({ text: `Pinned card 2: ${card.title.slice(0, 39).trimEnd()}…`, actionLabel: "Undo", kbd: "⌃⌥⌘Z", ms: 3000 });
-    const pins = stateWrites.filter((w) => (w as { items?: unknown[] })?.items) as { items: { text: string }[] }[];
-    expect(pins.at(-1)!.items.map((i) => i.text)).toEqual([card.title]);
+    const pins = stateWrites.filter((w) => (w as { added?: unknown[] })?.added) as { added: { text: string }[] }[];
+    expect(pins.at(-1)!.added.map((i) => i.text)).toEqual([card.title]);
     feedback.at(-1)!.onAction!();
     await settle();
     expect(args("card_undo_last")).toEqual([{ call_id: "call_live" }]);
@@ -121,6 +121,7 @@ describe("card actions (cpt-noter-flow-ui-copilot-card-action)", () => {
     await c.handlers(card).dismiss();
     expect(args("card_dismiss")).toEqual([{ card_id: card.id }]);
     expect(feedback.at(-1)?.text).toBe("Dismissed card 1");
+    fake.failNext("card_pin", "card_gone");
     await c.handlers(card).pin();
     expect(feedback.at(-1)).toMatchObject({ text: "That card is gone", variant: "notice" });
     await c.handlers(card).rate("up");
@@ -157,7 +158,7 @@ describe("card actions (cpt-noter-flow-ui-copilot-card-action)", () => {
   });
 
   it("says what a global key did, and a taken chord once with Change…", async () => {
-    await open({ card_keys: { registered: true, dismiss_keys: false, conflicts: ["⌃⌥⌘3"] } });
+    await open({ card_keys: { registered: true, dismiss_keys: false, conflicts: ["⌃⌥⌘3"], modifiers: { control: true, option: true, command: true } } });
     const data = bridge.store.getState().streams.cards_subscribe!.data!;
     const put = (fb: typeof data.feedback) =>
       bridge.store.setState((s) => ({ ...s, streams: { ...s.streams, cards_subscribe: { ...s.streams.cards_subscribe!, data: { ...data, feedback: fb } } } }));
@@ -179,18 +180,28 @@ describe("card actions (cpt-noter-flow-ui-copilot-card-action)", () => {
     expect(feedback.map((f) => f.text)).toContain("Dismissed card 2");
   });
 
+  it("lists the item a key pin publishes on entity:changed, and only this call's pins", async () => {
+    await open();
+    const base = fake.world.items[0];
+    const mine = { ...base, id: "itm_key_pin", call: { ...base.call, id: "call_live" }, created_by: "pin" as const };
+    const other = { ...mine, id: "itm_other_call", call: { ...base.call, id: "call_other" } };
+    bridge.store.setState((st) => ({ ...st, entities: { ...st.entities, item: { ...st.entities.item, [mine.id]: mine, [other.id]: other } } }));
+    expect(copilot().pinnedItems.map((i) => i.id)).toContain("itm_key_pin");
+    expect(copilot().pinnedItems.map((i) => i.id)).not.toContain("itm_other_call");
+  });
+
   it("unpins from the pinned list and edits the item in the main window", async () => {
     await open();
     const c = copilot();
     await c.handlers(c.visible[0]).pin();
-    const item = (stateWrites.filter((w) => (w as { items?: unknown[] })?.items).at(-1) as { items: Parameters<Copilot["unpin"]>[0][] }).items[0];
+    const item = (stateWrites.filter((w) => (w as { added?: unknown[] })?.added).at(-1) as { added: Parameters<Copilot["unpin"]>[0][] }).added[0];
     await new Promise((r) => setTimeout(r, 150)); // the bridge flushes the Channel every 100 ms
     const after = copilot();
     await after.unpin(item);
     expect(args("card_unpin")).toEqual([{ card_id: "card_1" }]);
     after.edit(item);
     expect(args("window_navigate")).toEqual([{ target: { type: "item", item_id: item.id } }]);
-    await after.unpin({ ...item, text: "nothing pinned like this" });
+    await after.unpin({ ...item, id: "itm_not_pinned" });
     expect(args("card_unpin")).toHaveLength(1);
   });
 });
