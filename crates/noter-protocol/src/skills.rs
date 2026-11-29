@@ -127,6 +127,28 @@ pub struct RoleReviewOutput {
     pub evidence_segment_ids: Vec<SegmentId>,
 }
 
+/// The fused post-call council: one request, one run id and one cost, one review per role.
+/// Each review is checked as a `RoleReviewOutput` (its evidence is transcript segments only).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FusedRoleReviewsOutput {
+    pub reviews: Vec<RoleReviewOutput>,
+}
+
+impl FusedRoleReviewsOutput {
+    /// The reviews must name exactly the requested roles, each once, by their canonical ids.
+    pub fn check_roles(&self, requested: &[&str]) -> Result<(), String> {
+        let mut got: Vec<&str> = self.reviews.iter().map(|r| r.agent.as_str()).collect();
+        let mut want = requested.to_vec();
+        got.sort_unstable();
+        want.sort_unstable();
+        if got == want {
+            Ok(())
+        } else {
+            Err(format!("reviews for {got:?}, requested {want:?}"))
+        }
+    }
+}
+
 /// The handoff skill's fixed schema; the core renders it to Markdown.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct HandoffPromptOutput {

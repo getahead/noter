@@ -472,7 +472,7 @@ fn main() {
         check,
         &mut diffs,
     );
-    let skills_out: [(&str, Value); 6] = [
+    let skills_out: [(&str, Value); 7] = [
         (
             "council-tick",
             serde_json::to_value(schema_for!(skills::CouncilTickOutput)).unwrap(),
@@ -484,6 +484,10 @@ fn main() {
         (
             "role-review",
             serde_json::to_value(schema_for!(skills::RoleReviewOutput)).unwrap(),
+        ),
+        (
+            "role-reviews-fused",
+            serde_json::to_value(schema_for!(skills::FusedRoleReviewsOutput)).unwrap(),
         ),
         (
             "handoff",

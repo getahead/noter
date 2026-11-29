@@ -1447,6 +1447,7 @@ Lines: `EngineCommandLine { id, cmd }` from the core, `EngineEventLine { seq, at
 | Schema | `council-tick` | `CouncilTickOutput`: cards tagged by agent, with evidence ids, source kind, confidence and reason | unstable |
 | Schema | `post-call` | `PostCallOutput`: summary, decisions, action items, open questions, risks, per participant, extras | stable |
 | Schema | `role-review` | `RoleReviewOutput`: five sentences per agent with evidence | unstable |
+| Schema | `role-reviews-fused` | `FusedRoleReviewsOutput`: the fused post-call council in one run (one run id and cost): one `RoleReviewOutput` for each requested role, exactly those canonical ids, each once, with transcript evidence only. Parallel mode keeps one `role-review` run per agent; local-only and egress rules are the same for both | unstable |
 | Schema | `handoff` | `HandoffPromptOutput`: goal, context, constraints, acceptance, links, repo, guardrails | stable |
 | Schema | `ask-answer` | `AskAnswerOutput`: answer with [n] markers and citations; `found: false` instead of a guess | stable |
 | Schema | `reconcile` | `ReconcileJudgementOutput`: yes, no or unsure with evidence, for low-confidence jobs | stable |
@@ -3027,6 +3028,7 @@ Items of the DESIGN checklist that do not apply, with the reason; everything els
 
 ## Change Log
 
+- 2026-11-29: Skill output `role-reviews-fused` (`FusedRoleReviewsOutput`) for the fused post-call council (owner decision).
 - 2026-11-28: `NavTarget` gains `call_ask` (owner decision): Ask About This Call from the menu bar and its hotkey open the call screen with the Ask field focused, carried on `nav:request` instead of a new event.
 - 2026-11-29: `role_review_rate` and `RoleReview.rating` (owner decision): the Call page's **Useful** and **Not useful** on an agent's review, stored on the review's `summaries` row and counted in `AgentStats.useful_share` with card ratings.
 - 2026-11-28: Copilot contract before the M4 freeze (owner decisions): `cards_subscribe` is also allowed from the main window; `card_pin` accepts expired and dismissed cards (DESIGN.md D27); a pinned card names its item (`CardView.item_id`) and `CardKeysState` carries the card-key modifiers; copilot card rows are exempt from change rows (principle "One writer, one log"); `context_chip_set` stays draft when the group is frozen; "Why now" and the expanded quote are not part of v1.
