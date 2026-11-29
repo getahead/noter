@@ -18,7 +18,8 @@ use serde_json::{json, Map, Value};
 use crate::{internal, invalid, lock, Core};
 
 const COLUMNS: &str = "id, rev, name, badge, builtin, template, skill_path, skill_md, skill_rev, \
-     runtime, model, effort, tools, call_types, budget_share, enabled, ord, switched_off_call_types";
+     runtime, model, effort, tools, call_types, budget_share, enabled, ord, switched_off_call_types, \
+     switch_acks";
 
 /// Role skills live under the data folder, one directory per agent id (never a user name).
 const ROLES: &str = "skills/roles";
@@ -37,6 +38,9 @@ const PERMITTED_TOOLS: [&str; 7] = [
 
 /// The local two-agent policy for calls that must stay on this Mac (PRD › Routing policy).
 const LOCAL_AGENTS: [&str; 2] = ["agt_teamlead", "agt_architect"];
+
+/// The largest skill file Choose File… takes.
+const MAX_SKILL_BYTES: u64 = 256 * 1024;
 
 /// D4 counts the last ten calls of a type.
 const SWITCH_OFF_CALLS: u16 = 10;
@@ -116,9 +120,6 @@ struct SwitchOff {
     /// 0..100: the share of its cards dismissed over those calls.
     #[serde(default)]
     dismissed_pct: u8,
-    /// The one-time Agents notice was shown (`agent_switched_off_ack`).
-    #[serde(default)]
-    acknowledged: bool,
 }
 
 /// One `agents` row.
@@ -142,6 +143,10 @@ struct Row {
     enabled: bool,
     ord: i64,
     switched_off: Vec<SwitchOff>,
+    /// The switch-offs (by their `at`) whose notice was shown. Kept apart from
+    /// `switched_off_call_types` so the acknowledgement never blocks the switch-off's Undo, and a
+    /// later switch-off of the same type gets its own notice.
+    switch_acks: Vec<i64>,
     /// The logged `agent_switch_off` change History still has, for Undo.
     switch_change: Option<String>,
 }
@@ -181,6 +186,63 @@ struct Snapshot {
 struct PendingSkill {
     rev: u32,
     previous: Option<Vec<u8>>,
+}
+
+/// Records `body` as the agent's skill version `rev`. A version at or after `rev` belongs to a
+/// branch History undid, so the new one replaces it.
+fn put_version(
+    tx: &rusqlite::Transaction<'_>,
+    agent: &str,
+    rev: u32,
+    kind: SkillVersionKind,
+    body: &str,
+    now: i64,
+) -> Result<(), CoreError> {
+    tx.execute(
+        "DELETE FROM agent_skill_versions WHERE agent_id = ?1 AND rev >= ?2",
+        rusqlite::params![agent, rev],
+    )
+    .map_err(internal)?;
+    tx.execute(
+        "INSERT INTO agent_skill_versions (agent_id, rev, kind, body_md, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        rusqlite::params![
+            agent,
+            rev,
+            column(&kind).as_str().unwrap_or_default(),
+            body,
+            now
+        ],
+    )
+    .map_err(internal)?;
+    Ok(())
+}
+
+/// The stored versions of one agent's skill, newest first, with their bodies. A version above
+/// the current revision belongs to a save History undid: hidden, and replaced by the next save.
+// @cpt-dbtable:cpt-noter-dbtable-agent-skill-versions:p1
+fn read_versions(
+    c: &Connection,
+    agent: &str,
+    current: u32,
+) -> rusqlite::Result<Vec<(AgentSkillVersion, String)>> {
+    let mut stmt = c.prepare(
+        "SELECT rev, kind, created_at, body_md FROM agent_skill_versions
+         WHERE agent_id = ?1 AND rev <= ?2 ORDER BY rev DESC",
+    )?;
+    let rows = stmt.query_map(rusqlite::params![agent, current], |r| {
+        let rev: u32 = r.get(0)?;
+        Ok((
+            AgentSkillVersion {
+                rev: Rev(rev),
+                kind: word(r.get(1)?)?,
+                created_at: TimestampMs(r.get(2)?),
+                current: rev == current,
+            },
+            r.get(3)?,
+        ))
+    })?;
+    rows.collect()
 }
 
 fn optional_file(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
@@ -263,6 +325,7 @@ fn read_rows(c: &Connection) -> rusqlite::Result<Vec<Row>> {
             enabled: r.get(15)?,
             ord: r.get(16)?,
             switched_off: list(r.get(17)?)?,
+            switch_acks: list(r.get(18)?)?,
             switch_change: None,
         })
     })?;
@@ -379,7 +442,7 @@ fn status_of(row: &Row, v: &AccountsView) -> AgentStatus {
             after_calls: off.after_calls,
             dismissed_pct: off.dismissed_pct,
             change_id: row.switch_change.clone().map(ChangeId::new),
-            acknowledged: off.acknowledged,
+            acknowledged: row.switch_acks.contains(&off.at),
         };
     }
     // @cpt-end:cpt-noter-state-core-agents-availability:p1:inst-st-self-off
@@ -703,9 +766,15 @@ impl Core {
             .read(|c| c.query_row("SELECT EXISTS(SELECT 1 FROM agents)", [], |r| r.get(0)))?;
         if seeded {
             for row in self.agents_snapshot()?.rows {
-                settle_skill_file(&self.skill_file(&row)?, row.skill_rev)?;
+                // A file that cannot be settled now (a folder in its place) must not stop
+                // Noter from opening: its journal stays for the next try.
+                if let Err(e) = settle_skill_file(&self.skill_file(&row)?, row.skill_rev) {
+                    self.log(crate::object(json!({
+                        "level": "warn", "module": "agents", "step": "settle_skill", "code": e.code
+                    })));
+                }
             }
-            return Ok(());
+            return self.ensure_skill_versions();
         }
         let all_types: Vec<CallTypeId> = self
             .call_types_now()
@@ -744,7 +813,8 @@ impl Core {
                 ],
             });
         }
-        self.store().insert_batch(rows)
+        self.store().insert_batch(rows)?;
+        self.ensure_skill_versions()
     }
 
     /// Replaces the registry with a world's agents and council rows as they are stored, each
@@ -765,6 +835,8 @@ impl Core {
                         .map_err(internal)?;
                 }
             }
+            let now = self.deps.clock.now().0;
+            let mut acks: Vec<i64> = vec![];
             let switched_off: Vec<SwitchOff> = match &agent.status {
                 AgentStatus::SwitchedOff {
                     call_type,
@@ -772,13 +844,17 @@ impl Core {
                     dismissed_pct,
                     acknowledged,
                     ..
-                } => vec![SwitchOff {
-                    call_type: call_type.clone(),
-                    at: self.deps.clock.now().0,
-                    after_calls: *after_calls,
-                    dismissed_pct: *dismissed_pct,
-                    acknowledged: *acknowledged,
-                }],
+                } => {
+                    if *acknowledged {
+                        acks.push(now);
+                    }
+                    vec![SwitchOff {
+                        call_type: call_type.clone(),
+                        at: now,
+                        after_calls: *after_calls,
+                        dismissed_pct: *dismissed_pct,
+                    }]
+                }
                 _ => vec![],
             };
             rows.push(Insert {
@@ -800,6 +876,7 @@ impl Core {
                     ("enabled", json!(agent.enabled)),
                     ("ord", json!(agent.order)),
                     ("switched_off_call_types", column(&switched_off)),
+                    ("switch_acks", column(&acks)),
                 ],
             });
         }
@@ -813,7 +890,8 @@ impl Core {
                 ],
             });
         }
-        self.store().insert_batch(rows)
+        self.store().insert_batch(rows)?;
+        self.ensure_skill_versions()
     }
 
     /// Deletes an agent's skill file, as a user would outside Noter (feature `harness`).
@@ -821,6 +899,55 @@ impl Core {
     pub(crate) fn remove_skill_file(&self, id: &AgentId) -> Result<(), CoreError> {
         let file = self.skill_file(&self.agent_row(id)?)?;
         std::fs::remove_file(file).map_err(internal)
+    }
+
+    /// Agents with no stored version (seeded, or older than the versions table) get theirs: the
+    /// current skill, and the shipped text as a built-in version when the skill differs from it.
+    fn ensure_skill_versions(&self) -> Result<(), CoreError> {
+        let now = self.deps.clock.now().0;
+        let mut rows = vec![];
+        let missing: Vec<String> = self.store().read(|c| {
+            let mut stmt = c.prepare(
+                "SELECT id FROM agents a WHERE NOT EXISTS
+                 (SELECT 1 FROM agent_skill_versions v WHERE v.agent_id = a.id)",
+            )?;
+            let ids = stmt.query_map([], |r| r.get(0))?;
+            ids.collect()
+        })?;
+        for row in self
+            .agents_snapshot()?
+            .rows
+            .into_iter()
+            .filter(|r| missing.contains(&r.id))
+        {
+            let shipped = row.default_skill();
+            let version = |rev: u32, kind: SkillVersionKind, body: &str| Insert {
+                table: "agent_skill_versions",
+                values: vec![
+                    ("agent_id", json!(row.id)),
+                    ("rev", json!(rev)),
+                    ("kind", column(&kind)),
+                    ("body_md", json!(body)),
+                    ("created_at", json!(now)),
+                ],
+            };
+            if !shipped.is_empty() && row.skill_md == shipped {
+                rows.push(version(row.skill_rev, SkillVersionKind::BuiltIn, shipped));
+                continue;
+            }
+            if !shipped.is_empty() {
+                rows.push(version(0, SkillVersionKind::BuiltIn, shipped));
+            }
+            rows.push(version(
+                row.skill_rev,
+                SkillVersionKind::UserEdit,
+                &row.skill_md,
+            ));
+        }
+        if rows.is_empty() {
+            return Ok(());
+        }
+        self.store().insert_batch(rows)
     }
 
     // @cpt-flow:cpt-noter-flow-core-agents-council:p1
@@ -937,15 +1064,27 @@ impl Core {
         if let Some(row) = &row {
             let file = self.skill_file(row)?;
             let bytes = row.skill_md.as_bytes();
-            if optional_file(&file).map_err(internal)?.as_deref() != Some(bytes) {
+            // An unreadable file (a folder in its place) differs too: the restore below says why.
+            if optional_file(&file).ok().flatten().as_deref() != Some(bytes) {
                 if let Some(dir) = file.parent() {
                     std::fs::create_dir_all(dir).map_err(internal)?;
                 }
                 let staged = file.with_extension("md.restore.tmp");
-                stage_file(&staged, bytes).map_err(internal)?;
-                std::fs::rename(&staged, &file).map_err(internal)?;
+                let restored =
+                    stage_file(&staged, bytes).and_then(|()| std::fs::rename(&staged, &file));
+                if let Err(e) = restored {
+                    // Retried by the next settle (launch, or the agent's next skill write).
+                    let pending = PendingSkill {
+                        rev: row.skill_rev,
+                        previous: Some(bytes.to_vec()),
+                    };
+                    let journal = serde_json::to_vec(&pending).map_err(internal)?;
+                    stage_file(&file.with_extension("md.pending"), &journal).map_err(internal)?;
+                    return Err(internal(e));
+                }
             }
         }
+        self.ensure_skill_versions()?;
         self.publish_agents([id])
     }
 
@@ -1048,6 +1187,7 @@ impl Core {
         // @cpt-end:cpt-noter-algo-core-agents-write:p1:inst-write-failure
         // @cpt-end:cpt-noter-flow-core-agents-create:p1:inst-create-row
         // @cpt-begin:cpt-noter-flow-core-agents-create:p1:inst-created-result
+        self.ensure_skill_versions()?;
         self.publish_agents([id.as_str()])?;
         let agent = self.agent_view(&id)?.ok_or_else(not_found)?;
         Ok(AgentMutation {
@@ -1262,6 +1402,12 @@ impl Core {
             let values = row_values(tx, &id)
                 .map_err(internal)?
                 .ok_or_else(not_found)?;
+            // Its versions go with it; an undone removal starts again from the restored skill.
+            tx.execute(
+                "DELETE FROM agent_skill_versions WHERE agent_id = ?1",
+                [&id],
+            )
+            .map_err(internal)?;
             tx.execute("DELETE FROM agents WHERE id = ?1", [&id])
                 .map_err(internal)?;
             if from.exists() {
@@ -1354,7 +1500,14 @@ impl Core {
         args: AgentSkillSaveArgs,
     ) -> Result<AgentSkill, CoreError> {
         // @cpt-begin:cpt-noter-flow-core-agents-skill:p1:inst-skill-save
-        self.write_skill(ctx, args.agent_id, Some(args.rev), None, args.body_md)
+        self.write_skill(
+            ctx,
+            args.agent_id,
+            Some(args.rev),
+            None,
+            args.body_md,
+            SkillVersionKind::UserEdit,
+        )
         // @cpt-end:cpt-noter-flow-core-agents-skill:p1:inst-skill-save
     }
 
@@ -1367,8 +1520,188 @@ impl Core {
         let row = self.agent_row(&args.agent_id)?;
         let body = row.default_skill().to_string();
         let summary = format!("{} skill reset to built-in", row.name);
-        self.write_skill(ctx, args.agent_id, None, Some(summary), body)
+        self.write_skill(
+            ctx,
+            args.agent_id,
+            None,
+            Some(summary),
+            body,
+            SkillVersionKind::BuiltIn,
+        )
         // @cpt-end:cpt-noter-flow-core-agents-skill:p1:inst-skill-reset
+    }
+
+    /// The versions an agent's skill went through, newest first.
+    pub(crate) fn agent_skill_versions(
+        &self,
+        args: AgentIdArgs,
+    ) -> Result<AgentSkillVersions, CoreError> {
+        // @cpt-begin:cpt-noter-flow-core-agents-skill:p1:inst-skill-versions
+        let row = self.agent_row(&args.agent_id)?;
+        let id = row.id.clone();
+        let versions = self
+            .store()
+            .read(move |c| read_versions(c, &id, row.skill_rev))?
+            .into_iter()
+            .map(|(version, _)| version)
+            .collect();
+        Ok(AgentSkillVersions {
+            agent_id: args.agent_id,
+            versions,
+        })
+        // @cpt-end:cpt-noter-flow-core-agents-skill:p1:inst-skill-versions
+    }
+
+    /// One stored version with its body, to compare or to save again.
+    pub(crate) fn agent_skill_version(
+        &self,
+        args: AgentSkillVersionArgs,
+    ) -> Result<AgentSkillVersionBody, CoreError> {
+        // @cpt-begin:cpt-noter-flow-core-agents-skill:p1:inst-skill-versions
+        let row = self.agent_row(&args.agent_id)?;
+        let id = row.id.clone();
+        let (version, body_md) = self
+            .store()
+            .read(move |c| read_versions(c, &id, row.skill_rev))?
+            .into_iter()
+            .find(|(v, _)| v.rev == args.rev)
+            .ok_or_else(|| CoreError::new(ErrorCode::NotFound, "skill version"))?;
+        Ok(AgentSkillVersionBody { version, body_md })
+        // @cpt-end:cpt-noter-flow-core-agents-skill:p1:inst-skill-versions
+    }
+
+    /// Choose File…: the chosen Markdown file becomes an imported version and the current skill.
+    pub(crate) async fn import_agent_skill(
+        &self,
+        ctx: &CommandCtx,
+        args: AgentIdArgs,
+    ) -> Result<AgentSkill, CoreError> {
+        // @cpt-begin:cpt-noter-flow-core-agents-skill:p1:inst-skill-import
+        let row = self.agent_row(&args.agent_id)?;
+        let path = self
+            .deps
+            .native_ops
+            .open_panel(crate::SaveKind::Markdown)
+            .await
+            .ok_or_else(|| CoreError::new(ErrorCode::Cancelled, "no file chosen"))?;
+        // A skill is a page of Markdown: a wrong pick (a log, a binary) never lands whole in the
+        // registry or in a review packet.
+        if std::fs::metadata(&path).is_ok_and(|m| m.len() > MAX_SKILL_BYTES) {
+            return Err(invalid("body_md", ValidationRule::TooLong));
+        }
+        // An unreadable or empty file is refused like an empty edit; nothing changes.
+        let body = std::fs::read_to_string(&path)
+            .ok()
+            .filter(|b| !b.trim().is_empty())
+            .ok_or_else(|| invalid("body_md", ValidationRule::Required))?;
+        let summary = format!("Imported the {} skill from a file", row.name);
+        self.write_skill(
+            ctx,
+            args.agent_id,
+            None,
+            Some(summary),
+            body,
+            SkillVersionKind::Imported,
+        )
+        // @cpt-end:cpt-noter-flow-core-agents-skill:p1:inst-skill-import
+    }
+
+    /// The one-time Agents notice was shown: not an edit (no revision, not undoable), and
+    /// asking again changes nothing.
+    pub(crate) fn ack_switch_off(
+        &self,
+        ctx: &CommandCtx,
+        args: AgentCallTypeArgs,
+    ) -> Result<AgentView, CoreError> {
+        // @cpt-begin:cpt-noter-flow-core-agents-council:p1:inst-council-ack
+        let row = self.agent_row(&args.agent_id)?;
+        let at = row
+            .switched_off
+            .iter()
+            .find(|s| s.call_type == args.call_type)
+            .ok_or_else(|| CoreError::new(ErrorCode::NotFound, "switch-off"))?
+            .at;
+        if !row.switch_acks.contains(&at) {
+            let mut acks = row.switch_acks.clone();
+            acks.push(at);
+            let mutation = Mutation {
+                entity_type: "agent",
+                table: "agents",
+                id: row.id.clone(),
+                base_rev: None,
+                bump_rev: false,
+                values: vec![("switch_acks", column(&acks))],
+            };
+            let mut meta = self.change_meta(
+                ctx,
+                format!("Saw that {} switched itself off", row.name),
+                "agent_switched_off_ack",
+            );
+            meta.undoable = false;
+            self.store().write(mutation, meta)?;
+            self.publish_agents([row.id.as_str()])?;
+        }
+        self.agent_view(&row.id)?.ok_or_else(not_found)
+        // @cpt-end:cpt-noter-flow-core-agents-council:p1:inst-council-ack
+    }
+
+    /// Several shares in one transaction: every revision current, the total after the whole
+    /// set within 100 %, one History batch.
+    pub(crate) fn set_agent_shares(
+        &self,
+        ctx: &CommandCtx,
+        args: AgentSharesArgs,
+    ) -> Result<AgentSharesMutation, CoreError> {
+        // @cpt-begin:cpt-noter-flow-core-agents-create:p1:inst-update-shares
+        if args.shares.is_empty() {
+            return Err(invalid("shares", ValidationRule::Required));
+        }
+        let mut ids: Vec<&str> = args.shares.iter().map(|s| s.agent_id.as_str()).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        if ids.len() != args.shares.len() {
+            return Err(invalid("shares", ValidationRule::Duplicate));
+        }
+        if args.shares.iter().any(|s| s.budget_share > 100) {
+            return Err(invalid("budget_share", ValidationRule::OutOfRange));
+        }
+        let rows = self.agents_snapshot()?.rows;
+        if args
+            .shares
+            .iter()
+            .any(|s| !rows.iter().any(|r| r.id == s.agent_id.as_str()))
+        {
+            return Err(not_found());
+        }
+        let mutations: Vec<Mutation> = args
+            .shares
+            .iter()
+            .map(|s| Mutation {
+                entity_type: "agent",
+                table: "agents",
+                id: s.agent_id.0.clone(),
+                base_rev: Some(s.rev),
+                bump_rev: true,
+                values: vec![("budget_share", json!(s.budget_share))],
+            })
+            .collect();
+        let batch_id = BatchId::new(format!("bat_{}", ulid::Ulid::generate()));
+        let mut meta = self.change_meta(ctx, "Changed budget shares".into(), "agents_set_shares");
+        meta.batch_id = Some(batch_id.clone());
+        self.store().write_with(meta, move |tx| {
+            let mut logged = vec![];
+            for m in &mutations {
+                logged.push(noter_db::apply_mutation(tx, m)?.2);
+            }
+            validate_budget_total(tx)?;
+            Ok(((), logged))
+        })?;
+        self.publish_agents(ids)?;
+        Ok(AgentSharesMutation {
+            agents: self.agents_view()?,
+            batch_id,
+        })
+        // @cpt-end:cpt-noter-flow-core-agents-create:p1:inst-update-shares
     }
 
     /// Save a skill body: the logged version and the file replace together, or neither does.
@@ -1381,6 +1714,7 @@ impl Core {
         rev: Option<Rev>,
         summary: Option<String>,
         body: String,
+        kind: SkillVersionKind,
     ) -> Result<AgentSkill, CoreError> {
         let _files = lock(&self.agent_skill_files);
         let row = self.agent_row(&agent_id)?;
@@ -1401,6 +1735,7 @@ impl Core {
         let summary = summary.unwrap_or_else(|| format!("Edited the {} skill", row.name));
         let meta = self.change_meta(ctx, summary, "agent_skill_save");
         let (id, after, from, to) = (row.id.clone(), body.clone(), staged.clone(), file.clone());
+        let now = self.deps.clock.now().0;
         // @cpt-begin:cpt-noter-algo-core-agents-skill-write:p1:inst-file-commit
         let committed = self.store().write_with(meta, move |tx| {
             let current: Option<(u32, String)> = tx
@@ -1420,6 +1755,7 @@ impl Core {
                 [&id, &after],
             )
             .map_err(internal)?;
+            put_version(tx, &id, current + 1, kind, &after, now)?;
             let previous = optional_file(&to).map_err(internal)?;
             let pending = PendingSkill {
                 rev: current,
@@ -1544,7 +1880,6 @@ impl Core {
             at: self.deps.clock.now().0,
             after_calls: SWITCH_OFF_CALLS,
             dismissed_pct,
-            acknowledged: false,
         });
         let types: Vec<&CallTypeId> = row.call_types.iter().filter(|t| **t != call_type).collect();
         let mutation = Mutation {

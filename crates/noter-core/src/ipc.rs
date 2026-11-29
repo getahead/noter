@@ -1207,6 +1207,46 @@ impl CoreApi for Core {
         self.reset_agent_skill(ctx, args)
     }
 
+    async fn agents_set_shares(
+        &self,
+        ctx: &CommandCtx,
+        args: AgentSharesArgs,
+    ) -> Result<AgentSharesMutation, CoreError> {
+        self.set_agent_shares(ctx, args)
+    }
+
+    async fn agent_skill_versions(
+        &self,
+        _ctx: &CommandCtx,
+        args: AgentIdArgs,
+    ) -> Result<AgentSkillVersions, CoreError> {
+        self.agent_skill_versions(args)
+    }
+
+    async fn agent_skill_version_get(
+        &self,
+        _ctx: &CommandCtx,
+        args: AgentSkillVersionArgs,
+    ) -> Result<AgentSkillVersionBody, CoreError> {
+        self.agent_skill_version(args)
+    }
+
+    async fn agent_skill_import(
+        &self,
+        ctx: &CommandCtx,
+        args: AgentIdArgs,
+    ) -> Result<AgentSkill, CoreError> {
+        self.import_agent_skill(ctx, args).await
+    }
+
+    async fn agent_switched_off_ack(
+        &self,
+        ctx: &CommandCtx,
+        args: AgentCallTypeArgs,
+    ) -> Result<AgentView, CoreError> {
+        self.ack_switch_off(ctx, args)
+    }
+
     async fn council_set_mode(
         &self,
         ctx: &CommandCtx,

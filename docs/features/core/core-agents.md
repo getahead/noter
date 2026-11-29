@@ -112,6 +112,7 @@ Visual layout and contrast are not applicable here because the UI owns the edito
 5. [x] - `p1` - API: `agent_update { agent_id, rev, patch }` sets name, runtime, model, effort, tools, call types, share or enabled state - `inst-update-agent`
 6. [x] - `p1` - Validate and commit with `cpt-noter-algo-core-agents-write`; compute availability with `cpt-noter-algo-core-agents-effective` - `inst-validate-update`
 7. [x] - `p1` - Publish the whole agent as `entity:changed`; **RETURN** `AgentMutation` with the new revision and change handle for Undo - `inst-updated-result`
+8. [x] - `p1` - API: `agents_set_shares { shares }` saves several agents' shares in one transaction: every revision current, no agent twice, the total after the whole set at most 100 %; one History batch restores them all; **RETURN** `AgentSharesMutation` - `inst-update-shares`
 
 ### Tune the council
 
@@ -136,6 +137,7 @@ Visual layout and contrast are not applicable here because the UI owns the edito
 5. [x] - `p1` - API: `agents_reorder { order }`; validate it contains every current agent exactly once, commit all `ord` changes as one batch, **RETURN** `AgentsView` - `inst-council-order`
 6. [x] - `p1` - **IF** a call is live, make the committed configuration available to its next tick within a minute; keep already raised cards and do not alter the running tick - `inst-council-live`
 7. [x] - `p1` - **IF** the user removes an added agent, API: `agent_remove { agent_id }`; archive its skill directory, remove its active registry membership through the logged write, preserve past card attribution, **RETURN** `DeleteResult` - `inst-council-remove`
+8. [x] - `p1` - API: `agent_switched_off_ack { agent_id, call_type }` records that the one-time Agents notice was shown; idempotent, not undoable, `not_found` when that call type is not switched off; publishes the agent - `inst-council-ack`
 
 ### Edit or restore a role skill
 
@@ -156,6 +158,8 @@ Visual layout and contrast are not applicable here because the UI owns the edito
 3. [x] - `p1` - User edits the body; API: `agent_skill_save { agent_id, rev, body_md }` validates the revision and saves through `cpt-noter-algo-core-agents-skill-write` - `inst-skill-save`
 4. [x] - `p1` - **IF** the user chooses Restore from Built-In, API: `agent_skill_reset { agent_id }` restores the shipped role text through the same write process - `inst-skill-reset`
 5. [x] - `p1` - **RETURN** the saved `AgentSkill`; the next tick reads this revision, and History holds the previous body for Undo - `inst-skill-result`
+6. [x] - `p1` - API: `agent_skill_versions { agent_id }` lists the stored versions newest first (built-in, edited, imported); `agent_skill_version_get { agent_id, rev }` returns one with its body for comparison - `inst-skill-versions`
+7. [x] - `p1` - API: `agent_skill_import { agent_id }` opens the native panel and saves the chosen Markdown file as an imported version through the same write process; a closed panel is `cancelled`, an empty or unreadable file `invalid_input` on `body_md` - `inst-skill-import`
 
 ### Repair an unavailable runtime
 

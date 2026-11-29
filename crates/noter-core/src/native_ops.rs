@@ -30,6 +30,12 @@ pub trait NativeOps: Send + Sync {
         kind: SaveKind,
     ) -> BoxFuture<'a, Option<PathBuf>>;
 
+    /// Shows the open panel for one file of `kind`; `None` when the user cancels. Without a Mac
+    /// (or before the host offers it) every open panel is cancelled.
+    fn open_panel<'a>(&'a self, _kind: SaveKind) -> BoxFuture<'a, Option<PathBuf>> {
+        Box::pin(async { None })
+    }
+
     /// The path a launch for `target` would take now (URL handlers, terminals, Automation as
     /// macOS reports it). Opens and asks nothing. Without a Mac nothing can launch.
     fn launch_plan(&self, _target: HandoffTarget) -> LaunchPlan {

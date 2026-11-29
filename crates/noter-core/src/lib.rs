@@ -419,6 +419,12 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "agents and council modes",
         sql: include_str!("../migrations/0018_agents.sql"),
     },
+    Migration {
+        owner: "noter-core",
+        version: 20,
+        name: "agent skill versions and switch-off acknowledgements",
+        sql: include_str!("../migrations/0020_agent_skill_versions.sql"),
+    },
 ];
 
 impl Core {
