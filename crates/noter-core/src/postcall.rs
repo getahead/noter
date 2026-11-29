@@ -309,6 +309,8 @@ fn reviews(c: &Connection, call: &str) -> noter_db::rusqlite::Result<Vec<RoleRev
             body_md: row.body_md,
             writer,
             user_edited: row.user_edited,
+            // shortcut: no stored rating yet; agents' follow-up adds `summaries.rating` and reads it here
+            rating: None,
         };
         out.push((ord.unwrap_or(i64::MAX), review));
     }
