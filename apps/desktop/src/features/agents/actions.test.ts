@@ -139,6 +139,20 @@ describe("save fields (cpt-noter-algo-ui-agents-save-fields)", () => {
       vi.useRealTimers();
     }
   });
+  it("skips an agent removed while an earlier save ran", async () => {
+    let release = () => {};
+    const m = make();
+    const answer = m.core.agentUpdate;
+    m.core.agentUpdate = vi.fn((args: never) => new Promise((r) => (release = () => r(answer(args))))) as never;
+    await loadAgents(m.bridge);
+    await edit(m.bridge, "s", { name: "S2" }, false);
+    const run = edit(m.bridge, "a", { effort: "high" });
+    await vi.waitFor(() => expect(m.core.agentUpdate).toHaveBeenCalled());
+    setAgents((x) => ({ view: { ...x.view!, agents: x.view!.agents.filter((g) => g.id !== "s") } }));
+    release();
+    await run;
+    expect(m.core.agentUpdate).toHaveBeenCalledTimes(1);
+  });
   it("saves each agent's draft with its revision and clears what was saved", async () => {
     const m = make();
     await loadAgents(m.bridge);

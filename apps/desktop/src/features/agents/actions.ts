@@ -163,8 +163,10 @@ export function saveDrafts(bridge: Bridge, say?: (text: string) => void): Promis
   return serial(async () => {
     for (const id of saveOrder(state.view?.agents ?? [], state.drafts)) {
       const s = state;
-      const agent = s.view!.agents.find((a) => a.id === id)!;
-      const error = validate(agent, s.drafts[id]!, s.view!.agents, s.drafts, s.view!.runtimes);
+      const agent = s.view?.agents.find((a) => a.id === id);
+      const draft = s.drafts[id];
+      if (!s.view || !agent || !draft) continue; // removed, or its draft went, while an earlier save ran
+      const error = validate(agent, draft, s.view.agents, s.drafts, s.view.runtimes);
       if (error) {
         setAgents((x) => ({ errors: { ...x.errors, [id]: error } }));
         if (error.field === "budget_share") say?.(error.text);
