@@ -39,6 +39,9 @@ const PERMITTED_TOOLS: [&str; 7] = [
 /// The local two-agent policy for calls that must stay on this Mac (PRD › Routing policy).
 const LOCAL_AGENTS: [&str; 2] = ["agt_teamlead", "agt_architect"];
 
+/// The largest skill file Choose File… takes.
+const MAX_SKILL_BYTES: u64 = 256 * 1024;
+
 /// D4 counts the last ten calls of a type.
 const SWITCH_OFF_CALLS: u16 = 10;
 
@@ -1581,6 +1584,11 @@ impl Core {
             .open_panel(crate::SaveKind::Markdown)
             .await
             .ok_or_else(|| CoreError::new(ErrorCode::Cancelled, "no file chosen"))?;
+        // A skill is a page of Markdown: a wrong pick (a log, a binary) never lands whole in the
+        // registry or in a review packet.
+        if std::fs::metadata(&path).is_ok_and(|m| m.len() > MAX_SKILL_BYTES) {
+            return Err(invalid("body_md", ValidationRule::TooLong));
+        }
         // An unreadable or empty file is refused like an empty edit; nothing changes.
         let body = std::fs::read_to_string(&path)
             .ok()

@@ -197,6 +197,18 @@ async fn a_skill_keeps_its_versions_newest_first_with_the_built_in_text() {
         rule(&refused),
         Some(("body_md".into(), ValidationRule::Required))
     );
+    let large = dir.path().join("large.md");
+    std::fs::write(&large, "x".repeat(256 * 1024 + 1)).unwrap();
+    *w.panel.0.lock().unwrap() = Some(large);
+    let too_long = w
+        .core
+        .agent_skill_import(&main(), agent_args("agt_architect"))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        rule(&too_long),
+        Some(("body_md".into(), ValidationRule::TooLong))
+    );
 
     // Restore from Built-In adds another built-in version; Undo brings the import back.
     let reset = w
