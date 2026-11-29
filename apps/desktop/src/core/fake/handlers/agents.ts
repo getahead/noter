@@ -5,14 +5,45 @@ import * as shared from "./shared";
 
 export function agentsHandlers(fake: Core.FakeCore): Core.Handlers {
   const newId = (prefix: string) => shared.nextId(fake, prefix);
+  type Version = Core.HandlerState["skills"] extends Map<string, (infer V)[]> ? V : never;
+  const versions = (ag: Bindings.AgentView): Version[] => {
+    const state = fake.handlerState.skills;
+    if (!state.has(ag.id)) state.set(ag.id, [{ rev: 1, kind: "built_in", body: shared.defaultSkill(ag), created_at: shared.now() }]);
+    return state.get(ag.id)!;
+  };
+  const meta = (v: Version, i: number, all: Version[]): Bindings.AgentSkillVersion => ({ rev: v.rev, kind: v.kind, created_at: v.created_at, current: i === all.length - 1 });
+  const skill = (id: string, change_id: string | null): Bindings.AgentSkill => {
+    const ag = shared.agent(fake.world, id);
+    const v = versions(ag).at(-1)!;
+    return { agent_id: ag.id, rev: v.rev, body_md: v.body, is_default: v.kind === "built_in", missing: fake.handlerState.missingSkills.has(ag.id), change_id };
+  };
+  // A new version is the current skill; writing the file also brings a missing one back.
+  const addVersion = (ag: Bindings.AgentView, kind: Version["kind"], body: string, summary: string) => {
+    const all = versions(ag);
+    all.push({ rev: all.at(-1)!.rev + 1, kind, body, created_at: shared.now() });
+    fake.handlerState.missingSkills.delete(ag.id);
+    return skill(ag.id, shared.logChange(fake, fake.world, { entity: { kind: "agent", id: ag.id, label: ag.name }, summary }));
+  };
+  const shareError = () => coreError("invalid_input", "shares add up to more than 100 %", { type: "validation", field: "budget_share", rule: "out_of_range" });
+  // As the core's read model: one council row per call type, with the agents that run on it.
+  const view = (world: Core.FakeCore["world"]): Bindings.AgentsView => {
+    const { copilot } = world.settings;
+    world.agents.council = world.call_types.call_types.map((t) => {
+      const row = world.agents.council.find((r) => r.call_type === t.id);
+      const agents = world.agents.agents.filter((ag) => ag.enabled && ag.call_types.includes(t.id) && !(ag.status.type === "switched_off" && ag.status.call_type === t.id)).map((ag) => ag.id);
+      return { call_type: t.id, live: row?.live ?? copilot.default_council_live, post_call: row?.post_call ?? copilot.default_council_post_call, agents };
+    });
+    world.agents.budget_total_pct = world.agents.agents.reduce((n, ag) => n + ag.budget_share, 0);
+    return world.agents;
+  };
   return {
   // ── Agents (draft) ───────────────────────────────────────────────────
-  agents_get: (_a, { world }) => world.agents,
+  agents_get: (_a, { world }) => view(world),
   agent_create: (a, { world, emit }) => {
     const names = { security_reviewer: "Security reviewer", qa: "QA", customer: "Customer", finance: "Finance", blank: "New agent" } as const;
     const name = a.name?.trim() || names[a.template];
     const base = world.agents.agents[0];
-    const ag: Bindings.AgentView = { ...base, id: newId("agt"), rev: 1, name, badge: "person.crop.circle", builtin: false, enabled: true, order: world.agents.agents.length + 1, budget_share: 0, status: { type: "ok" }, skill_path: `skills/roles/${name.toLowerCase().replace(/\W+/g, "-")}/SKILL.md`, stats: { cards_7d: 0, useful_share: null } };
+    const ag: Bindings.AgentView = { ...base, id: newId("agt"), rev: 1, name, badge: "person.crop.circle", builtin: false, enabled: false, order: world.agents.agents.length + 1, tools: [], call_types: [], budget_share: 0, status: { type: "disabled" }, skill_path: `skills/roles/${name.toLowerCase().replace(/\W+/g, "-")}/SKILL.md`, stats: { cards_7d: 0, useful_share: null } };
     world.agents.agents.push(ag);
     emit("entity:changed", { type: "agent", agent: ag });
     return { agent: ag, change_id: shared.logChange(fake, world, { entity: { kind: "agent", id: ag.id, label: ag.name }, summary: `Added agent ${ag.name}` }) };
@@ -24,7 +55,11 @@ export function agentsHandlers(fake: Core.FakeCore): Core.Handlers {
       const rt = world.agents.runtimes.find((r) => r.runtime === a.patch.runtime);
       if (!rt?.available) throw coreError("runtime_unavailable", "runtime", { type: "runtime", runtime: a.patch.runtime, reason: rt?.reason ?? "no_key", fix: null });
     }
+    const share = a.patch.budget_share;
+    if (share != null && world.agents.agents.reduce((n, x) => n + (x === ag ? share : x.budget_share), 0) > 100) throw shareError();
     Object.assign(ag, Object.fromEntries(Object.entries(a.patch).filter(([, v]) => v != null)));
+    // Ticking a self-switched-off call type again is Turn On.
+    if (ag.status.type === "switched_off" && a.patch.call_types?.includes(ag.status.call_type)) ag.status = { type: "ok" };
     ag.rev += 1;
     emit("entity:changed", { type: "agent", agent: ag });
     return { agent: ag, change_id: shared.logChange(fake, world, { entity: { kind: "agent", id: ag.id, label: ag.name }, summary: `Changed ${ag.name}` }) };
@@ -34,7 +69,7 @@ export function agentsHandlers(fake: Core.FakeCore): Core.Handlers {
     if (a.order.length !== ids.size || !a.order.every((id) => ids.has(id))) throw coreError("invalid_input", "order must list every agent once", { type: "validation", field: "order", rule: "invalid_format" });
     a.order.forEach((id, i) => (shared.agent(world, id).order = i + 1));
     world.agents.agents.sort((x, y) => x.order - y.order);
-    return world.agents;
+    return view(world);
   },
   agent_remove: (a, { world, emit }) => {
     const ag = shared.agent(world, a.agent_id);
@@ -43,29 +78,62 @@ export function agentsHandlers(fake: Core.FakeCore): Core.Handlers {
     emit("entity:changed", { type: "removed", kind: "agent", id: ag.id });
     return { deleted: 1 };
   },
-  agent_skill_get: (a, { world }) => {
-    const ag = shared.agent(world, a.agent_id);
-    const s = fake.handlerState.skills.get(ag.id);
-    return { agent_id: ag.id, rev: s?.rev ?? 1, body_md: s?.body ?? shared.defaultSkill(ag), is_default: !s, missing: false };
-  },
+  agent_skill_get: (a) => skill(a.agent_id, null),
   agent_skill_save: (a, { world }) => {
     const ag = shared.agent(world, a.agent_id);
-    shared.checkRev(fake.handlerState.skills.get(ag.id)?.rev ?? 1, a.rev);
+    shared.checkRev(versions(ag).at(-1)!.rev, a.rev);
     if (!a.body_md.trim()) throw coreError("invalid_input", "skill", { type: "validation", field: "body_md", rule: "required" });
-    fake.handlerState.skills.set(ag.id, { rev: a.rev + 1, body: a.body_md });
-    return { agent_id: ag.id, rev: a.rev + 1, body_md: a.body_md, is_default: false, missing: false };
+    return addVersion(ag, "user_edit", a.body_md, `Edited the ${ag.name} skill`);
   },
   agent_skill_reset: (a, { world }) => {
     const ag = shared.agent(world, a.agent_id);
-    const rev = (fake.handlerState.skills.get(ag.id)?.rev ?? 1) + 1;
-    fake.handlerState.skills.delete(ag.id);
-    return { agent_id: ag.id, rev, body_md: shared.defaultSkill(ag), is_default: true, missing: false };
+    return addVersion(ag, "built_in", shared.defaultSkill(ag), `${ag.name} skill reset to built-in`);
+  },
+  agent_skill_versions: (a, { world }) => {
+    const ag = shared.agent(world, a.agent_id);
+    return { agent_id: ag.id, versions: versions(ag).map(meta).reverse() };
+  },
+  agent_skill_version_get: (a, { world }) => {
+    const all = versions(shared.agent(world, a.agent_id));
+    const at = all.findIndex((x) => x.rev === a.rev);
+    if (at < 0) throw coreError("not_found", "skill version");
+    return { version: meta(all[at], at, all), body_md: all[at].body };
+  },
+  // The fake has no file panel: Choose File… always picks the same file.
+  agent_skill_import: (a, { world }) => {
+    const ag = shared.agent(world, a.agent_id);
+    return addVersion(ag, "imported", `---\nname: ${ag.name}\n---\n\nImported skill for the ${ag.name}.\n`, `Imported a skill for ${ag.name}`);
+  },
+  agent_switched_off_ack: (a, { world, emit }) => {
+    const ag = shared.agent(world, a.agent_id);
+    if (ag.status.type !== "switched_off" || ag.status.call_type !== a.call_type) throw coreError("not_found", "the agent is not switched off for this call type");
+    if (!ag.status.acknowledged) {
+      ag.status = { ...ag.status, acknowledged: true };
+      emit("entity:changed", { type: "agent", agent: ag });
+    }
+    return ag;
+  },
+  agents_set_shares: (a, { world, emit }) => {
+    const ids = a.shares.map((x) => x.agent_id);
+    if (!ids.length || new Set(ids).size !== ids.length) throw coreError("invalid_input", "shares", { type: "validation", field: "shares", rule: "invalid_format" });
+    const rows = a.shares.map((x) => ({ ...x, ag: shared.agent(world, x.agent_id) }));
+    rows.forEach((r) => shared.checkRev(r.ag.rev, r.rev));
+    const total = world.agents.agents.reduce((n, ag) => n + (rows.find((r) => r.ag === ag)?.budget_share ?? ag.budget_share), 0);
+    if (total > 100) throw shareError();
+    const batch_id = newId("bat");
+    rows.forEach((r) => {
+      shared.logChange(fake, world, { entity: { kind: "agent", id: r.ag.id, label: r.ag.name }, summary: `Changed ${r.ag.name}'s budget share`, batch_id });
+      Object.assign(r.ag, { budget_share: r.budget_share, rev: r.ag.rev + 1 });
+      emit("entity:changed", { type: "agent", agent: r.ag });
+    });
+    return { agents: view(world), batch_id };
   },
   council_set_mode: (a, { world }) => {
+    if (!world.call_types.call_types.some((t) => t.id === a.call_type)) throw coreError("invalid_input", "unknown call type", { type: "validation", field: "call_type", rule: "invalid_format" });
     const row = world.agents.council.find((r) => r.call_type === a.call_type);
     if (row) Object.assign(row, { live: a.live, post_call: a.post_call });
     else world.agents.council.push({ call_type: a.call_type, live: a.live, post_call: a.post_call, agents: [] });
-    return world.agents;
+    return view(world);
   },
 
   };

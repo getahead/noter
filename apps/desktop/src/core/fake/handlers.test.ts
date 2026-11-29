@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FakeCore } from "./fake-core";
-import { createCore, type AskMsg, type CaptureState, type ItemView, type LevelsMsg, type TranscriptMsg } from "../bindings";
+import { createCore, type AgentMutation, type AgentSharesMutation, type AgentSkill, type AgentSkillVersionBody, type AgentSkillVersions, type AgentView, type AgentsView, type AskMsg, type CaptureState, type ItemView, type LevelsMsg, type TranscriptMsg } from "../bindings";
 
 const cores: FakeCore[] = [];
 const core = (window: "main" | "call-screen" | "settings" = "call-screen") => {
@@ -295,6 +295,93 @@ describe("fake core stream and record parity", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(messages.map((m) => m.event.type)).toEqual(["started", "done"]);
     expect(messages.at(-1)?.event).toMatchObject({ answer: { found: false, citations: [], answer_md: "I could not find this in your calls." } });
+  });
+});
+
+describe("fake core council modes", () => {
+  it("reads one council row per call type with the agents that run on it", async () => {
+    const fake = core("main");
+    fake.world.agents.agents[0].enabled = false;
+    const view = (await fake.invoke("agents_get", {})) as AgentsView;
+    expect(view.council.map((r) => r.call_type)).toEqual(fake.world.call_types.call_types.map((t) => t.id));
+    expect(view.council.find((r) => r.call_type === "planning")?.agents).toEqual(view.agents.slice(1).map((a) => a.id));
+    expect(view.council.find((r) => r.call_type === "standup")).toMatchObject({ live: "fused", post_call: "parallel", agents: [] });
+  });
+
+  it("refuses a share that takes the total over 100 % and saves a whole set of shares at once", async () => {
+    const fake = core("main");
+    const [pm, architect] = fake.world.agents.agents;
+    const over = { code: "invalid_input", detail: { type: "validation", field: "budget_share", rule: "out_of_range" } };
+    await expect(fake.invoke("agent_update", { agent_id: pm.id, rev: pm.rev, patch: { budget_share: 32 } })).rejects.toMatchObject(over);
+    expect(pm.budget_share).toBe(20);
+    const shares = (budget: number) => ({ shares: [{ agent_id: pm.id, rev: pm.rev, budget_share: budget }, { agent_id: architect.id, rev: architect.rev, budget_share: 8 }] });
+    await expect(fake.invoke("agents_set_shares", shares(33))).rejects.toMatchObject(over);
+    expect([pm.budget_share, architect.budget_share]).toEqual([20, 20]);
+    const saved = (await fake.invoke("agents_set_shares", shares(32))) as AgentSharesMutation;
+    expect(saved.agents.budget_total_pct).toBe(100);
+    expect([pm.budget_share, architect.budget_share, pm.rev]).toEqual([32, 8, 2]);
+    expect(fake.world.changes.filter((c) => c.batch_id === saved.batch_id)).toHaveLength(2);
+    await expect(fake.invoke("agents_set_shares", { shares: [] })).rejects.toMatchObject({ code: "invalid_input" });
+  });
+
+  it("acknowledges a switched-off notice once, and only for the switched-off call type", async () => {
+    const fake = core("main");
+    const agent = fake.world.agents.agents[0];
+    agent.status = { type: "switched_off", call_type: "planning", after_calls: 10, dismissed_pct: 82, change_id: null, acknowledged: false };
+    const heard: unknown[] = [];
+    await fake.listen("entity:changed", (p) => void heard.push(p));
+    await expect(fake.invoke("agent_switched_off_ack", { agent_id: agent.id, call_type: "standup" })).rejects.toMatchObject({ code: "not_found" });
+    const args = { agent_id: agent.id, call_type: "planning" };
+    expect(((await fake.invoke("agent_switched_off_ack", args)) as AgentView).status).toMatchObject({ acknowledged: true });
+    expect(((await fake.invoke("agent_switched_off_ack", args)) as AgentView).status).toMatchObject({ acknowledged: true });
+    expect(heard).toHaveLength(1);
+  });
+
+  it("keeps every skill version: edit, reset to built-in and import, each with a change for Undo", async () => {
+    const fake = core("main");
+    const agent_id = fake.world.agents.agents[0].id;
+    const first = (await fake.invoke("agent_skill_get", { agent_id })) as AgentSkill;
+    expect(first).toMatchObject({ rev: 1, is_default: true, missing: false, change_id: null });
+    const edited = (await fake.invoke("agent_skill_save", { agent_id, rev: 1, body_md: "Mine" })) as AgentSkill;
+    expect(edited).toMatchObject({ rev: 2, body_md: "Mine", is_default: false });
+    expect(edited.change_id).toBeTruthy();
+    fake.handlerState.missingSkills.add(agent_id);
+    expect(((await fake.invoke("agent_skill_get", { agent_id })) as AgentSkill).missing).toBe(true);
+    const reset = (await fake.invoke("agent_skill_reset", { agent_id })) as AgentSkill;
+    expect(reset).toMatchObject({ rev: 3, body_md: first.body_md, is_default: true, missing: false });
+    expect(reset.change_id).toBeTruthy();
+    const imported = (await fake.invoke("agent_skill_import", { agent_id })) as AgentSkill;
+    expect(imported).toMatchObject({ rev: 4, is_default: false });
+    const { versions } = (await fake.invoke("agent_skill_versions", { agent_id })) as AgentSkillVersions;
+    expect(versions.map((v) => [v.rev, v.kind, v.current])).toEqual([[4, "imported", true], [3, "built_in", false], [2, "user_edit", false], [1, "built_in", false]]);
+    expect(((await fake.invoke("agent_skill_version_get", { agent_id, rev: 2 })) as AgentSkillVersionBody).body_md).toBe("Mine");
+    await expect(fake.invoke("agent_skill_version_get", { agent_id, rev: 9 })).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("creates an agent switched off, on no call type, as the core does", async () => {
+    const { agent } = (await core("main").invoke("agent_create", { template: "qa", name: null })) as AgentMutation;
+    expect(agent).toMatchObject({ enabled: false, tools: [], call_types: [], budget_share: 0, status: { type: "disabled" } });
+  });
+
+  it("turns a self-switched-off agent back on when its call type is ticked again", async () => {
+    const fake = core("main");
+    const agent = fake.world.agents.agents[0];
+    agent.status = { type: "switched_off", call_type: "planning", after_calls: 10, dismissed_pct: 82, change_id: null, acknowledged: false };
+    const other = (await fake.invoke("agent_update", { agent_id: agent.id, rev: agent.rev, patch: { call_types: ["standup"] } })) as AgentMutation;
+    expect(other.agent.status.type).toBe("switched_off");
+    const on = (await fake.invoke("agent_update", { agent_id: agent.id, rev: other.agent.rev, patch: { call_types: ["standup", "planning"] } })) as AgentMutation;
+    expect(on.agent.status).toEqual({ type: "ok" });
+  });
+
+  // As the core does (core-agents, Tune the council): a call type nobody defined is refused.
+  it("sets the modes of a known call type and refuses an unknown one", async () => {
+    const fake = core("main");
+    const view = (await fake.invoke("council_set_mode", { call_type: "planning", live: "parallel", post_call: "off" })) as AgentsView;
+    expect(view.council.find((r) => r.call_type === "planning")).toMatchObject({ live: "parallel", post_call: "off" });
+    await expect(fake.invoke("council_set_mode", { call_type: "nope", live: "fused", post_call: "fused" })).rejects.toMatchObject({
+      code: "invalid_input",
+      detail: { type: "validation", field: "call_type", rule: "invalid_format" },
+    });
   });
 });
 
