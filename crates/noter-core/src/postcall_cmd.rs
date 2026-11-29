@@ -65,7 +65,8 @@ impl Core {
         let live = self.postcall.get(call, SectionKind::RoleReviews);
         if !role_reviews.is_empty() || live.is_some() {
             let mut out = section(None, SectionKind::RoleReviews, live.clone());
-            if !role_reviews.is_empty() && live != Some(SectionState::Writing) {
+            // A running or failed review run shows as such; otherwise the stored reviews are ready.
+            if !role_reviews.is_empty() && live.is_none() {
                 out.state = SectionState::Ready;
             }
             out.reviews = role_reviews;

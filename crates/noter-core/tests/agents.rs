@@ -559,6 +559,19 @@ async fn cpt_noter_seq_agents_tune_council() {
     );
     // The logged switch is the change History's Undo takes.
     assert!(change_id.is_some());
+    // A later switch-off for another type leaves the notice on the first one, with its change.
+    testing::switch_agent_off(&w.core, "agt_teamlead", "standup", 90).unwrap();
+    let both = agent(&w, "agt_teamlead").await;
+    let AgentStatus::SwitchedOff {
+        change_id: first,
+        call_type: shown,
+        ..
+    } = both.status.clone()
+    else {
+        panic!("{:?}", both.status)
+    };
+    assert_eq!((shown, first), (ct("one_on_one"), change_id.clone()));
+    let teamlead = both;
     assert!(!teamlead.call_types.contains(&ct("one_on_one")));
     assert!(!row(&view(&w).await, "one_on_one")
         .agents
@@ -575,7 +588,11 @@ async fn cpt_noter_seq_agents_tune_council() {
     )
     .await
     .unwrap();
-    assert!(!matches!(on.agent.status, AgentStatus::SwitchedOff { .. }));
+    // 1:1 is back on; the standup switch-off is now the one the notice names.
+    assert!(matches!(
+        on.agent.status,
+        AgentStatus::SwitchedOff { ref call_type, .. } if *call_type == ct("standup")
+    ));
     assert!(row(&view(&w).await, "one_on_one")
         .agents
         .contains(&id("agt_teamlead")));

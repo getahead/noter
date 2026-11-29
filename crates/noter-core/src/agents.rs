@@ -272,12 +272,16 @@ fn read_rows(c: &Connection) -> rusqlite::Result<Vec<Row>> {
 fn read_snapshot(c: &Connection) -> rusqlite::Result<Snapshot> {
     let mut rows = read_rows(c)?;
     for row in rows.iter_mut().filter(|r| !r.switched_off.is_empty()) {
+        // The switch-off of the type the notice names: the change that added it.
+        let needle = format!("\"call_type\":\"{}\"", row.switched_off[0].call_type.0);
         row.switch_change = c
             .query_row(
                 "SELECT id FROM changes WHERE entity_type = 'agent' AND entity_id = ?1
                    AND reason = 'agent_switch_off' AND status = 'applied'
+                   AND instr(ifnull(json_extract(CAST(delta AS TEXT), '$.switched_off_call_types[1]'), ''), ?2) > 0
+                   AND instr(ifnull(json_extract(CAST(delta AS TEXT), '$.switched_off_call_types[0]'), ''), ?2) = 0
                  ORDER BY rowid DESC LIMIT 1",
-                [&row.id],
+                [&row.id, &needle],
                 |r| r.get(0),
             )
             .optional()?;
