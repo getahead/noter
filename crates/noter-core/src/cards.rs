@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use noter_db::rusqlite::{params, Connection, OptionalExtension, Row};
-use noter_db::{Direction, Handle, Logged};
+use noter_db::Logged;
 use noter_protocol::error::{invalid, ValidationRule};
 use noter_protocol::ipc::{CommandCtx, Sink};
 use noter_protocol::model::*;
@@ -113,7 +113,7 @@ pub(crate) struct Cards {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Undoable {
-    Pin(ChangeId),
+    Pin,
     Dismiss,
 }
 
@@ -1088,9 +1088,7 @@ impl Core {
         // @cpt-end:cpt-noter-state-core-copilot-card:p1:inst-st-pin
         let now = self.deps.clock.now().0;
         stack.free(&view.id);
-        if let Some(change) = change_id.clone() {
-            stack.last = Some((view.id.clone(), Undoable::Pin(change), now));
-        }
+        stack.last = Some((view.id.clone(), Undoable::Pin, now));
         // @cpt-end:cpt-noter-algo-core-copilot-stack:p1:inst-stack-items
         // @cpt-end:cpt-noter-flow-core-copilot-card-actions:p1:inst-action-pin
         // @cpt-begin:cpt-noter-flow-core-copilot-card-actions:p1:inst-action-pin-feedback
@@ -1236,39 +1234,7 @@ impl Core {
         }
         let id = card.view.id.as_str().to_string();
         let item = card.item_id.clone();
-        let restore =
-            "UPDATE cards SET state = 'shown', outcome = NULL, item_id = NULL WHERE id = ?1";
-        let change_id = match item
-            .clone()
-            .filter(|i| self.item_view(i).ok().flatten().is_some())
-        {
-            Some(item) => {
-                let mut meta = self.change_meta(ctx, "Unpinned card".into(), "card_unpin");
-                meta.undoable = false;
-                let custom = self.store().write_with(meta, move |tx| {
-                    tx.execute("DELETE FROM items WHERE id = ?1", [&item])
-                        .map_err(internal)?;
-                    tx.execute(restore, [&id]).map_err(internal)?;
-                    Ok((
-                        (),
-                        vec![Logged {
-                            entity_type: "item",
-                            entity_id: item,
-                            field: None,
-                            before: None,
-                            after: None,
-                            delta: None,
-                        }],
-                    ))
-                })?;
-                custom.change_ids.into_iter().next()
-            }
-            // The item is already gone (undone in History): only the card comes back.
-            None => {
-                self.update_card(restore, vec![json!(id)])?;
-                None
-            }
-        };
+        let change_id = self.remove_pin(ctx, id, item.clone(), "Unpinned card", "card_unpin")?;
         if let Some(item) = item {
             self.item_removed(&call_id, item);
         }
@@ -1295,6 +1261,44 @@ impl Core {
     }
     // @cpt-end:cpt-noter-state-core-copilot-card:p1:inst-st-unpin
     // @cpt-end:cpt-noter-flow-core-copilot-card-actions:p1:inst-action-unpin
+
+    /// Removes a pin: deletes its item with a change row (not undoable) and shows the card
+    /// again, in one writer transaction. An item already gone (undone in History) leaves only
+    /// the card to restore.
+    fn remove_pin(
+        &self,
+        ctx: &CommandCtx,
+        card: String,
+        item: Option<String>,
+        summary: &str,
+        reason: &str,
+    ) -> Result<Option<ChangeId>, CoreError> {
+        let restore =
+            "UPDATE cards SET state = 'shown', outcome = NULL, item_id = NULL WHERE id = ?1";
+        let Some(item) = item.filter(|i| self.item_view(i).ok().flatten().is_some()) else {
+            self.update_card(restore, vec![json!(card)])?;
+            return Ok(None);
+        };
+        let mut meta = self.change_meta(ctx, summary.into(), reason);
+        meta.undoable = false;
+        let custom = self.store().write_with(meta, move |tx| {
+            tx.execute("DELETE FROM items WHERE id = ?1", [&item])
+                .map_err(internal)?;
+            tx.execute(restore, [&card]).map_err(internal)?;
+            Ok((
+                (),
+                vec![Logged {
+                    entity_type: "item",
+                    entity_id: item,
+                    field: None,
+                    before: None,
+                    after: None,
+                    delta: None,
+                }],
+            ))
+        })?;
+        Ok(custom.change_ids.into_iter().next())
+    }
 
     fn item_removed(&self, call_id: &CallId, item: String) {
         self.emit_entity_changed(&EntityChanged::Removed {
@@ -1323,7 +1327,7 @@ impl Core {
     // @cpt-begin:cpt-noter-state-core-copilot-card:p1:inst-st-undo
     pub(crate) fn undo_last_card(
         &self,
-        _ctx: &CommandCtx,
+        ctx: &CommandCtx,
         args: CallIdArgs,
     ) -> Result<CardMutation, CoreError> {
         self.copilot_on()?;
@@ -1347,18 +1351,20 @@ impl Core {
         let restore =
             "UPDATE cards SET state = 'shown', outcome = NULL, item_id = NULL WHERE id = ?1";
         match action {
-            Undoable::Pin(change) => {
+            Undoable::Pin => {
                 let item = self.stored_card(&id)?.item_id;
-                // History refuses (`edited_later`) when the item changed after the pin.
-                self.store().reverse_with(
-                    Direction::Undo,
-                    Handle::Change(change),
-                    now,
-                    move |tx, _| {
-                        tx.execute(restore, [&card]).map_err(internal)?;
-                        Ok(())
-                    },
-                )?;
+                // History's rule: an item edited since the pin (its rev moved) is not undone.
+                let edited = match &item {
+                    Some(i) => self.item_view(i)?.is_some_and(|v| v.rev.0 > 1),
+                    None => false,
+                };
+                if edited {
+                    return Err(CoreError::new(
+                        ErrorCode::EditedLater,
+                        "the pinned item was edited later",
+                    ));
+                }
+                self.remove_pin(ctx, card, item.clone(), "Undid card pin", "card_undo_last")?;
                 if let Some(item) = item {
                     self.item_removed(&call_id, item);
                 }

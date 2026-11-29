@@ -463,6 +463,46 @@ async fn cpt_noter_seq_call_screen_pin_card__native_pin_creates_one_accepted_ite
 }
 
 #[tokio::test]
+async fn a_history_redo_after_a_card_undo_never_makes_a_second_pinned_item() {
+    let w = world(true);
+    let card = w.admit(vec![cand("agt_pm", "Owner?")]).admitted[0].clone();
+    let pinned = w
+        .core
+        .card_pin(
+            &ctx(),
+            CardArgs {
+                card_id: card.id.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    let change = pinned.change_id.unwrap();
+    w.core
+        .card_undo_last(&ctx(), CallIdArgs { call_id: w.call() })
+        .await
+        .unwrap();
+    let redo = RedoArgs {
+        target: UndoTarget::Change { change_id: change },
+    };
+    // The card undo removed the item with its own change: the pin is not "undone" to redo.
+    assert!(w.core.change_redo(&ctx(), redo).await.is_err());
+    w.core
+        .card_pin(
+            &ctx(),
+            CardArgs {
+                card_id: card.id.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        w.text("SELECT COUNT(*) || '' FROM items"),
+        Some("1".into()),
+        "the card's pin is the only item"
+    );
+}
+
+#[tokio::test]
 async fn undo_expires_after_30_seconds_and_respects_a_later_item_edit() {
     let w = world(true);
     let card = w.admit(vec![cand("agt_pm", "First")]).admitted[0].clone();
@@ -515,7 +555,7 @@ async fn undo_expires_after_30_seconds_and_respects_a_later_item_edit() {
         .unwrap();
     let item = pinned.item.unwrap();
     w.sql(&format!(
-        "UPDATE items SET text = 'Edited' WHERE id = '{}'",
+        "UPDATE items SET text = 'Edited', rev = rev + 1 WHERE id = '{}'",
         item.id.as_str()
     ));
     assert_eq!(
