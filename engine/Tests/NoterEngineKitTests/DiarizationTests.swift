@@ -129,9 +129,9 @@ final class DiarizationTests: XCTestCase {
         XCTAssertEqual(
             try labels(), ["sys:spk_1", "sys:spk_2", "mic:you", "sys:spk_1", "sys:spk_2"],
             "one label per voice; the microphone stays the user")
-        XCTAssertEqual(segmentation.windows, 2, "the system channel in 10 s windows")
-        XCTAssertEqual(speaker.turns, 4, "one vector per speaker of a window")
-        XCTAssertEqual(speaker.windows, 2, "one shared filterbank per window")
+        XCTAssertEqual(segmentation.windows, 5, "two primary 10 s windows and three complete staggered windows")
+        XCTAssertEqual(speaker.turns, 10, "one vector per speaker of a window")
+        XCTAssertEqual(speaker.windows, 5, "one shared filterbank per window")
     }
 
     func testTwoVoicesWithoutASilentPauseGetSeparateArchiveLines() throws {
@@ -140,6 +140,7 @@ final class DiarizationTests: XCTestCase {
         XCTAssertEqual(system.map(\.speakerLabel), ["spk_1", "spk_2"])
         XCTAssertEqual(system.map(\.t0Ms), [500, 4500])
         XCTAssertEqual(system.map(\.t1Ms), [4500, 8500])
+        XCTAssertEqual(segmentation.windows, 1, "short calls have no staggered windows")
     }
 
     func testClusteringModelsAreReusedBetweenPassesAndReleasedForCapture() throws {
@@ -200,8 +201,8 @@ final class DiarizationTests: XCTestCase {
             pass, session: session, result: container.appendingPathComponent(pass.resultPath), constraints: .none,
             yieldIfNeeded: { yields += 1 }) { _ in }
 
-        XCTAssertEqual(segmentation.windows, 2)
-        XCTAssertEqual(yields, 2, "capture is checked even when a window contains no turns")
+        XCTAssertEqual(segmentation.windows, 6, "two primary windows and four complete staggered windows")
+        XCTAssertEqual(yields, 6, "capture is checked even when a window contains no turns")
     }
 
     func testACannotLinkKeepsTwoTurnsOfOneVoiceApart() throws {
