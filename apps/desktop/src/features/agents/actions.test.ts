@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bridge } from "../../app/bridge/bridge";
 import type { AgentView } from "../../core/bindings";
 import { resetUndo, useUndo } from "../history/undo";
-import { agentsState, applyAgent, applyFix, createAgent, edit, loadAgents, removeAgent, reorder, resetAgents, select, setAgents, setEnabled, setMode, setRunsOn, takeNotices, toggleFilter, turnOn } from "./actions";
+import { agentsState, applyAgent, applyFix, cancelShareSave, createAgent, edit, editShare, SHARE_SETTLE_MS, loadAgents, removeAgent, reorder, resetAgents, select, setAgents, setEnabled, setMode, setRunsOn, takeNotices, toggleFilter, turnOn } from "./actions";
 import { agent, view } from "./model.test";
 
 const ok = (data: unknown) => ({ status: "ok", data });
@@ -116,6 +116,28 @@ describe("save fields (cpt-noter-algo-ui-agents-save-fields)", () => {
     expect(m.core.agentsGet).toHaveBeenCalledTimes(2);
     expect(agentsState().drafts).toEqual({ s: { budget_share: 20 } });
     expect(agentsState().errors.s).toEqual({ field: "form", text: "Couldn’t save that change." });
+  });
+  it("a dragged share is kept as a draft and saved once it settles", async () => {
+    vi.useFakeTimers();
+    try {
+      const m = make();
+      await loadAgents(m.bridge);
+      void editShare(m.bridge, "a", 30);
+      const settled = editShare(m.bridge, "a", 28);
+      expect(agentsState().drafts.a).toEqual({ budget_share: 28 });
+      expect(m.core.agentUpdate).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(SHARE_SETTLE_MS);
+      await settled;
+      expect(m.core.agentUpdate).toHaveBeenCalledTimes(1);
+      expect(m.core.agentUpdate).toHaveBeenCalledWith({ agent_id: "a", rev: 1, patch: { budget_share: 28 } });
+      void editShare(m.bridge, "a", 20);
+      cancelShareSave();
+      await vi.advanceTimersByTimeAsync(SHARE_SETTLE_MS);
+      expect(m.core.agentUpdate).toHaveBeenCalledTimes(1);
+      expect(agentsState().drafts.a).toEqual({ budget_share: 20 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it("saves each agent's draft with its revision and clears what was saved", async () => {
     const m = make();

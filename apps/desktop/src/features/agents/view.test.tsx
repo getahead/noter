@@ -110,7 +110,9 @@ describe("Agents page (cpt-noter-state-ui-agents-editor)", () => {
     setAgents({ status: "READY", view: view([agent({ id: "a" }), agent({ id: "b", name: "Backend", order: 2 })]), types, selected: "a" });
     const tree = page(bridge);
     const rows = all(tree, (p) => typeof p.onKey === "function");
-    const key = (o: object) => ({ preventDefault: vi.fn(), altKey: false, metaKey: false, ...o });
+    const key = (o: object) => { const e: Record<string, unknown> = { preventDefault: vi.fn(), altKey: false, metaKey: false, ...o }; e.target = e.currentTarget = e.target ?? 1; return e; };
+    (rows[0]!.props.onKey as (e: object) => void)({ key: " ", target: 1, currentTarget: 2, preventDefault: vi.fn() });
+    expect(core.agentUpdate).not.toHaveBeenCalled();
     (rows[0]!.props.onKey as (e: object) => void)(key({ key: "Enter" }));
     (rows[0]!.props.onKey as (e: object) => void)(key({ key: "ArrowDown" }));
     expect(agentsState().selected).toBe("b");

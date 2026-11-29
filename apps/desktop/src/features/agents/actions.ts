@@ -36,13 +36,13 @@ export const setAgents = (patch: Partial<AgentsState> | ((s: AgentsState) => Par
   listeners.forEach((l) => l());
 };
 /** Tests start from nothing. */
-export const resetAgents = () => ((state = initial()), (queue = Promise.resolve()), announced.clear(), listeners.forEach((l) => l()));
+export const resetAgents = () => (cancelShareSave(), (state = initial()), (queue = Promise.resolve()), announced.clear(), listeners.forEach((l) => l()));
 export const useAgents = (): AgentsState => useSyncExternalStore((l) => (listeners.add(l), () => void listeners.delete(l)), () => state, () => state);
 
 const KEY = "agents";
 const act = <T>(bridge: Bridge, cmd: Parameters<Bridge["act"]>[1], run: () => Promise<Result<T>>) => bridge.act(`${KEY}:${cmd}`, cmd, run, { screen: KEY });
-const callTypeLabel = (id: CallTypeId) => state.types.find((x) => x.id === id)?.label ?? id;
-export { callTypeLabel };
+/** A call type's display name (1:1), or its id before the list is read. */
+export const callTypeLabel = (id: CallTypeId) => state.types.find((x) => x.id === id)?.label ?? id;
 
 /** Write a returned agent by identity; an answer older than the held revision is dropped. */
 export function applyAgent(a: AgentView) {
@@ -192,6 +192,17 @@ export function edit(bridge: Bridge, id: string, patch: Draft, commit = true, sa
   // @cpt-end:cpt-noter-flow-ui-agents-add-edit:p1:inst-save-fields
   // @cpt-end:cpt-noter-flow-ui-agents-add-edit:p1:inst-edit
 }
+
+export const SHARE_SETTLE_MS = 400;
+let shareTimer: ReturnType<typeof setTimeout> | null = null;
+/** A share moves with the slider: keep each value as the draft and save once it settles, not once per step. */
+export function editShare(bridge: Bridge, id: string, budget_share: number, say?: (text: string) => void): Promise<void> {
+  void edit(bridge, id, { budget_share }, false);
+  if (shareTimer) clearTimeout(shareTimer);
+  return new Promise((done) => (shareTimer = setTimeout(() => ((shareTimer = null), void saveDrafts(bridge, say).then(done)), SHARE_SETTLE_MS)));
+}
+/** Leaving the page drops a pending share save; the draft stays. */
+export const cancelShareSave = () => void (shareTimer && clearTimeout(shareTimer), (shareTimer = null));
 
 /** One-field writes outside the drafts (the row switch, Turn On): the wanted value with the current revision. */
 async function update(bridge: Bridge, a: AgentView, patch: AgentPatch): Promise<boolean> {

@@ -12,7 +12,6 @@ import { getSkill, resetSkill, saveSkill, SKILL_LOADING, type SkillState } from 
 
 /** Unsaved skill text by agent: changing the selection keeps it (window lifetime). */
 const drafts = new Map<string, string>();
-export const skillDrafts = drafts;
 
 export function SkillView({ bridge, agent: a }: { bridge: Bridge; agent: AgentView }) {
   const [s, setS] = useState<SkillState>(SKILL_LOADING);

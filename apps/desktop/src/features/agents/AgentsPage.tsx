@@ -14,7 +14,7 @@ import { Icon } from "../../ui/icons";
 import { Badge } from "../../ui/primitives/badge";
 import { PushButton } from "../../ui/primitives/push-button";
 import { SegmentedControl } from "../../ui/primitives/segmented-control";
-import { applyAgent, applyFix, callTypeLabel, edit, loadAgents, removeAgent, reorder, select, setAgents, setEnabled, setMode, setRunsOn, takeNotices, toggleFilter, turnOn, useAgents } from "./actions";
+import { applyAgent, applyFix, callTypeLabel, cancelShareSave, edit, editShare, loadAgents, removeAgent, reorder, select, setAgents, setEnabled, setMode, setRunsOn, takeNotices, toggleFilter, turnOn, useAgents } from "./actions";
 import { AgentEditor } from "./AgentEditor";
 import { AgentRow, rowId } from "./AgentRow";
 import { CouncilPane } from "./CouncilPane";
@@ -30,7 +30,8 @@ function useRefresh(bridge: Bridge) {
   const agents = useWindow(bridge, (s) => s.entities.agent);
   const accounts = useWindow(bridge, (s) => s.whole.accounts);
   const settings = useWindow(bridge, (s) => s.whole.settings);
-  const capture = useWindow(bridge, (s) => s.whole.capture);
+  // only the phase: a recording's ticking counters must not reread the registry
+  const capture = useWindow(bridge, (s) => s.whole.capture?.phase);
   // @cpt-begin:cpt-noter-flow-ui-agents-runtime:p1:inst-availability
   useEffect(() => void loadAgents(bridge), [bridge, ids, accounts, settings, capture]);
   // @cpt-end:cpt-noter-flow-ui-agents-runtime:p1:inst-availability
@@ -48,6 +49,7 @@ export function AgentsPage() {
   const [pushed, setPushed] = useState(false);
   const [notices, setNotices] = useState<AgentView[]>([]);
   useRefresh(bridge);
+  useEffect(() => cancelShareSave, []);
   useEffect(() => {
     if (s.status !== "LOADING" || s.view) return setSlow(false);
     const timer = setTimeout(() => setSlow(true), SLOW_MS);
@@ -81,6 +83,7 @@ export function AgentsPage() {
   const openSettings = () => void bridge.core.windowNavigate({ target: { type: "settings", pane: "models_and_runtimes" } });
   // ↑/↓ select, Space switches, ⌥⌘↑/↓ reorder
   const onKey = (a: AgentView) => (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget) return; // keys on the row's own switch or links stay theirs
     const up = e.key === "ArrowUp";
     if (!up && e.key !== "ArrowDown" && e.key !== " ") return;
     e.preventDefault();
@@ -168,7 +171,7 @@ export function AgentsPage() {
                   error={s.errors[sel.id] ?? null}
                   focusName={s.focusName === sel.id}
                   onFocused={onFocused}
-                  onEdit={(patch, commit) => void edit(bridge, sel.id, patch, commit, say)}
+                  onEdit={(patch, commit) => void (patch.budget_share != null ? editShare(bridge, sel.id, patch.budget_share, say) : edit(bridge, sel.id, patch, commit, say))}
                   onRunsOn={(type, on) => void setRunsOn(bridge, sel, type, on)}
                 />
               ) : (
