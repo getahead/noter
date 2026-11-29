@@ -136,7 +136,7 @@ Backend presentation tests use scripted engine and runtime seams; native focus, 
 **Error Scenarios**:
 - A key has no visible card: `KeyFeedback { outcome: no_card }`; no item changes.
 - Dismiss, hold or a key addresses an expired or removed card: `card_gone`; an unknown id: `not_found`. Pin is the exception (DESIGN.md D27, owner decision 28 Nov 2026): `card_pin` accepts an expired or dismissed card from Earlier cards and pins it as a visible one; undoing that pin returns the card to its earlier outcome, not to the stack.
-- Undo after 30 s: `undo_expired`; a later item edit prevents destructive undo through the History rules.
+- Undo after 30 s: `undo_expired`; an item edited since the pin is not deleted: `edited_later`.
 
 **Steps**:
 1. [x] - `p1` - API: `card_set_held { card_id, held }` on hover, focus or expansion; preserve held cards and queue new arrivals while any card is held - `inst-action-hold`
@@ -144,7 +144,7 @@ Backend presentation tests use scripted engine and runtime seams; native focus, 
 3. [x] - `p1` - API: `card_pin { card_id }` or the equivalent native intent; through Items create one accepted item with the card's evidence and set the card pinned in the logged transaction - `inst-action-pin`
 4. [x] - `p1` - Remove the pinned card from the visible stack: publish `Updated` with the pinned card (its `item_id` set, no number), then `Removed { state: pinned }`, so a window can match the pinned item to its card without a new snapshot (`Removed` names no item); publish the pin result, and for a key publish `KeyFeedback { outcome: pinned }`; the native surface announces Pinned card N - `inst-action-pin-feedback`
 5. [x] - `p1` - API: `card_dismiss { card_id }` or native dismiss; log the dismissed outcome, move it to earlier cards, publish `Removed`, and for a key publish dismissed feedback - `inst-action-dismiss`
-6. [x] - `p1` - API: `card_undo_last { call_id }` checks the last pin or dismiss action and its 30 s window, reverses its logged changes through History, and restores the card to shown without overwriting later item edits - `inst-action-undo`
+6. [x] - `p1` - API: `card_undo_last { call_id }` checks the last pin or dismiss action and its 30 s window. Undoing a pin deletes the pinned item in one write with its own change row, not undoable (as Unpin does), unless the item's revision moved since the pin (`edited_later`); undoing a dismiss clears the outcome. The card returns to the stack, or to its earlier outcome when it was pinned from Earlier cards - `inst-action-undo`
 7. [x] - `p1` - API: `card_unpin { card_id }` removes the pin-created item through Items and the change log, restoring the card to shown; no duplicate pin may create another item - `inst-action-unpin`
 8. [x] - `p1` - **RETURN** `CardMutation { card, item, change_id }` for a mutation, or `Ack` for hold; retain stable numbers of cards that remain visible - `inst-action-result`
 
@@ -287,7 +287,7 @@ Backend presentation tests use scripted engine and runtime seams; native focus, 
 2. [ ] - `p1` - Give each shown card a 90 s display deadline; while held expose no expiry deadline and never remove it due to timeout or topic shift - `inst-stack-deadline`
 3. [ ] - `p1` - **IF** a hold ends, recompute its remaining display time and topic validity; expire an already due card, then release queued cards in rank order with path checks - `inst-stack-release`
 4. [ ] - `p1` - On timeout or topic change, record expiry reason and time, publish `Expired`, move the card to earlier and free only its number - `inst-stack-expire`
-5. [ ] - `p1` - Pin and unpin through Items in the writer transaction with card changes; remember the last undoable pin or dismiss and its action time, delegating reversal and later-edit protection to History - `inst-stack-items`
+5. [ ] - `p1` - Pin and unpin through Items in the writer transaction with card changes; remember the last undoable pin or dismiss, its action time and the pinned item's revision; reversal is the card half's own logged delete, and History's undo and redo of the original pin no longer apply once the item is gone - `inst-stack-items`
 6. [ ] - `p1` - Keep the first valid shown timestamp, whether reported by the UI or stamped by the core, and record rating, pin, dismissal, expiry and held interactions - `inst-stack-feedback`
 7. [ ] - `p1` - Compare the user's own mic transcript with shown questions or answers for two minutes after display; a match above the rating-tuned threshold marks `used` once; other participants' speech does not - `inst-stack-used`
 8. [ ] - `p1` - Associate outcomes with card kind, agent and call type; expose data for seven-day counts, last-20-call useful shares and the post-call last-10-call D4 rule without applying D4 here - `inst-stack-stats`
@@ -333,7 +333,7 @@ Backend presentation tests use scripted engine and runtime seams; native focus, 
 6. [x] - `p1` - **FROM** shown or held **TO** dismissed **WHEN** dismiss commits its outcome - `inst-st-dismiss`
 7. [x] - `p1` - **FROM** shown **TO** expired **WHEN** its 90 s deadline passed or its topic changed - `inst-st-expire`
 8. [x] - `p1` - **FROM** pinned **TO** shown **WHEN** unpin removes the pin-created item through the change log - `inst-st-unpin`
-9. [x] - `p1` - **FROM** pinned or dismissed **TO** shown **WHEN** the last action is undone within 30 s and History permits reversal - `inst-st-undo`
+9. [x] - `p1` - **FROM** pinned or dismissed **TO** shown **WHEN** the last action is undone within 30 s and the pinned item was not edited since - `inst-st-undo`
 
 Moving the oldest card to earlier when the unheld stack is full does not invent an expiry reason or change its stored state. Held cards never expire. Before a first line is painted, a late unsolicited Answer is removed with a dropped-late outcome; `Removed` carries an existing state, not a new removed enum value. Dismissed and expired cards remain in earlier cards; only the last eligible pin or dismissal can be restored by card Undo. Direct operations on a gone card return `card_gone`. Card outcomes and pin links survive reload through the writer; timers and holds are owned by the core, not the WebView.
 
@@ -381,7 +381,7 @@ The system **MUST** build initial carry-forward context, detect signals, retriev
 
 - [x] `p5` - **ID**: `cpt-noter-dod-core-copilot-cards`
 
-The system **MUST** enforce confidence, provenance, duplicate, merge, rate and path-specific deadline rules; stream the first line without waiting for body completion; keep at most three stable visible numbers; protect held cards and release queued cards in rank order. Pin creates one accepted item; unpin and 30 s Undo go through Items and History. Snapshots and later events **MUST** agree after a WebView reload.
+The system **MUST** enforce confidence, provenance, duplicate, merge, rate and path-specific deadline rules; stream the first line without waiting for body completion; keep at most three stable visible numbers; protect held cards and release queued cards in rank order. Pin creates one accepted item; unpin and 30 s Undo delete it with a change row that is not undoable. Snapshots and later events **MUST** agree after a WebView reload.
 
 **Implements**:
 - `cpt-noter-flow-core-copilot-subscribe`

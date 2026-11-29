@@ -419,6 +419,20 @@ async fn cpt_noter_seq_call_screen_pin_card__native_pin_creates_one_accepted_ite
     );
     assert!(unpinned.change_id.is_some());
     assert_eq!(w.text("SELECT COUNT(*) || '' FROM items"), Some("0".into()));
+    // History cannot replay the original pin once Unpin removed its item.
+    let pin_change = pinned.change_id.clone().unwrap();
+    for undo in [true, false] {
+        let target = UndoTarget::Change {
+            change_id: pin_change.clone(),
+        };
+        let replayed = if undo {
+            w.core.change_undo(&ctx(), UndoArgs { target }).await
+        } else {
+            w.core.change_redo(&ctx(), RedoArgs { target }).await
+        };
+        assert!(replayed.is_err());
+    }
+    assert_eq!(w.text("SELECT COUNT(*) || '' FROM items"), Some("0".into()));
     let unpin_again = w
         .core
         .card_unpin(
@@ -482,10 +496,20 @@ async fn a_history_redo_after_a_card_undo_never_makes_a_second_pinned_item() {
         .await
         .unwrap();
     let redo = RedoArgs {
-        target: UndoTarget::Change { change_id: change },
+        target: UndoTarget::Change {
+            change_id: change.clone(),
+        },
     };
-    // The card undo removed the item with its own change: the pin is not "undone" to redo.
+    // The card undo removed the item with its own change: History can neither redo nor undo
+    // the original pin.
     assert!(w.core.change_redo(&ctx(), redo).await.is_err());
+    let undo = UndoArgs {
+        target: UndoTarget::Change {
+            change_id: change.clone(),
+        },
+    };
+    assert!(w.core.change_undo(&ctx(), undo).await.is_err());
+    assert_eq!(w.text("SELECT COUNT(*) || '' FROM items"), Some("0".into()));
     w.core
         .card_pin(
             &ctx(),
