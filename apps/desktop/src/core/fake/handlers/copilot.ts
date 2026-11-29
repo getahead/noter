@@ -11,6 +11,13 @@ export function copilotHandlers(fake: Core.FakeCore): Core.Handlers {
     Object.assign(card, { state: "expired", number: null });
     shared.pushCards(fake, { event: { type: "expired", card_id: card.id, reason: "timeout" } });
   };
+  // Back onto the stack with its old number when that is free, else the lowest free one.
+  const streamIn = (world: Core.FakeCore["world"], card: Bindings.CardView, state: Bindings.CardState, wanted: number | null) => {
+    const taken = new Set(world.cards.filter((c) => c.call_id === card.call_id && c !== card).map((c) => c.number));
+    const number = [wanted, 1, 2, 3].find((n) => n !== null && !taken.has(n)) ?? null;
+    Object.assign(card, { state, number });
+    shared.pushCards(fake, { event: number === null ? { type: "updated", card } : { type: "added", card } });
+  };
   // Only display times still ahead are watched: the fixture's cards are a picture of one moment.
   const watch = (card: Bindings.CardView) => {
     const left = (card.expires_at ?? 0) - shared.now();
@@ -47,10 +54,10 @@ export function copilotHandlers(fake: Core.FakeCore): Core.Handlers {
     const c = shared.call(world, card.call_id);
     const item = shared.blankItem(fake, c, { lang: card.lang, kind: "action_item", text: card.title, created_by: "pin" });
     shared.cardAction(fake, card, item);
-    card.state = "pinned";
-    card.item_id = item.id;
+    // As the core: a pinned card leaves the stack (its item is the accepted pin) and frees its number.
+    Object.assign(card, { state: "pinned", number: null, item_id: item.id });
     world.items.push(item);
-    shared.pushCards(fake, { event: { type: "updated", card } });
+    shared.pushCards(fake, { event: { type: "removed", card_id: card.id, state: "pinned" } });
     return { card, item, change_id: shared.logChange(fake, world, { entity: { kind: "item", id: item.id, label: item.text }, summary: "Pinned a card" }) };
   },
   card_dismiss: (a, { world, fake }) => {
@@ -67,9 +74,8 @@ export function copilotHandlers(fake: Core.FakeCore): Core.Handlers {
     if (card.state !== "pinned") throw coreError("invalid_input", "card is not pinned", { type: "validation", field: "card_id", rule: "invalid_format" });
     const item = world.items.find((i) => i.created_by === "pin" && i.text === card.title) ?? null;
     if (item) world.items = world.items.filter((i) => i !== item);
-    card.state = "shown";
     card.item_id = null;
-    shared.pushCards(fake, { event: { type: "updated", card } });
+    streamIn(world, card, "shown", null);
     return { card, item: null, change_id: item ? shared.logChange(fake, world, { entity: { kind: "item", id: item.id, label: item.text }, summary: "Unpinned a card" }) : null };
   },
   card_undo_last: (a, { world, fake }) => {
@@ -77,12 +83,15 @@ export function copilotHandlers(fake: Core.FakeCore): Core.Handlers {
     const card = last ? world.cards.find((c) => c.id === last.card_id && c.call_id === a.call_id) : undefined;
     if (!last || !card) throw coreError("not_found", "no card action to undo");
     if (shared.now() - last.at > 30_000) throw coreError("undo_expired", "card undo is 30 seconds");
-    card.state = last.state;
-    card.number = last.number;
     card.item_id = null;
     if (last.item_id) world.items = world.items.filter((i) => i.id !== last.item_id);
     fake.handlerState.lastCardAction = null;
-    shared.pushCards(fake, { event: { type: "updated", card } });
+    // A card that was on the stack streams back in; one from Earlier cards returns to its outcome.
+    if (last.number !== null) streamIn(world, card, last.state, last.number);
+    else {
+      card.state = last.state;
+      shared.pushCards(fake, { event: { type: "updated", card } });
+    }
     return { card, item: null, change_id: null };
   },
   card_set_held: (a, { world }) => {

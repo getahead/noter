@@ -165,6 +165,12 @@ export function replayChanges(world: World, rows: ChangeRow[], value: "before" |
       refreshAgents(world);
       emit("entity:changed", { type: "agent", agent });
     }
+    const sharer = r.entity.kind === "agent" && r.field === "budget_share" ? world.agents.agents.find((a) => a.id === r.entity.id) : undefined;
+    if (sharer && r[value]) {
+      Object.assign(sharer, { budget_share: Number(r[value]), rev: sharer.rev + 1 });
+      world.agents.budget_total_pct = world.agents.agents.reduce((n, a) => n + a.budget_share, 0);
+      emit("entity:changed", { type: "agent", agent: sharer });
+    }
     const call = r.entity.kind === "call" && r.field === "title" ? world.calls.find((c) => c.id === r.entity.id) : undefined;
     if (call) {
       call.title = r[value] ?? "";

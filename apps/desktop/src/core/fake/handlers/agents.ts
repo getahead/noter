@@ -62,8 +62,11 @@ export function agentsHandlers(fake: Core.FakeCore): Core.Handlers {
     // Ticking a self-switched-off call type again is Turn On.
     if (ag.status.type === "switched_off" && a.patch.call_types?.includes(ag.status.call_type)) ag.status = { type: "ok" };
     ag.rev += 1;
+    // Disabled wins over every other state; switched on, the state is derived again.
+    if (a.patch.enabled === false) ag.status = { type: "disabled" };
+    else if (a.patch.enabled && ag.status.type === "disabled") ag.status = { type: "ok" };
     // A runtime that is available takes the agent off pause (the one-click fix); Undo brings both back.
-    if (a.patch.runtime) shared.refreshAgents(world);
+    if (a.patch.runtime || a.patch.enabled) shared.refreshAgents(world);
     emit("entity:changed", { type: "agent", agent: ag });
     const runtime = a.patch.runtime ? { field: "runtime", before, after: ag.runtime } : {};
     return { agent: ag, change_id: shared.logChange(fake, world, { entity: { kind: "agent", id: ag.id, label: ag.name }, summary: `Changed ${ag.name}`, ...runtime }) };
@@ -126,7 +129,7 @@ export function agentsHandlers(fake: Core.FakeCore): Core.Handlers {
     if (total > 100) throw shareError();
     const batch_id = newId("bat");
     rows.forEach((r) => {
-      shared.logChange(fake, world, { entity: { kind: "agent", id: r.ag.id, label: r.ag.name }, summary: `Changed ${r.ag.name}'s budget share`, batch_id });
+      shared.logChange(fake, world, { entity: { kind: "agent", id: r.ag.id, label: r.ag.name }, summary: `Changed ${r.ag.name}'s budget share`, batch_id, field: "budget_share", before: String(r.ag.budget_share), after: String(r.budget_share) });
       Object.assign(r.ag, { budget_share: r.budget_share, rev: r.ag.rev + 1 });
       emit("entity:changed", { type: "agent", agent: r.ag });
     });

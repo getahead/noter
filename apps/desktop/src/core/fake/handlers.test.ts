@@ -315,6 +315,41 @@ describe("fake core held download", () => {
   });
 });
 
+describe("fake core pinned cards and agent states", () => {
+  it("takes a pinned card off the stack, and unpin streams it back in", async () => {
+    const fake = core("call-screen");
+    const events: CardMsg["event"][] = [];
+    await fake.invoke("cards_subscribe", { call_id: "call_live" }, (m) => void events.push((m as CardMsg).event));
+    const pinned = (await fake.invoke("card_pin", { card_id: "card_2" })) as CardMutation;
+    expect(pinned.card).toMatchObject({ state: "pinned", number: null });
+    expect(events.at(-1)).toEqual({ type: "removed", card_id: "card_2", state: "pinned" });
+    expect(fake.world.items.find((i) => i.id === pinned.item?.id)?.created_by).toBe("pin");
+    const back = (await fake.invoke("card_unpin", { card_id: "card_2" })) as CardMutation;
+    expect(back.card).toMatchObject({ state: "shown", number: 2 });
+    expect(events.at(-1)).toMatchObject({ type: "added", card: { id: "card_2", number: 2 } });
+  });
+
+  it("recomputes an agent's status when it is switched on, and disabled wins when it is switched off", async () => {
+    const fake = core("main");
+    const { agent: added } = (await fake.invoke("agent_create", { template: "finance", name: null })) as AgentMutation;
+    const on = (await fake.invoke("agent_update", { agent_id: added.id, rev: added.rev, patch: { enabled: true } })) as AgentMutation;
+    expect(on.agent.status).toEqual({ type: "ok" });
+    const designer = fake.world.agents.agents.find((a) => a.id === "agt_designer")!;
+    const off = (await fake.invoke("agent_update", { agent_id: designer.id, rev: designer.rev, patch: { enabled: false } })) as AgentMutation;
+    expect(off.agent.status).toEqual({ type: "disabled" });
+    const again = (await fake.invoke("agent_update", { agent_id: designer.id, rev: off.agent.rev, patch: { enabled: true } })) as AgentMutation;
+    expect(again.agent.status).toMatchObject({ type: "paused", reason: "no_key" });
+  });
+
+  it("restores every share when the batch of a share set is undone", async () => {
+    const fake = core("main");
+    const [pm, architect] = fake.world.agents.agents;
+    const saved = (await fake.invoke("agents_set_shares", { shares: [{ agent_id: pm.id, rev: pm.rev, budget_share: 30 }, { agent_id: architect.id, rev: architect.rev, budget_share: 10 }] })) as AgentSharesMutation;
+    await fake.invoke("change_undo", { target: { type: "batch", batch_id: saved.batch_id } });
+    expect([pm.budget_share, architect.budget_share]).toEqual([20, 20]);
+  });
+});
+
 describe("fake core copilot parity", () => {
   const cardStream = async (fake: FakeCore) => {
     const events: CardMsg["event"][] = [];
@@ -467,6 +502,12 @@ describe("fake core council modes", () => {
     expect([pm.budget_share, architect.budget_share, pm.rev]).toEqual([32, 8, 2]);
     expect(fake.world.changes.filter((c) => c.batch_id === saved.batch_id)).toHaveLength(2);
     await expect(fake.invoke("agents_set_shares", { shares: [] })).rejects.toMatchObject({ code: "invalid_input" });
+    // A stale revision, an unknown agent and an agent named twice each refuse the whole set.
+    const one = (agent_id: string, rev: number) => ({ agent_id, rev, budget_share: 5 });
+    await expect(fake.invoke("agents_set_shares", { shares: [one(pm.id, 1)] })).rejects.toMatchObject({ code: "conflict" });
+    await expect(fake.invoke("agents_set_shares", { shares: [one("agt_nobody", 1)] })).rejects.toMatchObject({ code: "not_found" });
+    await expect(fake.invoke("agents_set_shares", { shares: [one(pm.id, pm.rev), one(pm.id, pm.rev)] })).rejects.toMatchObject({ code: "invalid_input", detail: { field: "shares" } });
+    expect(pm.budget_share).toBe(32);
   });
 
   it("acknowledges a switched-off notice once, and only for the switched-off call type", async () => {
