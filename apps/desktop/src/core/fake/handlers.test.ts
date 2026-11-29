@@ -382,6 +382,9 @@ describe("fake core council modes", () => {
       code: "invalid_input",
       detail: { type: "validation", field: "call_type", rule: "invalid_format" },
     });
+  });
+});
+
 describe("fake core cards", () => {
   it("carries the card-key modifiers in the copilot status when the setting changes", async () => {
     const fake = core("settings");
