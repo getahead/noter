@@ -122,7 +122,8 @@ export function agentsHandlers(fake: Core.FakeCore): Core.Handlers {
   },
   agents_set_shares: (a, { world, emit }) => {
     const ids = a.shares.map((x) => x.agent_id);
-    if (!ids.length || new Set(ids).size !== ids.length) throw coreError("invalid_input", "shares", { type: "validation", field: "shares", rule: "invalid_format" });
+    // The core's rules: an empty set is `required`, an agent named twice `duplicate`.
+    if (!ids.length || new Set(ids).size !== ids.length) throw coreError("invalid_input", "shares", { type: "validation", field: "shares", rule: ids.length ? "duplicate" : "required" });
     const rows = a.shares.map((x) => ({ ...x, ag: shared.agent(world, x.agent_id) }));
     rows.forEach((r) => shared.checkRev(r.ag.rev, r.rev));
     const total = world.agents.agents.reduce((n, ag) => n + (rows.find((r) => r.ag === ag)?.budget_share ?? ag.budget_share), 0);

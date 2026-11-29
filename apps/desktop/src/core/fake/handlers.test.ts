@@ -501,12 +501,12 @@ describe("fake core council modes", () => {
     expect(saved.agents.budget_total_pct).toBe(100);
     expect([pm.budget_share, architect.budget_share, pm.rev]).toEqual([32, 8, 2]);
     expect(fake.world.changes.filter((c) => c.batch_id === saved.batch_id)).toHaveLength(2);
-    await expect(fake.invoke("agents_set_shares", { shares: [] })).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(fake.invoke("agents_set_shares", { shares: [] })).rejects.toMatchObject({ code: "invalid_input", detail: { field: "shares", rule: "required" } });
     // A stale revision, an unknown agent and an agent named twice each refuse the whole set.
     const one = (agent_id: string, rev: number) => ({ agent_id, rev, budget_share: 5 });
     await expect(fake.invoke("agents_set_shares", { shares: [one(pm.id, 1)] })).rejects.toMatchObject({ code: "conflict" });
     await expect(fake.invoke("agents_set_shares", { shares: [one("agt_nobody", 1)] })).rejects.toMatchObject({ code: "not_found" });
-    await expect(fake.invoke("agents_set_shares", { shares: [one(pm.id, pm.rev), one(pm.id, pm.rev)] })).rejects.toMatchObject({ code: "invalid_input", detail: { field: "shares" } });
+    await expect(fake.invoke("agents_set_shares", { shares: [one(pm.id, pm.rev), one(pm.id, pm.rev)] })).rejects.toMatchObject({ code: "invalid_input", detail: { field: "shares", rule: "duplicate" } });
     expect(pm.budget_share).toBe(32);
   });
 
