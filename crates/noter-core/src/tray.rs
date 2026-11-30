@@ -40,6 +40,8 @@ pub enum TrayAction {
     ShowAfterPresenting,
     /// MB-R4's copilot items (M4, behind the copilot flag).
     CatchMeUp,
+    /// **Ask About This Call…**: the call screen with its Ask field focused.
+    AskAboutCall,
     Unmute,
     /// The **Mute Copilot ▸** options: 10 minutes, this call, every call of its type.
     MuteTenMinutes,
@@ -438,8 +440,7 @@ pub(crate) fn tray_model(i: &TrayInputs) -> TrayModel {
     // @cpt-end:cpt-noter-algo-ui-menu-bar-build-menu:p1:inst-mbr3
     entries.push(TrayEntry::Separator);
 
-    // MB-R4. shortcut: **Ask About This Call…** waits for a way to open the call screen with Ask
-    // focused (a contract change); then it joins after Catch Me Up.
+    // MB-R4.
     // @cpt-begin:cpt-noter-algo-ui-menu-bar-build-menu:p1:inst-mbr4
     if live {
         let recording = phase == CapturePhase::Recording;
@@ -459,6 +460,12 @@ pub(crate) fn tray_model(i: &TrayInputs) -> TrayModel {
                 "Catch Me Up",
                 recording && !muted,
                 catch_up,
+            ));
+            entries.push(entry(
+                TrayAction::AskAboutCall,
+                "Ask About This Call…",
+                recording && !muted,
+                key(HotkeyAction::AskAboutCall),
             ));
             // Unmute takes one choice: directly in MB-R4 while muted (PM-59).
             if muted {
@@ -1087,6 +1094,7 @@ mod tests {
             vec![
                 "[Mark Moment Ctrl+Alt+Super+M]",
                 "[Catch Me Up Ctrl+Alt+Super+C]",
+                "[Ask About This Call… Ctrl+Alt+Super+A]",
                 "Mute Copilot ▸ [For 10 Minutes] [For This Call Ctrl+Alt+Super+K] [For All Planning Calls]",
             ]
         );
@@ -1098,19 +1106,20 @@ mod tests {
             vec![
                 "[Mark Moment Ctrl+Alt+Super+M]",
                 "(Catch Me Up Ctrl+Alt+Super+C)",
+                "(Ask About This Call… Ctrl+Alt+Super+A)",
                 "[Unmute Ctrl+Alt+Super+K]",
                 "Mute Copilot ▸ [For 10 Minutes] [✓ For This Call] [For All Planning Calls] [Unmute]",
             ]
         );
         s.copilot = muted(MuteScope::ForMinutes { minutes: 10 });
-        assert!(mb_r4(&model(&s))[3].contains("[✓ For 10 Minutes]"));
+        assert!(mb_r4(&model(&s))[4].contains("[✓ For 10 Minutes]"));
         s.copilot = muted(MuteScope::CallType {
             call_type: CallTypeId("planning".into()),
         });
-        assert!(mb_r4(&model(&s))[3].contains("[✓ For All Planning Calls]"));
+        assert!(mb_r4(&model(&s))[4].contains("[✓ For All Planning Calls]"));
         // An unclassified call has no type to name: no "For All … Calls".
         s.call_type_label = None;
-        assert!(!mb_r4(&model(&s))[3].contains("For All"));
+        assert!(!mb_r4(&model(&s))[4].contains("For All"));
         // Paused wins over muted; idle shows neither the glyph nor the items.
         s.capture.phase = CapturePhase::Paused;
         assert_eq!(model(&s).glyph, TrayGlyph::Paused);

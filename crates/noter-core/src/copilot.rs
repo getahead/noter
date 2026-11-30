@@ -1310,6 +1310,26 @@ impl Core {
         })
     }
 
+    /// **Ask About This Call…** (menu bar, ⌃⌥⌘A, `window_navigate { call_ask }`): checked as
+    /// a solicited request is, then the call window comes up with its Ask field focused.
+    // @cpt-begin:cpt-noter-flow-core-copilot-solicited:p1:inst-request-validate
+    pub(crate) fn copilot_ask_focus(&self) -> Result<(), CoreError> {
+        let council = self.copilot_council();
+        self.with_live(None, |core, live| {
+            match core.copilot_guard(live, &council) {
+                Some(e) => Err(e),
+                None => Ok(()),
+            }
+        })?;
+        self.show_call(true);
+        self.deps.events.emit(
+            event_names::NAV_REQUEST,
+            crate::to_json(&NavTarget::CallAsk),
+        );
+        Ok(())
+    }
+    // @cpt-end:cpt-noter-flow-core-copilot-solicited:p1:inst-request-validate
+
     pub(crate) fn catch_up_copilot(&self, args: CallIdArgs) -> Result<Ack, CoreError> {
         self.copilot_request(&args.call_id, Cause::CatchUp)
     }

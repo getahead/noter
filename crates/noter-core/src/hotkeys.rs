@@ -525,12 +525,11 @@ impl Core {
                 "app_set_hidden_for_presenting",
                 json!({ "hidden": !hidden }),
             ),
-            HotkeyAction::AskAboutCall => {
-                return Err(CoreError::new(
-                    ErrorCode::NotImplemented,
-                    "ask_about_call: the Ask panel comes with M3",
-                ));
-            }
+            // The call screen with its Ask field focused, as the menu bar item does.
+            HotkeyAction::AskAboutCall => (
+                "window_navigate",
+                json!({ "target": { "type": "call_ask" } }),
+            ),
         };
         Ok((
             CommandCtx {

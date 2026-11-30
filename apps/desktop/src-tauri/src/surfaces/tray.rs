@@ -100,6 +100,7 @@ pub fn tray_command(
         // @cpt-end:cpt-noter-flow-ui-menu-bar-start:p1:inst-case-hide
         // @cpt-begin:cpt-noter-flow-core-copilot-controls:p1:inst-control-mute
         TrayAction::CatchMeUp => ("copilot_catch_up", json!({ "call_id": call()? })),
+        TrayAction::AskAboutCall => navigate(Some(NavTarget::CallAsk)),
         TrayAction::MuteTenMinutes => mute(json!({ "type": "for_minutes", "minutes": 10 }))?,
         TrayAction::MuteThisCall => mute(json!({ "type": "this_call" }))?,
         TrayAction::MuteCallType => mute(json!({ "type": "call_type", "call_type": call_type? }))?,
@@ -125,7 +126,7 @@ pub fn tray_command(
     // @cpt-end:cpt-noter-flow-ui-menu-bar-control-recording:p1:inst-match-item
 }
 
-const ACTIONS: [TrayAction; 26] = [
+const ACTIONS: [TrayAction; 27] = [
     TrayAction::StartDetected,
     TrayAction::FinishSetup,
     TrayAction::KeepRecording,
@@ -145,6 +146,7 @@ const ACTIONS: [TrayAction; 26] = [
     TrayAction::HideForPresenting,
     TrayAction::ShowAfterPresenting,
     TrayAction::CatchMeUp,
+    TrayAction::AskAboutCall,
     TrayAction::Unmute,
     TrayAction::MuteTenMinutes,
     TrayAction::MuteThisCall,

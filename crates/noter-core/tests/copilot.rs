@@ -916,3 +916,33 @@ async fn card_keys_follow_the_copilot_and_a_key_pins_its_card() {
     assert_eq!(pinned["card"]["state"], "pinned", "{pinned}");
     assert!(r.cards().is_empty());
 }
+
+// cpt-noter-seq-call-screen-catch-up (Other path — Ask about this call): Ask About This Call…
+// and ⌃⌥⌘A bring the call window up with its Ask field focused, only while the copilot runs.
+#[tokio::test(start_paused = true)]
+async fn ask_about_this_call_opens_the_call_screen_on_its_ask_field() {
+    let r = rig("");
+    let ask = NavigateArgs {
+        target: Some(NavTarget::CallAsk),
+    };
+    let off = r.core.window_navigate(&menu_bar(), ask.clone()).await;
+    assert_eq!(off.unwrap_err().code, ErrorCode::FeatureDisabled);
+    r.live(CouncilMode::Fused, &[PM]).await;
+    r.events.named("nav:request");
+    r.core.window_navigate(&menu_bar(), ask).await.unwrap();
+    let sent = r.events.named("nav:request");
+    assert_eq!(sent, vec![json!({ "type": "call_ask" })]);
+    r.core.hotkey_pressed("Ctrl+Alt+Super+A").await.unwrap();
+    assert_eq!(
+        r.events.named("nav:request").len(),
+        1,
+        "the hotkey does the same"
+    );
+    let this = MuteArgs {
+        call_id: None,
+        scope: MuteScope::ThisCall,
+    };
+    r.core.copilot_mute(&menu_bar(), this).await.unwrap();
+    let muted = r.core.hotkey_pressed("Ctrl+Alt+Super+A").await.unwrap_err();
+    assert_eq!(muted.code, ErrorCode::CopilotOff);
+}

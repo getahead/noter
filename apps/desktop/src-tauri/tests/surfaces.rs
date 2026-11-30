@@ -420,6 +420,12 @@ fn every_menu_item_runs_its_command_with_the_live_call() {
             json!({ "call_id": call }),
         ),
         (
+            TrayAction::AskAboutCall,
+            false,
+            "window_navigate",
+            json!({ "target": { "type": "call_ask" } }),
+        ),
+        (
             TrayAction::MuteTenMinutes,
             false,
             "copilot_mute",

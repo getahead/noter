@@ -818,6 +818,9 @@ impl CoreApi for Core {
         ctx: &CommandCtx,
         args: NavigateArgs,
     ) -> Result<Ack, CoreError> {
+        if args.target == Some(NavTarget::CallAsk) {
+            return self.copilot_ask_focus().map(|()| Ack {});
+        }
         let to_main = !matches!(
             args.target,
             Some(NavTarget::Settings { .. } | NavTarget::FirstRun { .. })
