@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FakeCore } from "./fake-core";
-import { createCore, type AgentMutation, type AgentSharesMutation, type AgentSkill, type AgentSkillVersionBody, type AgentSkillVersions, type AgentView, type AgentsView, type AskMsg, type RoleReview, type CardMutation, type CardsSnapshot, type CopilotStatus, type CaptureState, type ItemView, type LevelsMsg, type TranscriptMsg } from "../bindings";
+import { createCore, type AgentMutation, type AgentSharesMutation, type AgentSkill, type AgentSkillVersionBody, type AgentSkillVersions, type AgentView, type AgentsView, type AskMsg, type CardMsg, type RoleReview, type CardMutation, type CardsSnapshot, type CopilotStatus, type CaptureState, type ItemView, type LevelsMsg, type TranscriptMsg } from "../bindings";
 
 const cores: FakeCore[] = [];
-const core = (window: "main" | "call-screen" | "settings" = "call-screen") => {
+const core = (window: "main" | "call-screen" | "settings" | "first-run" = "call-screen") => {
   const fake = new FakeCore({ window });
   cores.push(fake);
   return fake;
@@ -298,6 +298,206 @@ describe("fake core stream and record parity", () => {
   });
 });
 
+describe("fake core held download", () => {
+  // As harness.hold_next_download on the real core: the download waits at a percent until released.
+  it("holds the next download at a percent until it is released", async () => {
+    vi.useFakeTimers();
+    const fake = core("first-run").holdNextDownload(62);
+    for (const b of fake.world.app.setup.models.bundles) Object.assign(b, { state: "pending", done_mb: 0, selected: true });
+    await fake.invoke("models_download", { action: "start", bundles: null });
+    await vi.advanceTimersByTimeAsync(5_000);
+    const { models } = fake.world.app.setup;
+    expect(models.bundles.every((b) => b.state === "downloading")).toBe(true);
+    expect(Math.round((100 * models.done_mb) / models.total_mb)).toBe(62);
+    fake.releaseDownload();
+    expect(models.bundles.every((b) => b.state === "ready")).toBe(true);
+    expect(models.done_mb).toBe(models.total_mb);
+  });
+});
+
+describe("fake core pinned cards and agent states", () => {
+  it("unpins the card's own item, not another pin with the same title", async () => {
+    const fake = core("call-screen");
+    const [one, two] = fake.world.cards;
+    two.title = one.title;
+    const first = (await fake.invoke("card_pin", { card_id: one.id })) as CardMutation;
+    const second = (await fake.invoke("card_pin", { card_id: two.id })) as CardMutation;
+    await fake.invoke("card_unpin", { card_id: two.id });
+    const left = fake.world.items.filter((i) => i.created_by === "pin").map((i) => i.id);
+    expect(left).toContain(first.item?.id);
+    expect(left).not.toContain(second.item?.id);
+  });
+
+  it("keeps a held card's remaining display time and expires it that long after release", async () => {
+    vi.useFakeTimers();
+    const fake = core("call-screen");
+    const card = fake.world.cards[0];
+    card.expires_at = Date.now() + 1_000;
+    const events: CardMsg["event"][] = [];
+    await fake.invoke("cards_subscribe", { call_id: "call_live" }, (m) => void events.push((m as CardMsg).event));
+    await vi.advanceTimersByTimeAsync(400);
+    await fake.invoke("card_set_held", { card_id: card.id, held: true });
+    await vi.advanceTimersByTimeAsync(5_000); // well past the original deadline
+    expect(card).toMatchObject({ state: "held", number: 1 });
+    await fake.invoke("card_set_held", { card_id: card.id, held: false });
+    expect(card.state).toBe("shown");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(card.state).toBe("shown"); // 600 ms were left
+    await vi.advanceTimersByTimeAsync(200);
+    expect(card).toMatchObject({ state: "expired", number: null });
+    expect(events).toContainEqual({ type: "expired", card_id: card.id, reason: "timeout" });
+  });
+
+  it("takes a pinned card off the stack, and unpin streams it back in", async () => {
+    const fake = core("call-screen");
+    const events: CardMsg["event"][] = [];
+    await fake.invoke("cards_subscribe", { call_id: "call_live" }, (m) => void events.push((m as CardMsg).event));
+    const pinned = (await fake.invoke("card_pin", { card_id: "card_2" })) as CardMutation;
+    expect(pinned.card).toMatchObject({ state: "pinned", number: null });
+    expect(events.at(-1)).toEqual({ type: "removed", card_id: "card_2", state: "pinned" });
+    expect(fake.world.items.find((i) => i.id === pinned.item?.id)?.created_by).toBe("pin");
+    const back = (await fake.invoke("card_unpin", { card_id: "card_2" })) as CardMutation;
+    expect(back.card).toMatchObject({ state: "shown", number: 2 });
+    expect(events.at(-1)).toMatchObject({ type: "added", card: { id: "card_2", number: 2 } });
+  });
+
+  it("recomputes an agent's status when it is switched on, and disabled wins when it is switched off", async () => {
+    const fake = core("main");
+    const { agent: added } = (await fake.invoke("agent_create", { template: "finance", name: null })) as AgentMutation;
+    const on = (await fake.invoke("agent_update", { agent_id: added.id, rev: added.rev, patch: { enabled: true } })) as AgentMutation;
+    expect(on.agent.status).toEqual({ type: "ok" });
+    const designer = fake.world.agents.agents.find((a) => a.id === "agt_designer")!;
+    const off = (await fake.invoke("agent_update", { agent_id: designer.id, rev: designer.rev, patch: { enabled: false } })) as AgentMutation;
+    expect(off.agent.status).toEqual({ type: "disabled" });
+    const again = (await fake.invoke("agent_update", { agent_id: designer.id, rev: off.agent.rev, patch: { enabled: true } })) as AgentMutation;
+    expect(again.agent.status).toMatchObject({ type: "paused", reason: "no_key" });
+  });
+
+  it("restores every share when the batch of a share set is undone", async () => {
+    const fake = core("main");
+    const [pm, architect] = fake.world.agents.agents;
+    const saved = (await fake.invoke("agents_set_shares", { shares: [{ agent_id: pm.id, rev: pm.rev, budget_share: 30 }, { agent_id: architect.id, rev: architect.rev, budget_share: 10 }] })) as AgentSharesMutation;
+    await fake.invoke("change_undo", { target: { type: "batch", batch_id: saved.batch_id } });
+    expect([pm.budget_share, architect.budget_share]).toEqual([20, 20]);
+  });
+});
+
+describe("fake core copilot parity", () => {
+  const cardStream = async (fake: FakeCore) => {
+    const events: CardMsg["event"][] = [];
+    await fake.invoke("cards_subscribe", { call_id: "call_live" }, (m) => void events.push((m as CardMsg).event));
+    return events;
+  };
+
+  it("answers a card key as the core does: nothing while unregistered, then pin, dismiss and no_card", async () => {
+    const fake = core("call-screen");
+    const events = await cardStream(fake);
+    fake.world.copilot.card_keys.registered = false;
+    expect(fake.cardKey("call_live", 1, false)).toBeNull();
+    fake.world.copilot.card_keys.registered = true;
+    expect(fake.cardKey("call_live", 1, false)).toBe("pinned");
+    expect(fake.world.cards.find((c) => c.id === "card_1")?.state).toBe("pinned");
+    expect(fake.cardKey("call_live", 3, true)).toBe("dismissed");
+    expect(fake.cardKey("call_live", 3, true)).toBe("no_card");
+    expect(events.filter((e) => e.type === "key_feedback")).toEqual([
+      { type: "key_feedback", key: 1, outcome: "pinned", card_id: "card_1" },
+      { type: "key_feedback", key: 3, outcome: "dismissed", card_id: "card_3" },
+      { type: "key_feedback", key: 3, outcome: "no_card", card_id: null },
+    ]);
+  });
+
+  it("streams Catch-up: its first line, then the finished card", async () => {
+    vi.useFakeTimers();
+    const fake = core("call-screen");
+    const events = await cardStream(fake);
+    await fake.invoke("copilot_catch_up", { call_id: "call_live" });
+    await vi.advanceTimersByTimeAsync(800);
+    expect(events.at(-1)).toMatchObject({ type: "added", card: { kind: "catch_up", state: "streaming", body: null } });
+    await vi.advanceTimersByTimeAsync(1_500);
+    const done = events.at(-1);
+    expect(done).toMatchObject({ type: "updated", card: { kind: "catch_up", state: "shown" } });
+    expect(done?.type === "updated" && done.card.body).toBeTruthy();
+  });
+
+  it("expires a shown card when its display time runs out, but not a held one", async () => {
+    vi.useFakeTimers();
+    const fake = core("call-screen");
+    const at = Date.now();
+    const [one, two] = fake.world.cards;
+    Object.assign(one, { expires_at: at + 1_000 });
+    Object.assign(two, { expires_at: at + 1_000, state: "held" });
+    const events = await cardStream(fake);
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(events).toContainEqual({ type: "expired", card_id: one.id, reason: "timeout" });
+    expect(one).toMatchObject({ state: "expired", number: null });
+    expect(two).toMatchObject({ state: "held", number: 2 });
+  });
+
+  it("refuses solicited help while the copilot cannot run", async () => {
+    const fake = core("call-screen");
+    const ask = () => fake.invoke("copilot_catch_up", { call_id: "call_live" });
+    fake.world.app.degraded.states.push({ type: "copilot_off", call_id: "call_live", reason: "sensitive_no_local_model" });
+    await expect(ask()).rejects.toMatchObject({ code: "copilot_off" });
+    fake.world.app.degraded.states.pop();
+    fake.world.copilot.council = "off";
+    await expect(fake.invoke("copilot_ask_about_call", { call_id: "call_live", question: "Who owns it?" })).rejects.toMatchObject({ code: "copilot_off" });
+    fake.world.copilot.council = "fused";
+    fake.world.copilot.budget.level = "paused";
+    await expect(ask()).rejects.toMatchObject({ code: "budget_paused" });
+  });
+
+  it("names the sensitive mode in the status when the live call is made sensitive", async () => {
+    const fake = core("call-screen");
+    const heard: CopilotStatus[] = [];
+    await fake.listen("copilot:status", (p) => void heard.push(p as CopilotStatus));
+    await fake.invoke("capture_set_sensitive", { call_id: "call_live", sensitive: true });
+    expect(heard.at(-1)?.mode).toBe("sensitive_local");
+  });
+
+  it("ends a timed mute by itself", async () => {
+    vi.useFakeTimers();
+    const fake = core("call-screen");
+    const heard: CopilotStatus[] = [];
+    await fake.listen("copilot:status", (p) => void heard.push(p as CopilotStatus));
+    await fake.invoke("copilot_mute", { call_id: "call_live", scope: { type: "for_minutes", minutes: 1 } });
+    expect(heard.at(-1)?.muted).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(heard.at(-1)?.muted).toBeNull();
+  });
+});
+
+describe("fake core agents and credentials", () => {
+  const designer = (fake: FakeCore) => fake.world.agents.agents.find((a) => a.id === "agt_designer")!;
+
+  it("takes a paused agent off pause when its key arrives", async () => {
+    const fake = core("settings");
+    await fake.invoke("api_key_set", { provider: "codex", key: "sk-codex-12345678" });
+    expect(fake.world.agents.runtimes.find((r) => r.runtime === "codex_api_key")).toMatchObject({ available: true, reason: null });
+    expect(designer(fake).status).toEqual({ type: "ok" });
+  });
+
+  it("offers the signed-in account of the same tool as the fix, and the fix can be undone", async () => {
+    const fake = core("main");
+    fake.world.app.accounts.accounts.find((a) => a.provider === "chatgpt")!.cli.installed = true;
+    await fake.invoke("account_use_existing", { provider: "chatgpt", personal_use_confirmed: true });
+    expect(fake.world.agents.runtimes.find((r) => r.runtime === "chatgpt_account")?.available).toBe(true);
+    const agent = designer(fake);
+    expect(agent.status).toMatchObject({ type: "paused", fix: "chatgpt_account" });
+    const fixed = (await fake.invoke("agent_update", { agent_id: agent.id, rev: agent.rev, patch: { runtime: "chatgpt_account" } })) as AgentMutation;
+    expect(fixed.agent).toMatchObject({ runtime: "chatgpt_account", status: { type: "ok" } });
+    await fake.invoke("change_undo", { target: { type: "change", change_id: fixed.change_id } });
+    expect(designer(fake)).toMatchObject({ runtime: "codex_api_key", status: { type: "paused", fix: "chatgpt_account" } });
+  });
+
+  it("creates a new agent on the account that was made the default for new agents", async () => {
+    const fake = core("main");
+    await fake.invoke("account_use_existing", { provider: "claude", personal_use_confirmed: true });
+    await fake.invoke("account_bind_agents", { provider: "claude", agent_ids: [], default_for_new_agents: true });
+    const { agent } = (await fake.invoke("agent_create", { template: "qa", name: null })) as AgentMutation;
+    expect(agent.runtime).toBe("claude_account");
+  });
+});
+
 describe("fake core council modes", () => {
   it("rates an agent's review, clears the rating, and refuses an id that is not a review", async () => {
     const fake = core("main");
@@ -333,7 +533,13 @@ describe("fake core council modes", () => {
     expect(saved.agents.budget_total_pct).toBe(100);
     expect([pm.budget_share, architect.budget_share, pm.rev]).toEqual([32, 8, 2]);
     expect(fake.world.changes.filter((c) => c.batch_id === saved.batch_id)).toHaveLength(2);
-    await expect(fake.invoke("agents_set_shares", { shares: [] })).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(fake.invoke("agents_set_shares", { shares: [] })).rejects.toMatchObject({ code: "invalid_input", detail: { field: "shares", rule: "required" } });
+    // A stale revision, an unknown agent and an agent named twice each refuse the whole set.
+    const one = (agent_id: string, rev: number) => ({ agent_id, rev, budget_share: 5 });
+    await expect(fake.invoke("agents_set_shares", { shares: [one(pm.id, 1)] })).rejects.toMatchObject({ code: "conflict" });
+    await expect(fake.invoke("agents_set_shares", { shares: [one("agt_nobody", 1)] })).rejects.toMatchObject({ code: "not_found" });
+    await expect(fake.invoke("agents_set_shares", { shares: [one(pm.id, pm.rev), one(pm.id, pm.rev)] })).rejects.toMatchObject({ code: "invalid_input", detail: { field: "shares", rule: "duplicate" } });
+    expect(pm.budget_share).toBe(32);
   });
 
   it("acknowledges a switched-off notice once, and only for the switched-off call type", async () => {

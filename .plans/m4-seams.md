@@ -62,6 +62,9 @@ impl Core {
   `agents`, `paused` and `muted` in `AgentView.order`; `paused_reason` comes from
   `AgentStatus::Paused { reason }`. `RunRequest`'s skill version is `skill_rev` (per agent in
   parallel; the fused request names the revisions of the skills it carries).
+* The council flag (`FeatureFlags.council`, D9): when it is off, `effective_council` keeps at most
+  one eligible agent. The loop sets `CopilotStatus.single_agent` from the council size
+  (`agents + paused + muted <= 1`), not from the flag.
 * The loop reads the council at call start and at the start of every tick, outside its lock,
   and keeps the result (`Copilot.council`); guards and status use the kept copy. No database
   read under the loop lock; a registry change reaches the next tick (spec: within a minute).

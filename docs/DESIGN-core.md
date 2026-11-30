@@ -2513,7 +2513,8 @@ The council registry. Change from the PRD: adds `rev`, `badge`, `switched_off_ca
 | tools, call_types | TEXT | JSON lists |
 | budget_share | INTEGER | Percent |
 | enabled, ord | INTEGER | Order is the ranking tie-break |
-| switched_off_call_types | TEXT | JSON: call type, time, number of calls, dismissed percentage, change id and whether the notice was acknowledged, for each self-switch-off (80 % or more dismissed over the last 10 calls of the type, owner decision D4) |
+| switched_off_call_types | TEXT | JSON: call type, time, number of calls, dismissed percentage and change id of each self-switch-off (80 % or more dismissed over the last 10 calls of the type, owner decision D4) |
+| switch_acks | TEXT | JSON: the switch-offs (by their time) whose one-time notice was shown (`agent_switched_off_ack`); kept apart so an acknowledgement never blocks the switch-off's Undo |
 
 **PK**: id
 

@@ -36,7 +36,7 @@ export function firstRunHandlers(fake: Core.FakeCore): Core.Handlers {
     });
     publish("setup:changed");
     if (a.action !== "pause") {
-      fake.later(800, () => {
+      const finish = () => {
         selected.forEach((b) => {
           if (b.state !== "downloading") return;
           if (corrupt && b.required_for_capture) {
@@ -46,6 +46,15 @@ export function firstRunHandlers(fake: Core.FakeCore): Core.Handlers {
         });
         totals();
         publish("setup:changed");
+      };
+      const hold = fake.holdDownloadAt; // one shot: this download waits at a percent until released
+      fake.holdDownloadAt = null;
+      fake.later(800, () => {
+        if (hold === null) return finish();
+        selected.forEach((b) => b.state === "downloading" && (b.done_mb = Math.round((b.size_mb * hold) / 100)));
+        totals();
+        publish("setup:changed");
+        fake.heldDownload = finish;
       });
     }
     return world.app.setup;

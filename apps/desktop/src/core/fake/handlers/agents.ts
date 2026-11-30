@@ -43,7 +43,7 @@ export function agentsHandlers(fake: Core.FakeCore): Core.Handlers {
     const names = { security_reviewer: "Security reviewer", qa: "QA", customer: "Customer", finance: "Finance", blank: "New agent" } as const;
     const name = a.name?.trim() || names[a.template];
     const base = world.agents.agents[0];
-    const ag: Bindings.AgentView = { ...base, id: newId("agt"), rev: 1, name, badge: "person.crop.circle", builtin: false, enabled: false, order: world.agents.agents.length + 1, tools: [], call_types: [], budget_share: 0, status: { type: "disabled" }, skill_path: `skills/roles/${name.toLowerCase().replace(/\W+/g, "-")}/SKILL.md`, stats: { cards_7d: 0, useful_share: null } };
+    const ag: Bindings.AgentView = { ...base, runtime: fake.handlerState.newAgentRuntime ?? base.runtime, id: newId("agt"), rev: 1, name, badge: "person.crop.circle", builtin: false, enabled: false, order: world.agents.agents.length + 1, tools: [], call_types: [], budget_share: 0, status: { type: "disabled" }, skill_path: `skills/roles/${name.toLowerCase().replace(/\W+/g, "-")}/SKILL.md`, stats: { cards_7d: 0, useful_share: null } };
     world.agents.agents.push(ag);
     emit("entity:changed", { type: "agent", agent: ag });
     return { agent: ag, change_id: shared.logChange(fake, world, { entity: { kind: "agent", id: ag.id, label: ag.name }, summary: `Added agent ${ag.name}` }) };
@@ -55,14 +55,21 @@ export function agentsHandlers(fake: Core.FakeCore): Core.Handlers {
       const rt = world.agents.runtimes.find((r) => r.runtime === a.patch.runtime);
       if (!rt?.available) throw coreError("runtime_unavailable", "runtime", { type: "runtime", runtime: a.patch.runtime, reason: rt?.reason ?? "no_key", fix: null });
     }
+    const before = ag.runtime;
     const share = a.patch.budget_share;
     if (share != null && world.agents.agents.reduce((n, x) => n + (x === ag ? share : x.budget_share), 0) > 100) throw shareError();
     Object.assign(ag, Object.fromEntries(Object.entries(a.patch).filter(([, v]) => v != null)));
     // Ticking a self-switched-off call type again is Turn On.
     if (ag.status.type === "switched_off" && a.patch.call_types?.includes(ag.status.call_type)) ag.status = { type: "ok" };
     ag.rev += 1;
+    // Disabled wins over every other state; switched on, the state is derived again.
+    if (a.patch.enabled === false) ag.status = { type: "disabled" };
+    else if (a.patch.enabled && ag.status.type === "disabled") ag.status = { type: "ok" };
+    // A runtime that is available takes the agent off pause (the one-click fix); Undo brings both back.
+    if (a.patch.runtime || a.patch.enabled) shared.refreshAgents(world);
     emit("entity:changed", { type: "agent", agent: ag });
-    return { agent: ag, change_id: shared.logChange(fake, world, { entity: { kind: "agent", id: ag.id, label: ag.name }, summary: `Changed ${ag.name}` }) };
+    const runtime = a.patch.runtime ? { field: "runtime", before, after: ag.runtime } : {};
+    return { agent: ag, change_id: shared.logChange(fake, world, { entity: { kind: "agent", id: ag.id, label: ag.name }, summary: `Changed ${ag.name}`, ...runtime }) };
   },
   agents_reorder: (a, { world }) => {
     const ids = new Set(world.agents.agents.map((x) => x.id));
@@ -115,14 +122,15 @@ export function agentsHandlers(fake: Core.FakeCore): Core.Handlers {
   },
   agents_set_shares: (a, { world, emit }) => {
     const ids = a.shares.map((x) => x.agent_id);
-    if (!ids.length || new Set(ids).size !== ids.length) throw coreError("invalid_input", "shares", { type: "validation", field: "shares", rule: "invalid_format" });
+    // The core's rules: an empty set is `required`, an agent named twice `duplicate`.
+    if (!ids.length || new Set(ids).size !== ids.length) throw coreError("invalid_input", "shares", { type: "validation", field: "shares", rule: ids.length ? "duplicate" : "required" });
     const rows = a.shares.map((x) => ({ ...x, ag: shared.agent(world, x.agent_id) }));
     rows.forEach((r) => shared.checkRev(r.ag.rev, r.rev));
     const total = world.agents.agents.reduce((n, ag) => n + (rows.find((r) => r.ag === ag)?.budget_share ?? ag.budget_share), 0);
     if (total > 100) throw shareError();
     const batch_id = newId("bat");
     rows.forEach((r) => {
-      shared.logChange(fake, world, { entity: { kind: "agent", id: r.ag.id, label: r.ag.name }, summary: `Changed ${r.ag.name}'s budget share`, batch_id });
+      shared.logChange(fake, world, { entity: { kind: "agent", id: r.ag.id, label: r.ag.name }, summary: `Changed ${r.ag.name}'s budget share`, batch_id, field: "budget_share", before: String(r.ag.budget_share), after: String(r.budget_share) });
       Object.assign(r.ag, { budget_share: r.budget_share, rev: r.ag.rev + 1 });
       emit("entity:changed", { type: "agent", agent: r.ag });
     });
