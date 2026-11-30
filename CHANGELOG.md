@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.30.0](https://github.com/getahead/noter/compare/v0.29.0...v0.30.0) (2026-11-30)
+
+
+### Features
+
+* **contract:** call_ask navigation target for Ask About This Call ([#1311](https://github.com/getahead/noter/issues/1311)) ([0e2b7cd](https://github.com/getahead/noter/commit/0e2b7cd793e68a3e07945011f220210a64f7ebda))
+* **contract:** fused role reviews skill output ([#1308](https://github.com/getahead/noter/issues/1308)) ([1eabc7e](https://github.com/getahead/noter/commit/1eabc7e8dae17b2cd9c97f01966e85569a5cccc9))
+* **core:** copilot card stack and commands ([#1298](https://github.com/getahead/noter/issues/1298)) ([d322edd](https://github.com/getahead/noter/commit/d322edd56578fde181a20bc23c4554b205afb8e8))
+* **core:** rate an agent's post-call review ([#1314](https://github.com/getahead/noter/issues/1314)) ([c93a83a](https://github.com/getahead/noter/commit/c93a83a603426c7ee5835740dd4b1f62420cf4e3))
+* **ui:** agent reviews view, call_ask focus and copilot strip fixes ([#1318](https://github.com/getahead/noter/issues/1318)) ([a2cbae1](https://github.com/getahead/noter/commit/a2cbae1b08945ea71f2d7ea3115c9ed84c017a6b))
+* **ui:** agents and council (cpt-noter-feature-ui-agents) ([#1304](https://github.com/getahead/noter/issues/1304)) ([3bb9fbe](https://github.com/getahead/noter/commit/3bb9fbe43124d774e2b23556faa90697968a0202))
+* **ui:** live copilot cards (cpt-noter-feature-ui-copilot) ([#1296](https://github.com/getahead/noter/issues/1296)) ([94961ea](https://github.com/getahead/noter/commit/94961ea62f378d8dd783e150142b1695d42b41c2))
+
+
+### Bug fixes
+
+* **deps:** Bump the cargo-minor group across 2 directories with 5 updates ([#1322](https://github.com/getahead/noter/issues/1322)) ([f1fa935](https://github.com/getahead/noter/commit/f1fa935fb2396e4c4e58280ae31156b531c6bed3))
+* **deps:** Bump the npm-minor group with 4 updates ([#1319](https://github.com/getahead/noter/issues/1319)) ([87816e1](https://github.com/getahead/noter/commit/87816e11605f5f7f3ac00f75fdd88fbee6a6697d))
+* **fake:** copilot and agents follow the core for the M4 stories ([#1310](https://github.com/getahead/noter/issues/1310)) ([0ce59ae](https://github.com/getahead/noter/commit/0ce59aecdf540e5c5fdb49238e124a84a8b95978))
+
 ## [0.29.0](https://github.com/getahead/noter/compare/v0.28.0...v0.29.0) (2026-11-29)
 
 
