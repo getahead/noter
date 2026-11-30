@@ -16,8 +16,8 @@ use noter_core::{
     testing, Adapters, Core, CoreDeps, MemorySecrets, Scripted, ScriptedAccountCli, Secret,
     SecretStore, ShortcutRegistrar, ShortcutTaken, ToolScript,
 };
-use noter_engine_client::scripted::ScriptedEngine;
-use noter_protocol::engine::{EngineEvent, EngineSegment, EngineSegmentState};
+use noter_engine_client::scripted::{Script, ScriptedEngine};
+use noter_protocol::engine::{EngineCommand, EngineEvent, EngineSegment, EngineSegmentState};
 use noter_protocol::ipc::{Caller, CommandCtx, CoreApi, NativeSurface};
 use noter_protocol::model::*;
 use noter_protocol::*;
@@ -68,6 +68,10 @@ fn rig(script: &str) -> Rig {
 /// `key`: an Anthropic API key is stored (runs are measured in dollars); without one the
 /// router takes the own Claude account.
 fn rig_with(script: &str, key: bool) -> Rig {
+    rig_with_engine(script, key, ScriptedEngine::new())
+}
+
+fn rig_with_engine(script: &str, key: bool, engine: ScriptedEngine) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let secrets = Arc::new(MemorySecrets::default());
     if key {
@@ -75,7 +79,6 @@ fn rig_with(script: &str, key: bool) -> Rig {
             .set("anthropic", &Secret::new("test-api-key".into()))
             .unwrap();
     }
-    let engine = ScriptedEngine::new();
     let llm = Scripted::parse(script).unwrap();
     let events = Arc::new(Events::default());
     let cli = ScriptedAccountCli::new();
@@ -668,6 +671,43 @@ async fn make_sensitive_during_a_cloud_tick_suppresses_its_output() {
         r.cards().is_empty(),
         "cloud output started before Make Sensitive is dropped"
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn make_sensitive_during_card_embedding_suppresses_the_cloud_card() {
+    let title = "Late cloud card";
+    let script = tick_line(&[card("agt_pm", title)], json!({}));
+    let engine_dir = tempfile::tempdir().unwrap();
+    let engine = ScriptedEngine::new()
+        .with_container(engine_dir.path())
+        .with_script(
+            Script::parse(r#"{"on":"embed_texts","after_ms":60000,"kill":true}"#).unwrap(),
+        );
+    let r = rig_with_engine(&script, true, engine);
+    r.live(CouncilMode::Fused, &[PM]).await;
+    r.confirmed(0, "What is the deadline?");
+    settle(500).await;
+    let request_id = r
+        .engine
+        .commands()
+        .into_iter()
+        .find_map(|command| match command {
+            EngineCommand::EmbedTexts {
+                request_id, texts, ..
+            } if texts == [title] => Some(request_id),
+            _ => None,
+        })
+        .expect("the completed cloud tick is waiting for its card embedding");
+
+    r.capture(CapturePhase::Recording, true).await;
+    assert!(r.engine.inject(EngineEvent::Embeddings {
+        request_id,
+        inline: Some(vec![0.1; noter_retrieval::DIMS]),
+        out_path: None,
+        count: 1,
+    }));
+    settle(500).await;
+    assert!(r.cards().is_empty(), "the cloud card was invalidated");
 }
 
 #[tokio::test(start_paused = true)]

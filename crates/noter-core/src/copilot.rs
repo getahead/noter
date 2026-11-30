@@ -1031,7 +1031,8 @@ impl Core {
             session: kept,
             outcomes,
         };
-        let Some((call_id, tick, mut candidates)) = self.tick_done(generation, batch, prep, ran)
+        let Some((call_id, tick, mut candidates, cloud)) =
+            self.tick_done(generation, batch, prep, ran)
         else {
             return;
         };
@@ -1040,6 +1041,18 @@ impl Core {
         for c in &mut candidates {
             c.embedding = self.query_vector(&c.title).await.0;
         }
+        // Make Sensitive also holds the capture lock. Keep the final check and cloud card
+        // admission together so the call cannot become sensitive between them.
+        let _capture = if cloud {
+            let capture = self.capture.lock().await;
+            if self.capture_now().sensitive {
+                self.tick_log("suppressed_sensitive", &tick.tick_id, tick.trigger_at.0, 0);
+                return;
+            }
+            Some(capture)
+        } else {
+            None
+        };
         match self.admit_cards(&call_id, &tick, candidates) {
             Ok(done) => self.tick_log(
                 "admitted",
@@ -1152,7 +1165,7 @@ impl Core {
         batch: &[Trigger],
         prep: Prep,
         ran: Ran,
-    ) -> Option<(CallId, TickInfo, Vec<TickCandidate>)> {
+    ) -> Option<(CallId, TickInfo, Vec<TickCandidate>, bool)> {
         let Ran {
             tick_id,
             trigger_at_ms,
@@ -1281,7 +1294,7 @@ impl Core {
             solicited,
             trigger_at: TimestampMs(trigger_at_ms),
         };
-        Some((live.call_id.clone(), tick, resolved))
+        Some((live.call_id.clone(), tick, resolved, cloud))
         // @cpt-end:cpt-noter-algo-core-copilot-tick:p1:inst-tick-candidates
     }
 
