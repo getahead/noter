@@ -15,7 +15,7 @@ noter-llm = { path = "../noter-llm" }
 noter-protocol = { path = "../noter-protocol" }
 noter-retrieval = { path = "../noter-retrieval" }
 html2text = "0.17"
-notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
+notify = { version = "9", default-features = false, features = ["macos_fsevent"] }
 pdf-extract = "0.12"
 quick-xml = "0.42"
 serde = { version = "1", features = ["derive"] }
