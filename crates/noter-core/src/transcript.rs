@@ -221,35 +221,44 @@ impl Core {
         };
         let view = segment_view(&seg, id, speaker);
         // @cpt-begin:cpt-noter-algo-core-live-transcript-batch:p1:inst-if-hypothesis
-        if hypothesis {
+        let speculative = if hypothesis {
             let lag = self.lag(&call_id, view.t1_ms, HYPOTHESIS_BUDGET_MS);
             live.hypothesis_lag = lag.or(live.hypothesis_lag);
             // @cpt-begin:cpt-noter-algo-core-live-transcript-batch:p1:inst-publish-hypothesis
             // @cpt-begin:cpt-noter-state-core-live-transcript-segment:p1:inst-st-replace
             live.hypotheses.retain(|h| h.channel != seg.channel);
             live.hypotheses.push(view.clone());
-            // @cpt-begin:cpt-noter-algo-core-copilot-signals:p1:inst-signal-speculative
-            self.copilot_hypothesis(&call_id, &view);
-            // @cpt-end:cpt-noter-algo-core-copilot-signals:p1:inst-signal-speculative
             // @cpt-end:cpt-noter-state-core-live-transcript-segment:p1:inst-st-replace
             self.transcript_hub().publish(
                 call_id.as_str(),
                 TranscriptMsg {
                     seq: Seq(0),
-                    event: TranscriptEvent::Hypothesis { segment: view, lag },
+                    event: TranscriptEvent::Hypothesis {
+                        segment: view.clone(),
+                        lag,
+                    },
                 },
             );
             // @cpt-end:cpt-noter-algo-core-live-transcript-batch:p1:inst-publish-hypothesis
+            Some(view)
         } else {
             // @cpt-end:cpt-noter-algo-core-live-transcript-batch:p1:inst-if-hypothesis
             // @cpt-begin:cpt-noter-algo-core-live-transcript-batch:p1:inst-add-confirmed
             live.rows.push(segment_row(&seg, &view));
             live.open.push(view);
             // @cpt-end:cpt-noter-algo-core-live-transcript-batch:p1:inst-add-confirmed
-        }
+            None
+        };
         // @cpt-begin:cpt-noter-algo-core-live-transcript-batch:p1:inst-return-batch
         self.arm(&call_id, live);
         // @cpt-end:cpt-noter-algo-core-live-transcript-batch:p1:inst-return-batch
+        // Copilot status updates can refresh the tray, which reads transcript state.
+        drop(state);
+        // @cpt-begin:cpt-noter-algo-core-copilot-signals:p1:inst-signal-speculative
+        if let Some(view) = speculative {
+            self.copilot_hypothesis(&call_id, &view);
+        }
+        // @cpt-end:cpt-noter-algo-core-copilot-signals:p1:inst-signal-speculative
     }
 
     /// How far a line ending at `end` trails the running session's call time now.
@@ -399,10 +408,7 @@ impl Core {
         // @cpt-begin:cpt-noter-algo-core-live-transcript-batch:p1:inst-publish-confirmed
         // @cpt-begin:cpt-noter-state-core-live-transcript-segment:p1:inst-st-confirm
         let hub = self.transcript_hub();
-        // @cpt-begin:cpt-noter-algo-core-copilot-signals:p1:inst-signal-confirmed
-        self.copilot_lines(call_id, &segments);
-        // @cpt-end:cpt-noter-algo-core-copilot-signals:p1:inst-signal-confirmed
-        for segment in segments {
+        for segment in &segments {
             live.hypotheses
                 .retain(|h| h.channel != segment.channel || h.t0_ms >= segment.t1_ms);
             live.unpublished.remove(&segment.id);
@@ -412,12 +418,19 @@ impl Core {
                 call_id.as_str(),
                 TranscriptMsg {
                     seq: Seq(0),
-                    event: TranscriptEvent::Confirmed { segment, lag },
+                    event: TranscriptEvent::Confirmed {
+                        segment: segment.clone(),
+                        lag,
+                    },
                 },
             );
         }
         // @cpt-end:cpt-noter-state-core-live-transcript-segment:p1:inst-st-confirm
         // @cpt-end:cpt-noter-algo-core-live-transcript-batch:p1:inst-publish-confirmed
+        drop(state);
+        // @cpt-begin:cpt-noter-algo-core-copilot-signals:p1:inst-signal-confirmed
+        self.copilot_lines(call_id, &segments);
+        // @cpt-end:cpt-noter-algo-core-copilot-signals:p1:inst-signal-confirmed
     }
 
     /// A gap the session wrote: its subscribers hear it.

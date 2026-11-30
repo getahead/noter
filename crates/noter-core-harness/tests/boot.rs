@@ -482,6 +482,7 @@ async fn world_set_turns_the_copilot_flag_on_and_off() {
         "the fixture world has the copilot on"
     );
     assert_eq!(world["app"]["features"]["copilot"], true);
+    assert_eq!(world["app"]["copilot"]["flag_on"], true);
     // On while on: nothing to do.
     r.ok("main", "harness.world_set", json!({ "world": world }))
         .await;
@@ -493,6 +494,7 @@ async fn world_set_turns_the_copilot_flag_on_and_off() {
         snap["features"]["copilot"], false,
         "the M1 specs turn it off"
     );
+    assert_eq!(snap["copilot"]["flag_on"], false);
     let mut world = r.ok("main", "harness.world_get", json!({})).await;
     assert_eq!(world["copilot"]["flag_on"], false);
     world["copilot"]["flag_on"] = json!(true);
@@ -500,6 +502,7 @@ async fn world_set_turns_the_copilot_flag_on_and_off() {
         .await;
     let snap = r.ok("main", "app_snapshot", json!({})).await;
     assert_eq!(snap["features"]["copilot"], true);
+    assert_eq!(snap["copilot"]["flag_on"], true);
     // Any other copilot field is not the harness's to set yet.
     let mut world = r.ok("main", "harness.world_get", json!({})).await;
     world["copilot"]["single_agent"] = json!(!world["copilot"]["single_agent"].as_bool().unwrap());
