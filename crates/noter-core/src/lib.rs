@@ -425,6 +425,12 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "agent skill versions and switch-off acknowledgements",
         sql: include_str!("../migrations/0020_agent_skill_versions.sql"),
     },
+    Migration {
+        owner: "noter-core",
+        version: 21,
+        name: "role review ratings",
+        sql: include_str!("../migrations/0021_role_review_rating.sql"),
+    },
 ];
 
 impl Core {

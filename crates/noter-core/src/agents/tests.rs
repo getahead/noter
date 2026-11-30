@@ -84,6 +84,7 @@ fn row(id: &str, runtime: RuntimeChoice, types: &[&str]) -> Row {
         switched_off: vec![],
         switch_acks: vec![],
         switch_change: None,
+        useful_share: None,
     }
 }
 

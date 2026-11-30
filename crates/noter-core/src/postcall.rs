@@ -291,13 +291,19 @@ fn reviews(c: &Connection, call: &str) -> noter_db::rusqlite::Result<Vec<RoleRev
     let mut out = vec![];
     for row in rows {
         let Some(writer) = row.writer else { continue };
-        let (agent, name, badge, ord): (String, Option<String>, Option<String>, Option<i64>) = c
-            .query_row(
-                "SELECT s.agent_id, a.name, a.badge, a.ord FROM summaries s
-                 LEFT JOIN agents a ON a.id = s.agent_id WHERE s.id = ?1",
-                [&row.id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-            )?;
+        type Head = (
+            String,
+            Option<String>,
+            Option<String>,
+            Option<i64>,
+            Option<String>,
+        );
+        let (agent, name, badge, ord, rating): Head = c.query_row(
+            "SELECT s.agent_id, a.name, a.badge, a.ord, s.rating FROM summaries s
+             LEFT JOIN agents a ON a.id = s.agent_id WHERE s.id = ?1",
+            [&row.id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )?;
         let review = RoleReview {
             agent: AgentRef {
                 name: name.unwrap_or_else(|| agent.clone()),
@@ -309,8 +315,7 @@ fn reviews(c: &Connection, call: &str) -> noter_db::rusqlite::Result<Vec<RoleRev
             body_md: row.body_md,
             writer,
             user_edited: row.user_edited,
-            // shortcut: no stored rating yet; agents' follow-up adds `summaries.rating` and reads it here
-            rating: None,
+            rating: rating.as_deref().and_then(word),
         };
         out.push((ord.unwrap_or(i64::MAX), review));
     }

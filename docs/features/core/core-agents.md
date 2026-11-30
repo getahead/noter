@@ -235,6 +235,7 @@ Visual layout and contrast are not applicable here because the UI owns the edito
 8. [x] - `p1` - After a call's outputs are committed, run enabled role reviews last through the router, parallel by default, with their own evidence checks and versions (moved from `core-postcall`, 2.17) - `inst-write-reviews`
 9. [x] - `p1` - For each agent with outcomes over the last ten calls of this type, calculate dismissal share; when at least 80 percent, log an undoable switch-off for that call type and its one-time Agents notice (moved from `core-postcall`, 2.17) - `inst-notify-switch`
 10. [x] - `p1` - **RETURN** the post-call notification disposition and committed changes, including the switch-off changes (moved from `core-postcall`, 2.17) - `inst-notify-return`
+11. [x] - `p1` - API: `role_review_rate { summary_id, rating }` stores or clears the user's rating of one agent's review (not undoable, like a card rating), publishes the section, and counts the rating in that agent's useful share over its last 20 calls - `inst-review-rate`
 
 ## 4. States (CDSL)
 

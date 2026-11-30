@@ -147,6 +147,8 @@ struct Row {
     /// `switched_off_call_types` so the acknowledgement never blocks the switch-off's Undo, and a
     /// later switch-off of the same type gets its own notice.
     switch_acks: Vec<i64>,
+    /// 0..1 of its rated output rated useful over its last 20 calls; `None` without ratings.
+    useful_share: Option<f32>,
     /// The logged `agent_switch_off` change History still has, for Undo.
     switch_change: Option<String>,
 }
@@ -327,6 +329,7 @@ fn read_rows(c: &Connection) -> rusqlite::Result<Vec<Row>> {
             switched_off: list(r.get(17)?)?,
             switch_acks: list(r.get(18)?)?,
             switch_change: None,
+            useful_share: None,
         })
     })?;
     rows.collect()
@@ -334,6 +337,19 @@ fn read_rows(c: &Connection) -> rusqlite::Result<Vec<Row>> {
 
 fn read_snapshot(c: &Connection) -> rusqlite::Result<Snapshot> {
     let mut rows = read_rows(c)?;
+    // shortcut: review ratings only; add the cards' ratings and `used` here once the `cards`
+    // table (core-copilot-cards, 2.28) is on main.
+    for row in rows.iter_mut() {
+        let (up, rated): (i64, i64) = c.query_row(
+            "SELECT ifnull(sum(rating = 'up'), 0), count(rating) FROM (
+               SELECT s.rating FROM summaries s JOIN calls c ON c.id = s.call_id
+               WHERE s.agent_id = ?1 AND s.kind = 'role_reviews'
+               ORDER BY c.started_at DESC LIMIT 20)",
+            [&row.id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        row.useful_share = (rated > 0).then(|| up as f32 / rated as f32);
+    }
     for row in rows.iter_mut().filter(|r| !r.switched_off.is_empty()) {
         // The switch-off of the type the notice names: the change that added it.
         let needle = format!("\"call_type\":\"{}\"", row.switched_off[0].call_type.0);
@@ -491,12 +507,13 @@ fn view_of(row: &Row, order: usize, v: &AccountsView) -> AgentView {
         status: status_of(row, v),
         // @cpt-end:cpt-noter-algo-core-agents-effective:p1:inst-effective-status
         skill_path: row.skill_path.clone(),
-        // shortcut: the `cards` table arrives with core-copilot-cards (2.28); until then no agent
-        // has feedback, so the count is 0 and the share absent. Read cards here once it lands.
+        // @cpt-begin:cpt-noter-algo-core-agents-effective:p1:inst-effective-return
+        // shortcut: `cards_7d` stays 0 until the `cards` table (core-copilot-cards, 2.28) lands.
         stats: AgentStats {
             cards_7d: 0,
-            useful_share: None,
+            useful_share: row.useful_share,
         },
+        // @cpt-end:cpt-noter-algo-core-agents-effective:p1:inst-effective-return
     }
 }
 
