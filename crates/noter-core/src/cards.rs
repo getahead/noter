@@ -1112,18 +1112,24 @@ impl Core {
         // @cpt-end:cpt-noter-algo-core-copilot-stack:p1:inst-stack-items
         // @cpt-end:cpt-noter-flow-core-copilot-card-actions:p1:inst-action-pin
         // @cpt-begin:cpt-noter-flow-core-copilot-card-actions:p1:inst-action-pin-feedback
+        // `Updated` first: it names the item, so the window can match the pin to its card;
+        // a visible card then leaves the stack with `Removed`.
         let pinned = self.card_view(stack.as_deref(), &view.id)?;
-        let event = if visible {
-            CardEvent::Removed {
-                card_id: view.id.clone(),
-                state: CardState::Pinned,
-            }
-        } else {
+        self.send_card(
+            &call_id,
             CardEvent::Updated {
                 card: pinned.clone(),
-            }
-        };
-        self.send_card(&call_id, event);
+            },
+        );
+        if visible {
+            self.send_card(
+                &call_id,
+                CardEvent::Removed {
+                    card_id: view.id.clone(),
+                    state: CardState::Pinned,
+                },
+            );
+        }
         let item = self.item_view(&item_id)?;
         if let Some(item) = &item {
             self.items_published(std::slice::from_ref(item));

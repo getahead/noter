@@ -347,15 +347,21 @@ async fn cpt_noter_seq_call_screen_pin_card__native_pin_creates_one_accepted_ite
         Some("pin".into())
     );
     let events = take(&seen);
+    assert!(
+        matches!(&events[0], CardEvent::Updated { card }
+            if card.state == CardState::Pinned && card.number.is_none()
+                && card.item_id == Some(item.id.clone())),
+        "Updated names the item first: {events:?}"
+    );
     assert!(matches!(
-        events[0],
+        events[1],
         CardEvent::Removed {
             state: CardState::Pinned,
             ..
         }
     ));
     assert!(matches!(
-        events[1],
+        events[2],
         CardEvent::KeyFeedback {
             key: 1,
             outcome: KeyOutcome::Pinned,
