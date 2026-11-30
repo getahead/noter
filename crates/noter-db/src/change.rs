@@ -331,6 +331,21 @@ impl Store {
         })
     }
 
+    /// One update of the copilot's `cards` rows (stack state, outcome, feedback) without a change
+    /// row: History has no card entity, and a card action that changes a user record (a pinned
+    /// item) still goes through `write_with`. Any other statement is refused. Returns the rows
+    /// changed.
+    pub fn update_cards_unlogged(
+        &self,
+        sql: &'static str,
+        args: Vec<Sql>,
+    ) -> Result<usize, CoreError> {
+        if !sql.starts_with("UPDATE cards SET ") || sql.contains(';') {
+            return Err(internal(format!("not a cards update: {sql:?}")));
+        }
+        self.on_writer(move |conn| conn.execute(sql, params_from_iter(args)).map_err(internal))
+    }
+
     /// Delete records of one entity, with their cascades, in one transaction that writes one
     /// change row per deleted record: never undoable and without record content (PRD › Deletion).
     /// Returns each deleted id with its change id; an id that was not stored is skipped.

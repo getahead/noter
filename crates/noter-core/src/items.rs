@@ -1067,50 +1067,7 @@ impl Core {
         let item_id = id.clone();
         let meta = self.change_meta(ctx, "Added item".into(), "item_create");
         let custom = self.store().write_with(meta, move |tx| {
-            let names: Vec<&str> = columns.iter().map(|(c, _)| *c).collect();
-            tx.execute(
-                &format!(
-                    "INSERT INTO items (id, rev, {}) VALUES (?, 1, {})",
-                    names.join(", "),
-                    crate::util::marks(names.len())
-                ),
-                params_from_iter(
-                    std::iter::once(Sql::Text(item_id.clone()))
-                        .chain(columns.iter().map(|(_, v)| noter_db::to_sql(v))),
-                ),
-            )
-            .map_err(internal)?;
-            if let Some(span) = span {
-                tx.execute(
-                    "INSERT INTO item_spans (item_id, call_id, channel, t0_ms, t1_ms)
-                     VALUES (?1, ?2, ?3, ?4, ?5)",
-                    noter_db::rusqlite::params![
-                        item_id,
-                        span.call_id.as_str(),
-                        span.channel.as_ref().map(name),
-                        span.t0_ms.0,
-                        span.t1_ms.0
-                    ],
-                )
-                .map_err(internal)?;
-            }
-            // A created row logs every column it set, so undo can delete it (and redo insert it).
-            let delta: serde_json::Map<String, Value> = columns
-                .into_iter()
-                .filter(|(_, v)| !v.is_null())
-                .map(|(c, v)| (c.to_string(), json!([Value::Null, v])))
-                .collect();
-            Ok((
-                (),
-                vec![Logged {
-                    entity_type: "item",
-                    entity_id: item_id,
-                    field: None,
-                    before: None,
-                    after: None,
-                    delta: Some(Value::Object(delta)),
-                }],
-            ))
+            Ok(((), vec![insert_item(tx, item_id, columns, span)?]))
         })?;
         let item = self.item_view(&id)?.ok_or_else(not_found)?;
         self.items_published(std::slice::from_ref(&item));
@@ -1124,6 +1081,56 @@ impl Core {
         })
         // @cpt-end:cpt-noter-flow-core-items-today-review:p1:inst-review-create
     }
+}
+
+/// Inserts a new item and its evidence span inside the caller's write; the change row it returns
+/// logs every column set, so undo can delete the item (and redo insert it).
+pub(crate) fn insert_item(
+    tx: &noter_db::rusqlite::Transaction<'_>,
+    item_id: String,
+    columns: Vec<(&'static str, Value)>,
+    span: Option<TimeSpan>,
+) -> Result<Logged, CoreError> {
+    let names: Vec<&str> = columns.iter().map(|(c, _)| *c).collect();
+    tx.execute(
+        &format!(
+            "INSERT INTO items (id, rev, {}) VALUES (?, 1, {})",
+            names.join(", "),
+            crate::util::marks(names.len())
+        ),
+        params_from_iter(
+            std::iter::once(Sql::Text(item_id.clone()))
+                .chain(columns.iter().map(|(_, v)| noter_db::to_sql(v))),
+        ),
+    )
+    .map_err(internal)?;
+    if let Some(span) = span {
+        tx.execute(
+            "INSERT INTO item_spans (item_id, call_id, channel, t0_ms, t1_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            noter_db::rusqlite::params![
+                item_id,
+                span.call_id.as_str(),
+                span.channel.as_ref().map(name),
+                span.t0_ms.0,
+                span.t1_ms.0
+            ],
+        )
+        .map_err(internal)?;
+    }
+    let delta: serde_json::Map<String, Value> = columns
+        .into_iter()
+        .filter(|(_, v)| !v.is_null())
+        .map(|(c, v)| (c.to_string(), json!([Value::Null, v])))
+        .collect();
+    Ok(Logged {
+        entity_type: "item",
+        entity_id: item_id,
+        field: None,
+        before: None,
+        after: None,
+        delta: Some(Value::Object(delta)),
+    })
 }
 
 /// The call's suggested items of these kinds (all kinds when none), and how many other rows of

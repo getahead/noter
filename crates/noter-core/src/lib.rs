@@ -12,6 +12,7 @@ mod audit;
 mod call_platform;
 mod call_type;
 mod capture;
+mod cards;
 mod carry;
 mod chunks;
 mod credentials;
@@ -65,6 +66,7 @@ use serde_json::{json, Map, Value};
 
 use app::WholeState;
 pub use capture::{CaptureEvent, Surfaces};
+pub use cards::{Admission, CardShownHook, DropReason, TickCandidate, TickInfo};
 pub use first_run::{
     detection, BoxFuture, BundleFile, BundleSpec, CalendarAttendee, CalendarEvent, ChunkSink,
     EnvironmentReading, FetchError, ModelSource, NativeServices, Updater,
@@ -162,6 +164,9 @@ pub struct CoreDeps {
     /// The `noter-mcp` binary a run that may use tools starts under its CLI (the sidecar in the
     /// app, the built test binary in tests); without it runs have no tools.
     pub mcp_binary: Option<std::path::PathBuf>,
+    /// Build and runtime feature flags; the copilot stays off until the M4 latency gate
+    /// (`cpt-noter-constraint-core-copilot-flag`).
+    pub features: FeatureFlags,
 }
 
 impl CoreDeps {
@@ -186,6 +191,12 @@ impl CoreDeps {
             native_ops: Arc::new(native_ops::NoNativeOps),
             mcp_source: Arc::new(ScriptedMcp::default()),
             mcp_binary: None,
+            features: FeatureFlags {
+                copilot: false,
+                council: false,
+                screen_context: false,
+                behaviour_metrics: false,
+            },
         }
     }
 }
@@ -292,6 +303,8 @@ pub struct Core {
     /// Ask turns that have not ended, and their Channel messages.
     ask: ask::Turns,
     ask_hub: std::sync::OnceLock<Arc<StreamHub<AskMsg>>>,
+    /// The copilot's card stacks of live calls and their Channel messages.
+    cards: cards::Cards,
 }
 
 /// noter-core's own tables: settings and the glossary, calls and their capture data.
@@ -419,6 +432,13 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "agents and council modes",
         sql: include_str!("../migrations/0018_agents.sql"),
     },
+    // @cpt-dbtable:cpt-noter-dbtable-cards:p1
+    Migration {
+        owner: "noter-core",
+        version: 19,
+        name: "copilot cards",
+        sql: include_str!("../migrations/0019_cards.sql"),
+    },
     Migration {
         owner: "noter-core",
         version: 20,
@@ -456,7 +476,8 @@ impl Core {
                 return Err(BootError::Store(e));
             }
         };
-        let snapshot = app::fresh_snapshot(&deps.app_version);
+        let mut snapshot = app::fresh_snapshot(&deps.app_version);
+        snapshot.features = deps.features;
         let settings = settings::load(&store).map_err(BootError::Load)?;
         let first_run = first_run::load(&store, &settings).map_err(BootError::Load)?;
         let models_dir = deps
@@ -579,6 +600,7 @@ impl Core {
             index: noter_retrieval::Index::default(),
             ask: ask::Turns::default(),
             ask_hub: std::sync::OnceLock::new(),
+            cards: cards::Cards::default(),
         };
         Core::discard_stale_mcp_configs(data_dir);
         core.check_index();

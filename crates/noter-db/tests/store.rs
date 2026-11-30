@@ -1121,3 +1121,17 @@ fn the_audit_log_is_append_only_and_names_its_kind() {
                       VALUES ('aud_2', 1, 'other', 'outputs', 'x', 1, 'h')";
     assert!(conn.execute(other_kind, []).is_err());
 }
+
+#[test]
+fn the_unlogged_card_update_refuses_every_other_statement() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open(&db_path(&dir));
+    for sql in [
+        "UPDATE notes SET title = 'x'",
+        "DELETE FROM cards",
+        "UPDATE cards SET state = 'x'; DELETE FROM notes",
+    ] {
+        let err = store.update_cards_unlogged(sql, vec![]).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Internal, "{sql}");
+    }
+}
