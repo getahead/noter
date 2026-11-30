@@ -57,7 +57,7 @@ describe("AgentReviewsView", () => {
     const press = (r: RoleReview, label: string) => (find(rendered(ReviewRow, { bridge, review: r, prefs }), (p) => p.label === label).props.onAction as () => void)();
     press(review("sum_a", "Architect"), "Useful");
     press(review("sum_b", "QA", "up"), "Useful");
-    await new Promise((r) => setTimeout(r));
+    await new Promise((r) => setTimeout(r, 50));
     expect(sent.filter(([c]) => c === "role_review_rate").map(([, a]) => a)).toEqual([{ summary_id: "sum_a", rating: "up" }, { summary_id: "sum_b", rating: null }]);
   });
 });

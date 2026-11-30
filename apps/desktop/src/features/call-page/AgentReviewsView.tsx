@@ -31,10 +31,7 @@ export function ReviewRow({ bridge, review, prefs }: { bridge: Bridge; review: R
     setFailed(r.status !== "ok");
     if (r.status === "ok") setMine({ base, rating: r.data.rating ?? null });
   };
-  const show = async (versionId: string) => {
-    if (await readVersion(bridge, id, versionId)) setShowing(versionId);
-    setMenu(false);
-  };
+  const show = (versionId: string) => void readVersion(bridge, id, versionId).then((ok) => (ok && setShowing(versionId), setMenu(false)));
   const w = review.writer;
   const meta = [runtimeLabel(w.runtime), w.model, t("agentreviews.skill", { skill: w.skill, version: w.skill_version }), clock(w.generated_at, prefs)].join(" · ");
   const body = (showing && bodyOf(id, showing)?.body_md) || review.body_md;
@@ -46,7 +43,7 @@ export function ReviewRow({ bridge, review, prefs }: { bridge: Bridge; review: R
         <span className="pc-sec__actions">
           {list.length > 1 && (
             <VersionMenu id={reviewVersionId(id)} label={t("outputs.version")} open={menu} onToggle={() => setMenu(!menu)} onClose={() => setMenu(false)}
-              items={list.map((v) => ({ label: versionLabel(v, prefs), ...(v.id === showing ? { checked: true } : {}), onSelect: () => void show(v.id) }))} />
+              items={list.map((v) => ({ label: versionLabel(v, prefs), ...(v.id === showing ? { checked: true } : {}), onSelect: () => show(v.id) }))} />
           )}
           <IconButton icon="thumbUp" label={t("copilot.useful")} size="inline" pressed={rating === "up"} onAction={() => void rate(rating === "up" ? null : "up")} />
           <IconButton icon="thumbDown" label={t("copilot.not_useful")} size="inline" pressed={rating === "down"} onAction={() => void rate(rating === "down" ? null : "down")} />
@@ -68,10 +65,7 @@ export function AgentReviewsView({ bridge, callId }: { bridge: Bridge; callId: s
   const [now] = useState(Date.now);
   // @cpt-begin:cpt-noter-flow-ui-copilot-read-cards:p1:inst-stored
   // a stored call answers with no stream; the snapshot is all there is
-  useEffect(() => {
-    void bridge.subscribe("cards_subscribe", { call_id: callId });
-    return () => void bridge.unsubscribe("cards_subscribe");
-  }, [bridge, callId]);
+  useEffect(() => (void bridge.subscribe("cards_subscribe", { call_id: callId }), () => void bridge.unsubscribe("cards_subscribe")), [bridge, callId]);
   const cards = data?.call_id === callId ? [...data.visible, ...data.earlier] : [];
   // @cpt-end:cpt-noter-flow-ui-copilot-read-cards:p1:inst-stored
   const reviews = (sent ?? outputs?.sections.find((s) => s.kind === "role_reviews"))?.reviews ?? [];
