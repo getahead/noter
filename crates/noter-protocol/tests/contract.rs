@@ -644,3 +644,26 @@ fn output_sections_expose_names_updated_on_the_wire() {
         }
     }
 }
+
+#[test]
+fn fused_role_reviews_name_exactly_the_requested_roles() {
+    use noter_protocol::skills::{FusedRoleReviewsOutput, RoleReviewOutput};
+    let review = |agent: &str| RoleReviewOutput {
+        agent: agent.into(),
+        review_md: "Five sentences.".into(),
+        evidence_segment_ids: vec![],
+    };
+    let out = FusedRoleReviewsOutput {
+        reviews: vec![review("agt_architect"), review("agt_pm")],
+    };
+    assert!(out.check_roles(&["agt_pm", "agt_architect"]).is_ok());
+    // A missing role, an extra one and a repeated one are all refused.
+    assert!(out.check_roles(&["agt_pm"]).is_err());
+    assert!(out
+        .check_roles(&["agt_pm", "agt_architect", "agt_designer"])
+        .is_err());
+    let twice = FusedRoleReviewsOutput {
+        reviews: vec![review("agt_pm"), review("agt_pm")],
+    };
+    assert!(twice.check_roles(&["agt_pm", "agt_architect"]).is_err());
+}

@@ -1,0 +1,46 @@
+{
+  "$defs": {
+    "RoleReviewOutput": {
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "evidence_segment_ids": {
+          "items": {
+            "$ref": "#/$defs/SegmentId"
+          },
+          "type": "array"
+        },
+        "review_md": {
+          "description": "Five sentences from the role's angle.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent",
+        "review_md",
+        "evidence_segment_ids"
+      ],
+      "type": "object"
+    },
+    "SegmentId": {
+      "description": "Opaque identifier: a core-generated ULID with a type prefix (see `PREFIX`); the UI never parses it.",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The fused post-call council: one request, one run id and one cost, one review per role.\nEach review is checked as a `RoleReviewOutput` (its evidence is transcript segments only).",
+  "properties": {
+    "reviews": {
+      "items": {
+        "$ref": "#/$defs/RoleReviewOutput"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "reviews"
+  ],
+  "title": "FusedRoleReviewsOutput",
+  "type": "object"
+}
