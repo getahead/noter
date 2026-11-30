@@ -161,6 +161,20 @@ test.describe("copilot ui — catch up and ask (call-screen-catch-up)", () => {
   });
 });
 
+test.describe("copilot ui — Ask About This Call from the menu bar (call-screen-catch-up)", () => {
+  test("UI — other path: nav:request call_ask opens and focuses the Ask field (CS-R4b), once per request", async ({ page }) => {
+    if (!FAKE) return; // the navigation is the fake core's here; the native menu item is XCUITest's
+    const steer = await openCall(page);
+    const ask = page.getByRole("textbox", { name: "Ask about this call…" });
+    await expect(ask).toHaveCount(0);
+    await steer.invoke("window_navigate", { target: { type: "call_ask" } });
+    await expect(ask).toBeFocused();
+    await page.getByRole("heading", { level: 2 }).first().click(); // focus leaves; a second request brings it back
+    await steer.invoke("window_navigate", { target: { type: "call_ask" } });
+    await expect(ask).toBeFocused();
+  });
+});
+
 test.describe("copilot ui — read the copilot state (call-screen-read-copilot-state)", () => {
   test("UI — happy path: the strip shows the budget, and a paused budget offers Raise Cap to $2.00", async ({ page }) => {
     if (!FAKE) return; // the copilot is the fake world\'s here; qa\'s m4-copilot-loop.spec.ts proves the real core
