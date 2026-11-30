@@ -511,6 +511,15 @@ impl Core {
         let generation = self.copilot.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let cap_usd = lock(&self.settings).copilot.default_cap_usd;
         let call_type = self.call_type_of(&call_id);
+        // A call that already has lines (Continue Recording, a restart) starts from its last
+        // three minutes, so a tick can cite them.
+        let mut lines = (self.store())
+            .read(|c| crate::transcript::segments_of(c, &call_id, None))
+            .unwrap_or_default();
+        if let Some(last) = lines.iter().map(|l| l.t1_ms.0).max() {
+            lines.retain(|l| l.t1_ms.0 + WINDOW_MS >= last);
+        }
+        let previous_channel = lines.last().map(|l| l.channel);
         if let Some(core) = self.this() {
             // The card half tells the loop when a card was first painted or stamped shown.
             let weak = Arc::downgrade(&core);
@@ -533,9 +542,9 @@ impl Core {
             cap_usd,
             spent_usd: 0.0,
             on_account: false,
-            lines: Vec::new(),
+            lines,
             cursor: None,
-            previous_channel: None,
+            previous_channel,
             last_speculative: None,
             facts: Vec::new(),
             carried: false,

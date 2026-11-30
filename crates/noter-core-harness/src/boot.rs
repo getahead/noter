@@ -1375,8 +1375,9 @@ impl Controls for Harness {
                     self.llm.answer_next(line).map_err(usage)?;
                     Ok(json!({}))
                 }
-                // `{ window?, call_id, key, dismiss? }`: a card key (1–3) as `window` (call_screen
-                // when unset) presses it; answers the card mutation, or null with no such card.
+                // `{ window?, call_id, key, dismiss? }`: a card key (1–3) pressed as `window`
+                // (call-screen when unset): `{ outcome: pinned | dismissed | no_card, mutation }`,
+                // or null while the card keys are not registered (muted, hidden, copilot off).
                 "card_key" => {
                     let usage = || {
                         CoreError::new(
@@ -1388,19 +1389,24 @@ impl Controls for Harness {
                         Some(w) => serde_json::from_value(w.clone()).map_err(|_| usage())?,
                         None => WindowLabel::CallScreen,
                     };
-                    let call = args["call_id"].as_str().ok_or_else(usage)?;
-                    let key = args["key"]
-                        .as_u64()
+                    let call = CallId::new(args["call_id"].as_str().ok_or_else(usage)?);
+                    let key = (args["key"].as_u64())
                         .filter(|k| (1..=3).contains(k))
                         .ok_or_else(usage)?;
+                    let dismiss = args["dismiss"].as_bool().unwrap_or(false);
+                    if !noter_core::testing::card_keys_registered(&self.core, &call) {
+                        return Ok(Value::Null);
+                    }
                     let ctx = CommandCtx {
                         caller: Caller::Window { label: window },
                     };
-                    let dismiss = args["dismiss"].as_bool().unwrap_or(false);
-                    let done = self
-                        .core
-                        .card_key(&ctx, &CallId::new(call), key as u8, dismiss)?;
-                    Ok(to_json(&done))
+                    let done = self.core.card_key(&ctx, &call, key as u8, dismiss)?;
+                    let outcome = match (&done, dismiss) {
+                        (None, _) => "no_card",
+                        (Some(_), false) => "pinned",
+                        (Some(_), true) => "dismissed",
+                    };
+                    Ok(json!({ "outcome": outcome, "mutation": done }))
                 }
                 // `{ on, progress? }`: while on, search and Ask run keyword-only at rebuild
                 // `progress` (0 to 1; 0 when unset); off, the indexes are checked and rebuilt as

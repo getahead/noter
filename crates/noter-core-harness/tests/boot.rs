@@ -531,7 +531,19 @@ async fn the_copilot_harness_controls_drive_the_real_core() {
             json!({ "call_id": "call_live", "key": 1 }),
         )
         .await;
-    assert_eq!(pinned["card"]["state"], "pinned", "{pinned}");
+    assert_eq!(pinned["outcome"], "pinned", "{pinned}");
+    assert_eq!(pinned["mutation"]["card"]["state"], "pinned");
+    let none = r
+        .ok(
+            "main",
+            "harness.card_key",
+            json!({ "window": "call-screen", "call_id": "call_live", "key": 1 }),
+        )
+        .await;
+    assert_eq!(
+        none["outcome"], "no_card",
+        "number 1 is free once its card is pinned: {none}"
+    );
     let bad = r
         .code(
             "main",
@@ -554,6 +566,67 @@ async fn the_copilot_harness_controls_drive_the_real_core() {
     assert_eq!(copilot["budget"]["level"], "paused", "{copilot}");
     assert_eq!(copilot["muted"]["scope"]["type"], "this_call");
     assert_eq!(copilot["listening"], world["copilot"]["listening"]);
+    r.finish().await;
+}
+
+// cpt-noter-seq-call-screen-catch-up: a scripted council-tick answers Catch-up with a Catch-up
+// card and an Answer that cites a line of this call; both reach the card stack, solicited.
+#[tokio::test]
+async fn a_scripted_tick_answers_catch_up_on_the_real_core() {
+    let mut r = start().await;
+    let card = |kind: &str, title: &str, cites: &str| {
+        json!({
+            "agent": "agt_architect", "kind": kind, "title": title, "body": null,
+            "source": "this_call", "evidence_segment_ids": [cites], "evidence_chunk_ids": [],
+            "jira_key": null, "confidence": 0.9, "reason": "asked", "lang": "en"
+        })
+    };
+    let output = json!({ "cards": [
+        card("catch_up", "Being asked now: who owns the drawer width?", "trigger"),
+        card("answer", "Dmitri owns the drawer width", "seg_live_008"),
+    ]});
+    r.ok(
+        "main",
+        "harness.llm_next",
+        json!({ "skill": "council-tick", "output": output }),
+    )
+    .await;
+    r.ok(
+        "call-screen",
+        "copilot_catch_up",
+        json!({ "call_id": "call_live" }),
+    )
+    .await;
+    let mut visible = Value::Null;
+    for _ in 0..50 {
+        let snap = r
+            .channel(
+                "call-screen",
+                "cards_subscribe",
+                json!({ "call_id": "call_live" }),
+            )
+            .await;
+        visible = snap["visible"].clone();
+        let titles: Vec<&str> = (visible.as_array().into_iter().flatten())
+            .filter_map(|c| c["title"].as_str())
+            .collect();
+        if titles.contains(&"Dmitri owns the drawer width") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let find = |t: &str| {
+        (visible.as_array().into_iter().flatten())
+            .find(|c| c["title"] == t)
+            .cloned()
+            .unwrap_or_else(|| panic!("{t} not admitted: {visible}"))
+    };
+    let catch_up = find("Being asked now: who owns the drawer width?");
+    assert_eq!(catch_up["kind"], "catch_up");
+    assert_eq!(catch_up["solicited"], true);
+    let answer = find("Dmitri owns the drawer width");
+    assert_eq!(answer["kind"], "answer");
+    assert_eq!(answer["provenance"]["type"], "this_call", "{answer}");
     r.finish().await;
 }
 

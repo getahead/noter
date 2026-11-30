@@ -412,3 +412,8 @@ pub fn seed_cards(
     }
     Ok(())
 }
+
+/// Whether the card keys are registered for `call` (a native key press reaches `card_key`).
+pub fn card_keys_registered(core: &Core, call: &noter_protocol::CallId) -> bool {
+    core.copilot_keys_call().as_ref() == Some(call)
+}
