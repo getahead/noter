@@ -17,6 +17,11 @@ describe("popup-button", () => {
     expect(html).toContain('<option value="k" disabled="">Codex</option>');
   });
 
+  it("puts choices that name a group under its header, in order", () => {
+    const html = renderToString(<PopupButton options={[{ value: "a", label: "A", group: "Accounts" }, { value: "b", label: "B", group: "Accounts" }, { value: "k", label: "K", group: "Keys" }, "plain"]} value="a" />);
+    expect(html).toContain('<optgroup label="Accounts"><option value="a" selected="">A</option><option value="b">B</option></optgroup><optgroup label="Keys"><option value="k">K</option></optgroup><option value="plain">plain</option>');
+  });
+
   it("passes the chosen value to the owner; a disabled pop-up is disabled", () => {
     const onAction = vi.fn();
     const select = PopupButton({ options: ["A", "B"], value: "A", onAction }).props.children[0];
