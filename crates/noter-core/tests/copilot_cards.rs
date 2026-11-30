@@ -460,25 +460,73 @@ async fn cpt_noter_seq_call_screen_pin_card__native_pin_creates_one_accepted_ite
         ErrorCode::NotFound
     );
 
-    // Dismiss with the key, then the dismissed card is gone for direct actions.
+    // Dismiss with the key, then the dismissed card is gone for stack actions.
     let dismissed = w
         .core
         .card_key(&native(), &w.call(), 1, true)
         .unwrap()
         .unwrap();
     assert_eq!(dismissed.card.state, CardState::Dismissed);
+    let hold = CardHeldArgs {
+        card_id: card.id.clone(),
+        held: true,
+    };
     assert_eq!(
-        code(
-            w.core
-                .card_pin(
-                    &ctx(),
-                    CardArgs {
-                        card_id: card.id.clone()
-                    }
-                )
-                .await
-        ),
+        code(w.core.card_set_held(&ctx(), hold).await),
         ErrorCode::CardGone
+    );
+}
+
+#[tokio::test]
+async fn pin_works_on_earlier_cards_and_undo_returns_them_to_earlier() {
+    let w = world(true);
+    let (_, seen) = subscribe(&w).await;
+    let a = w.admit(vec![cand("agt_a", "Dismissed one")]).admitted[0].clone();
+    let b = w.admit(vec![cand("agt_b", "Expired one")]).admitted[0].clone();
+    let args = |c: &CardView| CardArgs {
+        card_id: c.id.clone(),
+    };
+    w.core.card_dismiss(&ctx(), args(&a)).await.unwrap();
+    w.core.expire_topic_cards(&w.call()).unwrap();
+    take(&seen);
+    // Pin the dismissed card from Earlier cards: one item, the card stays out of the stack.
+    let pinned = w.core.card_pin(&ctx(), args(&a)).await.unwrap();
+    assert_eq!(
+        (pinned.card.state, pinned.card.number),
+        (CardState::Pinned, None)
+    );
+    assert!(pinned.item.is_some());
+    assert!(matches!(
+        take(&seen).as_slice(),
+        [CardEvent::Updated { card }] if card.state == CardState::Pinned
+    ));
+    // Undo puts it back to its earlier outcome, not on the stack.
+    let undone = w
+        .core
+        .card_undo_last(&ctx(), CallIdArgs { call_id: w.call() })
+        .await
+        .unwrap();
+    assert_eq!(
+        (undone.card.state, undone.card.number),
+        (CardState::Dismissed, None)
+    );
+    assert_eq!(w.text("SELECT COUNT(*) || '' FROM items"), Some("0".into()));
+    assert!(w.core.visible_cards(&w.call()).unwrap().is_empty());
+    // An expired card pins the same way.
+    let pinned = w.core.card_pin(&ctx(), args(&b)).await.unwrap();
+    assert_eq!(pinned.card.state, CardState::Pinned);
+    let undone = w
+        .core
+        .card_undo_last(&ctx(), CallIdArgs { call_id: w.call() })
+        .await
+        .unwrap();
+    assert_eq!(undone.card.state, CardState::Expired);
+    assert_eq!(
+        w.text(&format!(
+            "SELECT outcome FROM cards WHERE id = '{}'",
+            b.id.as_str()
+        )),
+        Some("expired".into())
     );
 }
 

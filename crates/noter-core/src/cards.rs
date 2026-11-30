@@ -113,7 +113,8 @@ pub(crate) struct Cards {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Undoable {
-    Pin,
+    /// A pin; for a card pinned from Earlier cards, the stored state and outcome it returns to.
+    Pin(Option<(String, Option<String>)>),
     Dismiss,
 }
 
@@ -1041,10 +1042,23 @@ impl Core {
             });
         }
         let mut stacks = self.stacks();
-        let (stack, card) = self.visible_target(&mut stacks, &args.card_id)?;
-        // @cpt-end:cpt-noter-algo-core-copilot-stack:p1:inst-stack-serialise
+        // Read under the stack lock; a visible card leaves the stack, an Earlier card (expired,
+        // dismissed or moved out by newer cards) stays in Earlier cards (DESIGN.md D27).
+        let card = self.stored_card(&args.card_id)?;
         let call_id = card.view.call_id.clone();
-        let result = self.pin_locked(ctx, stack, card);
+        let stack = stacks.get_mut(call_id.as_str());
+        let visible = stack
+            .as_ref()
+            .is_some_and(|s| s.number(&card.view.id).is_some());
+        let earlier = matches!(
+            card.view.state,
+            CardState::Shown | CardState::Expired | CardState::Dismissed
+        ) && card.outcome.as_deref() != Some("dropped_late");
+        if !visible && !earlier {
+            return Err(gone());
+        }
+        // @cpt-end:cpt-noter-algo-core-copilot-stack:p1:inst-stack-serialise
+        let result = self.pin_locked(ctx, stack, card, visible);
         self.finish_cards(&call_id, stacks);
         result
     }
@@ -1052,9 +1066,11 @@ impl Core {
     fn pin_locked(
         &self,
         ctx: &CommandCtx,
-        stack: &mut Stack,
+        mut stack: Option<&mut Stack>,
         card: Stored,
+        visible: bool,
     ) -> Result<CardMutation, CoreError> {
+        let prior = (!visible).then(|| (name(&card.view.state), card.outcome.clone()));
         let view = card.view;
         let call_id = view.call_id.clone();
         // @cpt-begin:cpt-noter-flow-core-copilot-card-actions:p1:inst-action-pin
@@ -1089,27 +1105,36 @@ impl Core {
         let change_id = custom.change_ids.into_iter().next();
         // @cpt-end:cpt-noter-state-core-copilot-card:p1:inst-st-pin
         let now = self.deps.clock.now().0;
-        stack.free(&view.id);
-        stack.last = Some((view.id.clone(), Undoable::Pin, now));
+        if let Some(stack) = stack.as_deref_mut() {
+            stack.free(&view.id);
+            stack.last = Some((view.id.clone(), Undoable::Pin(prior), now));
+        }
         // @cpt-end:cpt-noter-algo-core-copilot-stack:p1:inst-stack-items
         // @cpt-end:cpt-noter-flow-core-copilot-card-actions:p1:inst-action-pin
         // @cpt-begin:cpt-noter-flow-core-copilot-card-actions:p1:inst-action-pin-feedback
-        self.send_card(
-            &call_id,
+        let pinned = self.card_view(stack.as_deref(), &view.id)?;
+        let event = if visible {
             CardEvent::Removed {
                 card_id: view.id.clone(),
                 state: CardState::Pinned,
-            },
-        );
+            }
+        } else {
+            CardEvent::Updated {
+                card: pinned.clone(),
+            }
+        };
+        self.send_card(&call_id, event);
         let item = self.item_view(&item_id)?;
         if let Some(item) = &item {
             self.items_published(std::slice::from_ref(item));
         }
         // @cpt-end:cpt-noter-flow-core-copilot-card-actions:p1:inst-action-pin-feedback
-        self.after_hold_change(&call_id, stack)?;
+        if let Some(stack) = stack {
+            self.after_hold_change(&call_id, stack)?;
+        }
         // @cpt-begin:cpt-noter-flow-core-copilot-card-actions:p1:inst-action-result
         Ok(CardMutation {
-            card: self.card_view(Some(stack), &view.id)?,
+            card: pinned,
             item,
             change_id,
         })
@@ -1196,7 +1221,10 @@ impl Core {
         let (mutation, outcome) = if dismiss {
             (self.dismiss_locked(stack, card.view), KeyOutcome::Dismissed)
         } else {
-            (self.pin_locked(ctx, stack, card), KeyOutcome::Pinned)
+            (
+                self.pin_locked(ctx, Some(stack), card, true),
+                KeyOutcome::Pinned,
+            )
         };
         if mutation.is_ok() {
             self.send_card(
@@ -1236,7 +1264,15 @@ impl Core {
         }
         let id = card.view.id.as_str().to_string();
         let item = card.item_id.clone();
-        let change_id = self.remove_pin(ctx, id, item.clone(), "Unpinned card", "card_unpin")?;
+        let shown = ("shown".to_string(), None);
+        let change_id = self.remove_pin(
+            ctx,
+            id,
+            item.clone(),
+            shown,
+            false,
+            ("Unpinned card", "card_unpin"),
+        )?;
         if let Some(item) = item {
             self.item_removed(&call_id, item);
         }
@@ -1264,29 +1300,42 @@ impl Core {
     // @cpt-end:cpt-noter-state-core-copilot-card:p1:inst-st-unpin
     // @cpt-end:cpt-noter-flow-core-copilot-card-actions:p1:inst-action-unpin
 
-    /// Removes a pin: deletes its item with a change row (not undoable) and shows the card
-    /// again, in one writer transaction. An item already gone (undone in History) leaves only
-    /// the card to restore.
+    /// Removes a pin in one writer transaction: deletes its item with a change row (not
+    /// undoable) and gives the card back `restore` (state, outcome). With `guard`, an item
+    /// edited since the pin (its rev moved) is kept and the write refused (`edited_later`),
+    /// checked inside the same transaction. An item already gone (undone in History) leaves
+    /// only the card to restore.
     fn remove_pin(
         &self,
         ctx: &CommandCtx,
         card: String,
         item: Option<String>,
-        summary: &str,
-        reason: &str,
+        restore: (String, Option<String>),
+        guard: bool,
+        (summary, reason): (&str, &str),
     ) -> Result<Option<ChangeId>, CoreError> {
-        let restore =
-            "UPDATE cards SET state = 'shown', outcome = NULL, item_id = NULL WHERE id = ?1";
+        let sql = "UPDATE cards SET state = ?2, outcome = ?3, item_id = NULL WHERE id = ?1";
         let Some(item) = item.filter(|i| self.item_view(i).ok().flatten().is_some()) else {
-            self.update_card(restore, vec![json!(card)])?;
+            self.update_card(sql, vec![json!(card), json!(restore.0), json!(restore.1)])?;
             return Ok(None);
         };
         let mut meta = self.change_meta(ctx, summary.into(), reason);
         meta.undoable = false;
         let custom = self.store().write_with(meta, move |tx| {
+            let rev: Option<i64> = tx
+                .query_row("SELECT rev FROM items WHERE id = ?1", [&item], |r| r.get(0))
+                .optional()
+                .map_err(internal)?;
+            if guard && rev.is_some_and(|r| r > 1) {
+                return Err(CoreError::new(
+                    ErrorCode::EditedLater,
+                    "the pinned item was edited later",
+                ));
+            }
             tx.execute("DELETE FROM items WHERE id = ?1", [&item])
                 .map_err(internal)?;
-            tx.execute(restore, [&card]).map_err(internal)?;
+            tx.execute(sql, params![card, restore.0, restore.1])
+                .map_err(internal)?;
             Ok((
                 (),
                 vec![Logged {
@@ -1353,22 +1402,31 @@ impl Core {
         let restore =
             "UPDATE cards SET state = 'shown', outcome = NULL, item_id = NULL WHERE id = ?1";
         match action {
-            Undoable::Pin => {
+            Undoable::Pin(prior) => {
                 let item = self.stored_card(&id)?.item_id;
-                // History's rule: an item edited since the pin (its rev moved) is not undone.
-                let edited = match &item {
-                    Some(i) => self.item_view(i)?.is_some_and(|v| v.rev.0 > 1),
-                    None => false,
-                };
-                if edited {
-                    return Err(CoreError::new(
-                        ErrorCode::EditedLater,
-                        "the pinned item was edited later",
-                    ));
-                }
-                self.remove_pin(ctx, card, item.clone(), "Undid card pin", "card_undo_last")?;
+                let restore = prior.clone().unwrap_or(("shown".to_string(), None));
+                self.remove_pin(
+                    ctx,
+                    card,
+                    item.clone(),
+                    restore,
+                    true,
+                    ("Undid card pin", "card_undo_last"),
+                )?;
                 if let Some(item) = item {
                     self.item_removed(&call_id, item);
+                }
+                if prior.is_some() {
+                    // Pinned from Earlier cards: it goes back there, not to the stack.
+                    stack.last = None;
+                    let view = self.card_view(Some(stack), &id)?;
+                    self.send_card(&call_id, CardEvent::Updated { card: view.clone() });
+                    self.finish_cards(&call_id, stacks);
+                    return Ok(CardMutation {
+                        card: view,
+                        item: None,
+                        change_id: None,
+                    });
                 }
             }
             Undoable::Dismiss => {
