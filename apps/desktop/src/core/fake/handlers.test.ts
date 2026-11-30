@@ -316,6 +316,38 @@ describe("fake core held download", () => {
 });
 
 describe("fake core pinned cards and agent states", () => {
+  it("unpins the card's own item, not another pin with the same title", async () => {
+    const fake = core("call-screen");
+    const [one, two] = fake.world.cards;
+    two.title = one.title;
+    const first = (await fake.invoke("card_pin", { card_id: one.id })) as CardMutation;
+    const second = (await fake.invoke("card_pin", { card_id: two.id })) as CardMutation;
+    await fake.invoke("card_unpin", { card_id: two.id });
+    const left = fake.world.items.filter((i) => i.created_by === "pin").map((i) => i.id);
+    expect(left).toContain(first.item?.id);
+    expect(left).not.toContain(second.item?.id);
+  });
+
+  it("keeps a held card's remaining display time and expires it that long after release", async () => {
+    vi.useFakeTimers();
+    const fake = core("call-screen");
+    const card = fake.world.cards[0];
+    card.expires_at = Date.now() + 1_000;
+    const events: CardMsg["event"][] = [];
+    await fake.invoke("cards_subscribe", { call_id: "call_live" }, (m) => void events.push((m as CardMsg).event));
+    await vi.advanceTimersByTimeAsync(400);
+    await fake.invoke("card_set_held", { card_id: card.id, held: true });
+    await vi.advanceTimersByTimeAsync(5_000); // well past the original deadline
+    expect(card).toMatchObject({ state: "held", number: 1 });
+    await fake.invoke("card_set_held", { card_id: card.id, held: false });
+    expect(card.state).toBe("shown");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(card.state).toBe("shown"); // 600 ms were left
+    await vi.advanceTimersByTimeAsync(200);
+    expect(card).toMatchObject({ state: "expired", number: null });
+    expect(events).toContainEqual({ type: "expired", card_id: card.id, reason: "timeout" });
+  });
+
   it("takes a pinned card off the stack, and unpin streams it back in", async () => {
     const fake = core("call-screen");
     const events: CardMsg["event"][] = [];

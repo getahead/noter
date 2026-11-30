@@ -18,6 +18,8 @@ export function copilotHandlers(fake: Core.FakeCore): Core.Handlers {
     Object.assign(card, { state, number });
     shared.pushCards(fake, { event: number === null ? { type: "updated", card } : { type: "added", card } });
   };
+  /** Display time left of each held card, in ms. */
+  const remaining = new Map<string, number>();
   // Only display times still ahead are watched: the fixture's cards are a picture of one moment.
   const watch = (card: Bindings.CardView) => {
     const left = (card.expires_at ?? 0) - shared.now();
@@ -57,6 +59,8 @@ export function copilotHandlers(fake: Core.FakeCore): Core.Handlers {
     // As the core: a pinned card leaves the stack (its item is the accepted pin) and frees its number.
     Object.assign(card, { state: "pinned", number: null, item_id: item.id });
     world.items.push(item);
+    // `removed` names no item: the card goes out first with its `item_id`, so the pinned list can unpin it.
+    shared.pushCards(fake, { event: { type: "updated", card } });
     shared.pushCards(fake, { event: { type: "removed", card_id: card.id, state: "pinned" } });
     return { card, item, change_id: shared.logChange(fake, world, { entity: { kind: "item", id: item.id, label: item.text }, summary: "Pinned a card" }) };
   },
@@ -72,7 +76,7 @@ export function copilotHandlers(fake: Core.FakeCore): Core.Handlers {
   card_unpin: (a, { world, fake }) => {
     const card = shared.findCard(world, a.card_id);
     if (card.state !== "pinned") throw coreError("invalid_input", "card is not pinned", { type: "validation", field: "card_id", rule: "invalid_format" });
-    const item = world.items.find((i) => i.created_by === "pin" && i.text === card.title) ?? null;
+    const item = world.items.find((i) => i.id === card.item_id) ?? null;
     if (item) world.items = world.items.filter((i) => i !== item);
     card.item_id = null;
     streamIn(world, card, "shown", null);
@@ -94,10 +98,22 @@ export function copilotHandlers(fake: Core.FakeCore): Core.Handlers {
     }
     return { card, item: null, change_id: null };
   },
+  // As the core: a hold stops the card's display time, and release gives it what was left.
   card_set_held: (a, { world }) => {
     const card = shared.findCard(world, a.card_id);
-    if (a.held && card.state === "shown") card.state = "held";
-    if (!a.held && card.state === "held") card.state = "shown";
+    if (a.held && card.state === "shown") {
+      card.state = "held";
+      if (card.expires_at !== null) remaining.set(card.id, card.expires_at - shared.now());
+    }
+    if (!a.held && card.state === "held") {
+      card.state = "shown";
+      const left = remaining.get(card.id) ?? 0;
+      remaining.delete(card.id);
+      if (left > 0) {
+        card.expires_at = shared.now() + left;
+        watch(card);
+      }
+    }
     return shared.ack;
   },
   card_rate: (a, { world }) => {
