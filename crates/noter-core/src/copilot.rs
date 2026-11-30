@@ -19,12 +19,13 @@ use noter_llm::{
 use noter_protocol::ipc::CommandCtx;
 use noter_protocol::model::settings::AuditWhat;
 use noter_protocol::model::*;
-use noter_protocol::skills::{CardCandidate, CouncilTickOutput};
+use noter_protocol::skills::{CandidateKind, CardCandidate, CouncilTickOutput, SourceKindHint};
 use noter_protocol::*;
 use serde_json::json;
 
 use crate::agents::{CouncilAgent, CouncilPhase, EffectiveCouncil};
 use crate::app::WholeState;
+use crate::cards::{TickCandidate, TickInfo};
 use crate::{lock, Core};
 use noter_protocol::ipc::event_names;
 use tick::{Cause, Scheduler, Trigger};
@@ -47,23 +48,13 @@ const SPECULATIVE_MIN: f32 = 0.9;
 const SPECULATIVE_EDITS: usize = 4;
 /// Topic facts kept for the next ticks.
 const FACTS: usize = 8;
-/// A tick's validated candidates, handed to the card half to rank and admit.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct TickOutput {
-    pub call_id: CallId,
-    pub tick_id: String,
-    pub llm_run_ids: Vec<LlmRunId>,
-    pub solicited: bool,
-    /// The earliest trigger's time, for the card half's lateness rules.
-    pub trigger_at_ms: i64,
-    pub candidates: Vec<CardCandidate>,
-}
-
 /// A retrieved or carried fact with the id outputs cite.
 #[derive(Debug, Clone, PartialEq)]
 struct Fact {
     id: String,
     text: String,
+    /// Where a cited fact comes from; `None` for carried items (shown as a model guess).
+    source: Option<noter_protocol::Provenance>,
 }
 
 /// The copilot of the one live call.
@@ -95,7 +86,8 @@ struct Live {
     /// Bumped by Make Sensitive: cloud output started before it is never shown.
     epoch: u64,
     cancel: Cancel,
-    handed: bool,
+    /// A card of this call was painted (or stamped shown): no longer "Listening".
+    shown: bool,
 }
 
 #[derive(Default)]
@@ -105,10 +97,18 @@ pub(crate) struct Copilot {
     /// The live call's effective council, read outside `live` (it reads the database) at call
     /// start and at each tick; guards and the status use this copy.
     council: Mutex<Option<EffectiveCouncil>>,
-    /// shortcut: candidates wait here until the card half's admit entry point merges.
-    handed: Mutex<Vec<TickOutput>>,
     /// The live call's type and its label for the menu bar, readable without `live`.
     call_type: Mutex<Option<(CallTypeId, Option<String>)>>,
+    /// Card keys: wanted chords, the ones macOS accepted, the ones another app holds.
+    keys: Mutex<CardKeys>,
+}
+
+#[derive(Default)]
+struct CardKeys {
+    call: Option<CallId>,
+    wanted: Vec<String>,
+    registered: Vec<String>,
+    conflicts: Vec<String>,
 }
 
 impl WholeState for CopilotStatus {
@@ -135,6 +135,49 @@ fn budget_level(spent: f64, cap: f32) -> BudgetLevel {
         BudgetLevel::Ok
     }
 }
+
+fn card_kind(kind: CandidateKind) -> CardKind {
+    match kind {
+        CandidateKind::Ask => CardKind::Ask,
+        CandidateKind::Answer => CardKind::Answer,
+        CandidateKind::Context => CardKind::Context,
+        CandidateKind::Pin => CardKind::Pin,
+        CandidateKind::CatchUp => CardKind::CatchUp,
+    }
+}
+
+/// A candidate's provenance from the evidence it cites: this call's lines as one span, else the
+/// first cited fact's source; a model guess, or nothing resolvable, is `None`.
+// @cpt-begin:cpt-noter-algo-core-copilot-tick:p1:inst-tick-schema
+fn source_of(c: &CardCandidate, live: &Live) -> Option<noter_protocol::Provenance> {
+    if c.source == SourceKindHint::ModelGuess {
+        return None;
+    }
+    let cited: Vec<&SegmentView> = (live.lines.iter())
+        .filter(|l| c.evidence_segment_ids.contains(&l.id))
+        .collect();
+    if let (Some(first), Some(last)) = (
+        cited.iter().map(|l| l.t0_ms).min(),
+        cited.iter().map(|l| l.t1_ms).max(),
+    ) {
+        return Some(noter_protocol::Provenance::ThisCall {
+            span: TimeSpan {
+                call_id: live.call_id.clone(),
+                channel: None,
+                t0_ms: first,
+                t1_ms: last,
+            },
+        });
+    }
+    let ids = c.evidence_chunk_ids.iter().map(|i| i.as_str());
+    let ids: Vec<&str> = ids
+        .chain(c.evidence_segment_ids.iter().map(|i| i.as_str()))
+        .collect();
+    (live.facts.iter())
+        .find(|f| ids.contains(&f.id.as_str()))
+        .and_then(|f| f.source.clone())
+}
+// @cpt-end:cpt-noter-algo-core-copilot-tick:p1:inst-tick-schema
 
 fn off_council() -> EffectiveCouncil {
     EffectiveCouncil {
@@ -228,10 +271,6 @@ impl Core {
         }
     }
     // @cpt-end:cpt-noter-algo-core-copilot-tick:p1:inst-tick-claim
-
-    pub(crate) fn copilot_handed(&self) -> Vec<TickOutput> {
-        lock(&self.copilot.handed).clone()
-    }
 
     /// Whether local work can run: Make Sensitive, Local only or offline need it.
     fn local_ready(&self) -> bool {
@@ -348,14 +387,16 @@ impl Core {
             // @cpt-begin:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-agent
             agents: live_agents(council),
             // @cpt-end:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-agent
-            // shortcut: card keys register once the card half routes their presses.
-            card_keys: CardKeysState {
-                registered: false,
-                dismiss_keys,
-                conflicts: vec![],
-                modifiers,
+            card_keys: {
+                let keys = lock(&self.copilot.keys);
+                CardKeysState {
+                    registered: !keys.registered.is_empty(),
+                    dismiss_keys,
+                    conflicts: keys.conflicts.clone(),
+                    modifiers,
+                }
             },
-            listening: !live.handed,
+            listening: !live.shown,
         }
     }
 
@@ -364,6 +405,21 @@ impl Core {
         let council = self.copilot_council();
         let blocked = self.copilot_guard(live, &council).is_some();
         live.sched.set_blocked(blocked);
+        // @cpt-begin:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-keys
+        // Card keys only while capture runs, the flag and council are on, not muted, settings
+        // enable them and Noter is not hidden for presenting.
+        let (flag, hidden) = {
+            let app = self.app();
+            (app.features.copilot, app.presenting.hidden)
+        };
+        let keys_on = flag
+            && !live.paused
+            && council.mode != CouncilMode::Off
+            && !council.agents.is_empty()
+            && self.mute_now(live).is_none()
+            && !hidden;
+        self.copilot_sync_keys(keys_on.then(|| live.call_id.clone()));
+        // @cpt-end:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-keys
         let mut status = self.copilot_status_of(live, &council);
         // @cpt-begin:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-return
         let mut app = self.app();
@@ -374,7 +430,9 @@ impl Core {
         let stamped = self.publish(event_names::COPILOT_STATUS, &mut status);
         app.copilot = Some(stamped.clone());
         drop(app);
-        // shortcut: the card stream's `Status` message comes with the card half's hub.
+        // The card stream gets the same version; never under the app lock (the stream hub's
+        // snapshot reads the app). `live` keeps two refreshes in order.
+        self.send_card_status(&live.call_id, &stamped);
         // The menu bar's Mute Copilot check and muted glyph follow the status.
         self.refresh_tray();
         stamped
@@ -454,6 +512,13 @@ impl Core {
         let cap_usd = lock(&self.settings).copilot.default_cap_usd;
         let call_type = self.call_type_of(&call_id);
         if let Some(core) = self.this() {
+            // The card half tells the loop when a card was first painted or stamped shown.
+            let weak = Arc::downgrade(&core);
+            self.on_card_shown(Arc::new(move |call, card, at| {
+                if let Some(core) = weak.upgrade() {
+                    core.copilot_card_shown(call, card, at);
+                }
+            }));
             self.spawn(async move { core.copilot_watch(generation).await });
         }
         Live {
@@ -480,13 +545,14 @@ impl Core {
             last_tick_ms: 0,
             epoch: 0,
             cancel: Cancel::default(),
-            handed: false,
+            shown: false,
         }
     }
 
     // @cpt-begin:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-lifecycle
     fn copilot_stop(&self, live: &mut Live) {
         *lock(&self.copilot.call_type) = None;
+        self.copilot_sync_keys(None);
         live.sched.stop();
         live.cancel.cancel();
         if let Some(s) = live.session.take() {
@@ -504,7 +570,9 @@ impl Core {
         };
         let mut app = self.app();
         let stamped = self.publish(event_names::COPILOT_STATUS, &mut status);
-        app.copilot = Some(stamped);
+        app.copilot = Some(stamped.clone());
+        drop(app);
+        self.send_card_status(&live.call_id, &stamped);
     }
     // @cpt-end:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-lifecycle
 
@@ -664,6 +732,10 @@ impl Core {
                 drop(slot);
                 // @cpt-begin:cpt-noter-algo-core-copilot-signals:p1:inst-signal-retrieve
                 let facts = self.topic_facts(&call_id, &text, vector, sensitive);
+                // @cpt-begin:cpt-noter-algo-core-copilot-signals:p1:inst-signal-topic-change
+                // The card half expires unheld cards of the old topic and keeps held ones.
+                let _ = self.expire_topic_cards(&call_id);
+                // @cpt-end:cpt-noter-algo-core-copilot-signals:p1:inst-signal-topic-change
                 // @cpt-end:cpt-noter-algo-core-copilot-signals:p1:inst-signal-retrieve
                 let mut slot = lock(&self.copilot.live);
                 let Some(live) = slot.as_mut().filter(|l| l.generation == generation) else {
@@ -735,6 +807,7 @@ impl Core {
             .map(|h| Fact {
                 id: noter_retrieval::evidence_id(h).to_string(),
                 text: format!("{}: {}", h.title, h.text),
+                source: Some(h.provenance.clone()),
             })
             .collect()
     }
@@ -754,9 +827,11 @@ impl Core {
             .into_iter()
             .chain(carried.questions)
             .chain(carried.handed_off)
+            // shortcut: a carried item cites no span yet, so its card reads as a model guess.
             .map(|i| Fact {
                 id: i.id.as_str().to_string(),
                 text: format!("open from {}: {}", i.call.title, i.text),
+                source: None,
             })
             .collect()
         // @cpt-end:cpt-noter-algo-core-copilot-signals:p1:inst-signal-initial
@@ -800,14 +875,17 @@ impl Core {
         let solicited = batch.iter().any(Trigger::solicited);
         // The latest committed registry applies at this tick (agents: "the next tick").
         // @cpt-dod:cpt-noter-dod-core-agents-registry:p1
-        {
+        let call_id = {
             let mut slot = lock(&self.copilot.live);
             let Some(live) = slot.as_mut().filter(|l| l.generation == generation) else {
                 return;
             };
             self.refresh_call_type(live);
-        }
+            live.call_id.clone()
+        };
         self.copilot_reload_council(generation);
+        // The cards on screen, so the council does not repeat them (read outside `live`).
+        let shown = self.visible_cards(&call_id).unwrap_or_default();
         let council = self.copilot_council();
         let carry = {
             let slot = lock(&self.copilot.live);
@@ -834,7 +912,7 @@ impl Core {
             }
             live.last_tick_ms = self.deps.clock.now().0;
             live.cancel = Cancel::default();
-            self.tick_prep(live, &council, batch)
+            self.tick_prep(live, &council, batch, &shown)
         };
         // @cpt-end:cpt-noter-algo-core-copilot-tick:p1:inst-tick-claim
         let people: Vec<String> = self
@@ -944,11 +1022,37 @@ impl Core {
             session: kept,
             outcomes,
         };
-        self.tick_done(generation, batch, prep, ran);
+        let Some((call_id, tick, mut candidates)) = self.tick_done(generation, batch, prep, ran)
+        else {
+            return;
+        };
+        // Outside every lock: embeddings for the near-duplicate merge, then the card half.
+        // @cpt-begin:cpt-noter-algo-core-copilot-tick:p1:inst-tick-candidates
+        for c in &mut candidates {
+            c.embedding = self.query_vector(&c.title).await.0;
+        }
+        match self.admit_cards(&call_id, &tick, candidates) {
+            Ok(done) => self.tick_log(
+                "admitted",
+                &tick.tick_id,
+                tick.trigger_at.0,
+                done.admitted.len(),
+            ),
+            Err(e) => self.log(crate::object(json!({
+                "level": "error", "module": "copilot", "code": e.code, "id": tick.tick_id
+            }))),
+        }
+        // @cpt-end:cpt-noter-algo-core-copilot-tick:p1:inst-tick-candidates
     }
 
     /// What a tick reads under the copilot lock before it runs.
-    fn tick_prep(&self, live: &mut Live, council: &EffectiveCouncil, batch: &[Trigger]) -> Prep {
+    fn tick_prep(
+        &self,
+        live: &mut Live,
+        council: &EffectiveCouncil,
+        batch: &[Trigger],
+        shown: &[CardView],
+    ) -> Prep {
         let settings = lock(&self.settings);
         let (runtime, pseudonyms) = (
             settings.runtimes.live_copilot,
@@ -986,7 +1090,12 @@ impl Core {
             source: class,
             text: format!("fact: {}", f.text),
         }));
-        // Screen context is empty in v1. shortcut: shown cards join with the card half.
+        // Screen context is empty in v1.
+        items.extend(shown.iter().map(|c| PacketItem {
+            id: c.id.as_str().to_string(),
+            source: class,
+            text: format!("shown card: {}", c.title),
+        }));
         let causes: Vec<String> = batch
             .iter()
             .map(|t| match &t.cause {
@@ -1028,7 +1137,13 @@ impl Core {
     }
 
     /// After the runs: validation, speculation, cost, the privacy epoch, then the hand-off.
-    fn tick_done(&self, generation: u64, batch: &[Trigger], prep: Prep, ran: Ran) {
+    fn tick_done(
+        &self,
+        generation: u64,
+        batch: &[Trigger],
+        prep: Prep,
+        ran: Ran,
+    ) -> Option<(CallId, TickInfo, Vec<TickCandidate>)> {
         let Ran {
             tick_id,
             trigger_at_ms,
@@ -1041,23 +1156,25 @@ impl Core {
             if let Some(s) = session {
                 self.llm().close_session(&s);
             }
-            return;
+            return None;
         };
         let mut runs: Vec<Provenance> = Vec::new();
-        let mut candidates: Vec<CardCandidate> = Vec::new();
+        let mut candidates: Vec<(CardCandidate, LlmRunId)> = Vec::new();
         let eligible: Vec<&AgentId> = prep.eligible.iter().map(|a| &a.agent.id).collect();
         for (only, outcome) in outcomes {
             match outcome {
                 Ok(done) => {
                     // @cpt-begin:cpt-noter-algo-core-copilot-tick:p1:inst-tick-schema
                     let out: Option<CouncilTickOutput> = serde_json::from_value(done.output).ok();
-                    candidates.extend(out.into_iter().flat_map(|o| o.cards).filter(|c| {
+                    let run = done.provenance.llm_run_id.clone();
+                    let valid = out.into_iter().flat_map(|o| o.cards).filter(|c| {
                         let agent = AgentId::new(c.agent.clone());
                         let plain = !raw_html(&c.title) && !c.body.as_deref().is_some_and(raw_html);
                         eligible.contains(&&agent)
                             && only.as_ref().map_or(true, |a| *a == agent)
                             && plain
-                    }));
+                    });
+                    candidates.extend(valid.map(|c| (c, run.clone())));
                     // @cpt-end:cpt-noter-algo-core-copilot-tick:p1:inst-tick-schema
                     self.tick_log(
                         "runtime_first_token",
@@ -1125,18 +1242,37 @@ impl Core {
             self.tick_log("suppressed_sensitive", &tick_id, trigger_at_ms, 0);
         }
         self.tick_log("validated", &tick_id, trigger_at_ms, candidates.len());
-        if !candidates.is_empty() {
-            live.handed = true;
-            // shortcut: handed to the card half's admit entry point once it merges.
-            lock(&self.copilot.handed).push(TickOutput {
-                call_id: live.call_id.clone(),
-                tick_id,
-                llm_run_ids: runs.iter().map(|r| r.llm_run_id.clone()).collect(),
-                solicited,
-                trigger_at_ms,
-                candidates,
-            });
+        if candidates.is_empty() {
+            return None;
         }
+        let agents: Vec<&AgentView> = prep.eligible.iter().map(|a| &a.agent).collect();
+        let resolved = candidates
+            .into_iter()
+            .filter_map(|(c, run)| {
+                let view = agents.iter().find(|a| a.id.as_str() == c.agent)?;
+                Some(TickCandidate {
+                    kind: card_kind(c.kind),
+                    agent: AgentRef {
+                        id: view.id.clone(),
+                        name: view.name.clone(),
+                        badge: view.badge.clone(),
+                    },
+                    provenance: source_of(&c, live),
+                    title: c.title,
+                    body: c.body,
+                    confidence: c.confidence,
+                    lang: c.lang,
+                    embedding: None,
+                    llm_run_id: Some(run),
+                })
+            })
+            .collect();
+        let tick = TickInfo {
+            tick_id,
+            solicited,
+            trigger_at: TimestampMs(trigger_at_ms),
+        };
+        Some((live.call_id.clone(), tick, resolved))
         // @cpt-end:cpt-noter-algo-core-copilot-tick:p1:inst-tick-candidates
     }
 
@@ -1304,6 +1440,88 @@ impl Core {
             .copilot
             .as_ref()
             .is_some_and(|s| s.call_id.is_some() && s.muted.is_some())
+    }
+
+    /// Registers the card keys for `call`, or releases them with `None`; a chord another app
+    /// holds is reported and the others keep working.
+    // @cpt-begin:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-keys
+    fn copilot_sync_keys(&self, call: Option<CallId>) {
+        let wanted: Vec<String> = match &call {
+            Some(_) => crate::hotkeys::card_key_chords(&lock(&self.settings))
+                .into_iter()
+                .map(|(c, ..)| c)
+                .collect(),
+            None => vec![],
+        };
+        let mut keys = lock(&self.copilot.keys);
+        keys.call = call;
+        if keys.wanted == wanted {
+            return;
+        }
+        for chord in std::mem::take(&mut keys.registered) {
+            self.deps.shortcuts.unregister(&chord);
+        }
+        keys.conflicts.clear();
+        for chord in &wanted {
+            match self.deps.shortcuts.register(chord) {
+                Ok(()) => keys.registered.push(chord.clone()),
+                Err(_) => keys.conflicts.push(chord.clone()),
+            }
+        }
+        keys.wanted = wanted;
+    }
+    // @cpt-end:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-keys
+
+    /// The call card keys act on, while they are registered.
+    pub(crate) fn copilot_keys_call(&self) -> Option<CallId> {
+        let keys = lock(&self.copilot.keys);
+        keys.call.clone().filter(|_| !keys.registered.is_empty())
+    }
+
+    /// A card's first shown time: the stack is no longer quiet, and the shown stage closes the
+    /// tick's timeline.
+    fn copilot_card_shown(&self, call_id: &CallId, card: &CardId, at: TimestampMs) {
+        let mut slot = lock(&self.copilot.live);
+        let Some(live) = slot.as_mut().filter(|l| l.call_id == *call_id) else {
+            return;
+        };
+        // @cpt-begin:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-timeline
+        self.tick_log("card_shown", card.as_str(), at.0, 0);
+        // @cpt-end:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-timeline
+        if !live.shown {
+            live.shown = true;
+            self.copilot_refresh(live);
+        }
+    }
+
+    /// The status a card snapshot shows for a call with no live copilot (the cards' snapshot,
+    /// read under the stream hub: it takes only the settings and the app).
+    pub(crate) fn copilot_idle_status(&self, call_id: &CallId) -> CopilotStatus {
+        let settings = lock(&self.settings).copilot.clone();
+        let app = self.app();
+        CopilotStatus {
+            version: StateVersion(0),
+            call_id: Some(call_id.clone()),
+            flag_on: app.features.copilot,
+            single_agent: false,
+            mode: app.privacy.effective,
+            council: settings.default_council_live,
+            muted: None,
+            budget: BudgetState {
+                spent_usd: 0.0,
+                cap_usd: settings.default_cap_usd,
+                level: BudgetLevel::Ok,
+                on_account: false,
+            },
+            agents: vec![],
+            card_keys: CardKeysState {
+                registered: false,
+                dismiss_keys: settings.dismiss_with_keys,
+                modifiers: settings.card_keys.modifiers,
+                conflicts: vec![],
+            },
+            listening: true,
+        }
     }
 
     /// The privacy, degraded set or copilot settings changed: the whole status is sent again.

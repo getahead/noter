@@ -105,6 +105,38 @@ fn card_chords(settings: &Settings) -> Vec<Chord> {
         .collect()
 }
 
+/// The card keys as the registrar takes them: (chord, number 1–3, dismiss); dismiss chords only
+/// while Dismiss with keys is on.
+pub(crate) fn card_key_chords(settings: &Settings) -> Vec<(String, u8, bool)> {
+    let keys = &settings.copilot.card_keys;
+    if !keys.enabled {
+        return vec![];
+    }
+    let m = keys.modifiers;
+    let mut out = vec![];
+    for n in 1..=3u8 {
+        for dismiss in [false, true] {
+            if dismiss && !settings.copilot.dismiss_with_keys {
+                continue;
+            }
+            let parts = [
+                (m.control, "Ctrl"),
+                (m.option, "Alt"),
+                (dismiss, "Shift"),
+                (m.command, "Super"),
+            ];
+            let mut chord: Vec<String> = parts
+                .iter()
+                .filter(|(on, _)| *on)
+                .map(|(_, name)| name.to_string())
+                .collect();
+            chord.push(n.to_string());
+            out.push((chord.join("+"), n, dismiss));
+        }
+    }
+    out
+}
+
 fn conflict(owner: Option<String>) -> CoreError {
     CoreError::new(ErrorCode::HotkeyConflict, "shortcut in use")
         .with_detail(ErrorDetail::HotkeyOwner { owner })
@@ -513,6 +545,21 @@ impl Core {
 
     /// A pressed hotkey (the host's global-shortcut handler): its command through the core.
     pub async fn hotkey_pressed(&self, chord: &str) -> Result<Value, CoreError> {
+        // @cpt-begin:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-native
+        // A card key calls the same core intent as the panel's actions, as a native caller.
+        let card = card_key_chords(&lock(&self.settings))
+            .into_iter()
+            .find(|(c, ..)| parse(c) == parse(chord));
+        if let (Some((_, n, dismiss)), Some(call)) = (card, self.copilot_keys_call()) {
+            let ctx = CommandCtx {
+                caller: Caller::Native {
+                    surface: NativeSurface::Hotkey,
+                },
+            };
+            let done = self.card_key(&ctx, &call, n, dismiss)?;
+            return Ok(crate::to_json(&done));
+        }
+        // @cpt-end:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-native
         let (ctx, command, args) = self.hotkey_command(chord)?;
         dispatch_json(self, &ctx, command, args, None).await
     }

@@ -215,7 +215,7 @@ Backend presentation tests use scripted engine and runtime seams; native focus, 
 
 ### Detect signals and build topic facts
 
-- [ ] `p5` - **ID**: `cpt-noter-algo-core-copilot-signals`
+- [x] `p5` - **ID**: `cpt-noter-algo-core-copilot-signals`
 
 **Input**: Confirmed segments, question hypotheses, current call type, people, last three minutes and topic facts.
 
@@ -227,7 +227,7 @@ Backend presentation tests use scripted engine and runtime seams; native focus, 
 3. [x] - `p1` - Produce typed signals with confidence within 300 ms; hypotheses run question detection only and may start a high-confidence speculative tick - `inst-signal-speculative`
 4. [x] - `p1` - Every 20–30 s embed the rolling three-minute window through the local engine and compare with the preceding topic; cosine below 0.75 is a topic shift - `inst-signal-topic`
 5. [x] - `p1` - **IF** the topic shifted, use shared retrieval to over-fetch then filter in SQL by people, source scope and privacy; retain the top eight allowed related decisions, open items and document chunks - `inst-signal-retrieve`
-6. [ ] - `p1` - Expire unheld shown cards from the old topic; keep held cards, and invalidate pending unsolicited Ask candidates from that topic - `inst-signal-topic-change`
+6. [x] - `p1` - Expire unheld shown cards from the old topic; keep held cards, and invalidate pending unsolicited Ask candidates from that topic - `inst-signal-topic-change`
 7. [x] - `p1` - **RETURN** triggers and topic facts with stable source ids for the next tick; no source filtered out here may re-enter through a model tool - `inst-signal-return`
 
 ### Run one tick at a time
@@ -308,8 +308,8 @@ Backend presentation tests use scripted engine and runtime seams; native focus, 
 4. [x] - `p1` - **IF** an agent's account signed out or its runtime is missing, keep that configured agent paused with its reason and Settings fix; allow the other eligible agents or the router's local fallback to continue - `inst-degrade-agent`
 5. [x] - `p1` - Track API-key dollar cost against this call's cap and agent shares; set budget near above 90 %, paused at the cap; reserve the remaining allowance before parallel runs so they cannot each spend it in full - `inst-degrade-cost`
 6. [x] - `p1` - Treat own-account runs as plan usage with `on_account`, not measured dollars; never invent a dollar charge for an account run - `inst-degrade-account`
-7. [ ] - `p1` - Register configured card keys only while capture runs, the flag and council are on, not muted, settings enable them and Noter is not hidden for presenting; report conflicts and retain working keys - `inst-degrade-keys`
-8. [ ] - `p1` - Keep global Mute, Catch-up and app hotkeys registered by the native service; card-key actions call the same core intent as panel actions with `Caller::Native` - `inst-degrade-native`
+7. [x] - `p1` - Register configured card keys only while capture runs, the flag and council are on, not muted, settings enable them and Noter is not hidden for presenting; report conflicts and retain working keys - `inst-degrade-keys`
+8. [x] - `p1` - Keep global Mute, Catch-up and app hotkeys registered by the native service; card-key actions call the same core intent as panel actions with `Caller::Native` - `inst-degrade-native`
 9. [x] - `p1` - On Make Sensitive invalidate outbound cloud work and results; on pause stop consuming new speech; on stop or discard cancel pending ticks, close warm sessions, log their ids and end card streams - `inst-degrade-lifecycle`
 10. [x] - `p1` - Record stages from utterance end through signals, retrieval, runtime first token, validation, merge, emission and shown with tick and run ids; record skipped, failed and dropped stages as outcomes, never transcript text in diagnostic logs - `inst-degrade-timeline`
 11. [x] - `p1` - Publish whole status with a new monotonic version after each relevant change; **RETURN** without blocking capture or transcript work - `inst-degrade-return`

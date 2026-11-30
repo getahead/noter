@@ -373,11 +373,3 @@ pub fn seed_agents(core: &Core, view: &noter_protocol::model::AgentsView) -> Res
 pub fn remove_skill_file(core: &Core, agent: &noter_protocol::AgentId) -> Result<(), CoreError> {
     core.remove_skill_file(agent)
 }
-
-/// What the copilot's ticks handed to the card half so far: (solicited, candidates), in order.
-pub fn copilot_handed(core: &Core) -> Vec<(bool, Vec<noter_protocol::skills::CardCandidate>)> {
-    core.copilot_handed()
-        .into_iter()
-        .map(|t| (t.solicited, t.candidates))
-        .collect()
-}

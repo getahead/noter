@@ -336,6 +336,8 @@ impl Core {
             self.publish(event_names::APP_PRESENTING, &mut app.presenting)
             // @cpt-end:cpt-noter-flow-core-native-surfaces-presenting:p1:inst-emit-presenting
         };
+        // Card keys are released while hidden for presenting (the copilot status says so).
+        self.copilot_privacy_changed();
         // @cpt-begin:cpt-noter-flow-core-native-surfaces-presenting:p1:inst-hide-restore
         if hidden {
             {

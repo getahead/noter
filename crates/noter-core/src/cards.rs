@@ -390,43 +390,13 @@ impl Core {
             .update_cards_unlogged(sql, args.iter().map(noter_db::to_sql).collect())
     }
 
-    /// The status a snapshot shows before the loop has published one.
-    // shortcut: a stand-in for the loop's `copilot_idle_status`; use that once it merges.
-    fn idle_status_standin(&self, call_id: &CallId) -> CopilotStatus {
-        let settings = lock(&self.settings).copilot.clone();
-        let app = self.app();
-        CopilotStatus {
-            version: StateVersion(0),
-            call_id: Some(call_id.clone()),
-            flag_on: app.features.copilot,
-            single_agent: false,
-            mode: app.privacy.effective,
-            council: settings.default_council_live,
-            muted: None,
-            budget: BudgetState {
-                spent_usd: 0.0,
-                cap_usd: settings.default_cap_usd,
-                level: BudgetLevel::Ok,
-                on_account: false,
-            },
-            agents: vec![],
-            card_keys: CardKeysState {
-                registered: false,
-                dismiss_keys: settings.dismiss_with_keys,
-                modifiers: settings.card_keys.modifiers,
-                conflicts: vec![],
-            },
-            listening: true,
-        }
-    }
-
     /// The copilot status as the loop last published it, or the idle one.
     fn current_status(&self, call_id: &CallId) -> CopilotStatus {
         // `app.copilot` is the live call's status; another call shows the idle one.
         let published = self.app().copilot.clone();
         published
             .filter(|s| s.call_id.as_ref() == Some(call_id))
-            .unwrap_or_else(|| self.idle_status_standin(call_id))
+            .unwrap_or_else(|| self.copilot_idle_status(call_id))
     }
 
     /// The live call's stack, created on first need.

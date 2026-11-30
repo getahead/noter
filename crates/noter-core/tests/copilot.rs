@@ -14,13 +14,12 @@ use std::time::Duration;
 use events::Events;
 use noter_core::{
     testing, Adapters, Core, CoreDeps, MemorySecrets, Scripted, ScriptedAccountCli, Secret,
-    SecretStore, ToolScript,
+    SecretStore, ShortcutRegistrar, ShortcutTaken, ToolScript,
 };
 use noter_engine_client::scripted::ScriptedEngine;
 use noter_protocol::engine::{EngineEvent, EngineSegment, EngineSegmentState};
 use noter_protocol::ipc::{Caller, CommandCtx, CoreApi, NativeSurface};
 use noter_protocol::model::*;
-use noter_protocol::skills::CardCandidate;
 use noter_protocol::*;
 use serde_json::{json, Value};
 use test_support::FixedClock;
@@ -30,7 +29,28 @@ const NOW: i64 = 1_793_404_800_000;
 const PM: (&str, bool) = ("agt_pm", false);
 const ARCH: (&str, bool) = ("agt_architect", false);
 
+/// The global shortcuts macOS holds for Noter; "Ctrl+Alt+Super+2" belongs to another app.
+#[derive(Default)]
+struct Keys(std::sync::Mutex<Vec<String>>);
+
+impl ShortcutRegistrar for Keys {
+    fn register(&self, chord: &str) -> Result<(), ShortcutTaken> {
+        if chord == "Ctrl+Alt+Super+2" {
+            return Err(ShortcutTaken {
+                owner: Some("Other app".into()),
+            });
+        }
+        self.0.lock().unwrap().push(chord.into());
+        Ok(())
+    }
+
+    fn unregister(&self, chord: &str) {
+        self.0.lock().unwrap().retain(|c| c != chord);
+    }
+}
+
 struct Rig {
+    keys: Arc<Keys>,
     core: Arc<Core>,
     /// What the council's agents run on: the API key when one is stored, else the account.
     runtime: RuntimeChoice,
@@ -59,7 +79,9 @@ fn rig_with(script: &str, key: bool) -> Rig {
     let llm = Scripted::parse(script).unwrap();
     let events = Arc::new(Events::default());
     let cli = ScriptedAccountCli::new();
+    let keys = Arc::new(Keys::default());
     let deps = CoreDeps {
+        shortcuts: keys.clone(),
         engine: Arc::new(engine.clone()),
         llm: Adapters::scripted(&llm),
         secrets,
@@ -74,6 +96,7 @@ fn rig_with(script: &str, key: bool) -> Rig {
         RuntimeChoice::ClaudeAccount
     };
     Rig {
+        keys,
         core,
         runtime,
         engine,
@@ -240,8 +263,9 @@ impl Rig {
             .collect()
     }
 
-    fn handed(&self) -> Vec<(bool, Vec<CardCandidate>)> {
-        testing::copilot_handed(&self.core)
+    /// The visible cards the card half admitted from the loop's ticks, newest first.
+    fn cards(&self) -> Vec<CardView> {
+        self.core.visible_cards(&call_id()).unwrap()
     }
 
     async fn status(&self) -> CopilotStatus {
@@ -335,11 +359,24 @@ async fn cpt_noter_seq_core_live_tick_a_question_runs_one_fused_tick_and_hands_i
     );
     assert!(ticks[0].tools.is_empty(), "a tick never gets lookup tools");
     assert!(ticks[0].session.is_some(), "fused runs in a warm session");
-    let handed = r.handed();
-    assert_eq!(handed.len(), 1);
-    assert!(!handed[0].0);
-    let titles: Vec<&str> = handed[0].1.iter().map(|c| c.title.as_str()).collect();
-    assert_eq!(titles, vec!["Who signs off the scope?"]);
+    let cards = r.cards();
+    let titles: Vec<&str> = cards.iter().map(|c| c.title.as_str()).collect();
+    assert_eq!(
+        titles,
+        vec!["Who signs off the scope?"],
+        "the council's card, admitted"
+    );
+    assert!(!cards[0].solicited);
+    assert_eq!(cards[0].agent.id.as_str(), "agt_pm");
+    assert!(
+        r.status().await.listening,
+        "listening until a card is painted"
+    );
+    let painted = CardShownArgs {
+        card_id: cards[0].id.clone(),
+        shown_at: TimestampMs(NOW),
+    };
+    r.core.card_shown(&call_screen(), painted).await.unwrap();
     let status = r.status().await;
     assert!(!status.listening);
     assert!(status.budget.spent_usd > 0.0 || status.budget.on_account);
@@ -416,7 +453,12 @@ async fn cpt_noter_seq_call_screen_catch_up_catch_up_and_ask_run_solicited_ticks
     assert!(ack.is_ok());
     settle(400).await;
     assert!(packet(&r.ticks()[0]).contains("catch me up"));
-    assert!(r.handed()[0].0, "Catch-up is solicited");
+    assert!(
+        r.cards()
+            .iter()
+            .any(|c| c.solicited && c.title == "Summary of the last minute"),
+        "Catch-up is solicited"
+    );
     let empty = AskAboutCallArgs {
         call_id: call_id(),
         question: "  ".into(),
@@ -433,7 +475,10 @@ async fn cpt_noter_seq_call_screen_catch_up_catch_up_and_ask_run_solicited_ticks
         .unwrap();
     settle(400).await;
     assert!(packet(&r.ticks()[1]).contains("Who owns the acceptance criteria?"));
-    assert!(r.handed()[1].0);
+    assert!(r
+        .cards()
+        .iter()
+        .any(|c| c.solicited && c.title == "Anna owns the acceptance criteria"));
     let other = CallIdArgs {
         call_id: CallId::new("call_other"),
     };
@@ -620,7 +665,7 @@ async fn make_sensitive_during_a_cloud_tick_suppresses_its_output() {
     r.capture(CapturePhase::Recording, true).await;
     settle(3000).await;
     assert!(
-        r.handed().is_empty(),
+        r.cards().is_empty(),
         "cloud output started before Make Sensitive is dropped"
     );
 }
@@ -698,9 +743,7 @@ async fn parallel_agents_run_on_one_packet_and_a_late_one_is_skipped() {
         packet(&ticks[1]),
         "one packet for every agent"
     );
-    let handed = r.handed();
-    assert_eq!(handed.len(), 1);
-    assert_eq!(handed[0].1.len(), 1, "only the agent that answered in time");
+    assert_eq!(r.cards().len(), 1, "only the agent that answered in time");
 }
 
 #[tokio::test(start_paused = true)]
@@ -719,7 +762,7 @@ async fn a_speculative_question_is_kept_only_when_confirmed() {
     );
     settle(2000).await;
     assert_eq!(r.ticks().len(), 1);
-    assert!(r.handed().is_empty(), "never confirmed: discarded");
+    assert!(r.cards().is_empty(), "never confirmed: discarded");
     r.say(
         EngineSegmentState::Hypothesis,
         5000,
@@ -728,9 +771,9 @@ async fn a_speculative_question_is_kept_only_when_confirmed() {
     settle(100).await;
     r.confirmed(5000, "Who signs off the budget");
     settle(3000).await;
-    let handed = r.handed();
-    assert_eq!(handed.len(), 1);
-    assert_eq!(handed[0].1[0].title, "Confirmed");
+    let cards = r.cards();
+    assert_eq!(cards.len(), 1);
+    assert_eq!(cards[0].title, "Confirmed");
 }
 
 #[tokio::test(start_paused = true)]
@@ -818,4 +861,58 @@ async fn a_registry_change_applies_at_the_next_tick() {
         .agents
         .iter()
         .all(|a| a.agent.id.as_str() != "agt_architect"));
+}
+
+// cpt-noter-seq-menu-bar-mute-copilot (Card keys stop while muted): card keys are registered
+// while the call records with the copilot on, released while muted, a taken chord is reported,
+// and a key pins the card with that number.
+#[tokio::test(start_paused = true)]
+async fn card_keys_follow_the_copilot_and_a_key_pins_its_card() {
+    let script = tick_line(&[card("agt_pm", "Who signs off the scope?")], json!({}));
+    let r = rig(&script);
+    r.live(CouncilMode::Fused, &[PM]).await;
+    let status = r.status().await;
+    assert!(status.card_keys.registered);
+    assert_eq!(
+        status.card_keys.conflicts,
+        vec!["Ctrl+Alt+Super+2".to_string()]
+    );
+    assert!(r
+        .keys
+        .0
+        .lock()
+        .unwrap()
+        .contains(&"Ctrl+Alt+Super+1".to_string()));
+    let this = MuteArgs {
+        call_id: None,
+        scope: MuteScope::ThisCall,
+    };
+    let muted = r.core.copilot_mute(&menu_bar(), this).await.unwrap();
+    assert!(!muted.card_keys.registered);
+    assert!(
+        !r.keys
+            .0
+            .lock()
+            .unwrap()
+            .contains(&"Ctrl+Alt+Super+1".to_string()),
+        "released while muted; the app hotkeys stay"
+    );
+    let off = MuteArgs {
+        call_id: None,
+        scope: MuteScope::Off,
+    };
+    assert!(
+        r.core
+            .copilot_mute(&menu_bar(), off)
+            .await
+            .unwrap()
+            .card_keys
+            .registered
+    );
+    r.confirmed(0, "Who signs off the scope?");
+    settle(500).await;
+    assert_eq!(r.cards().len(), 1);
+    let pinned = r.core.hotkey_pressed("Ctrl+Alt+Super+1").await.unwrap();
+    assert_eq!(pinned["card"]["state"], "pinned", "{pinned}");
+    assert!(r.cards().is_empty());
 }
