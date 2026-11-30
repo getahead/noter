@@ -16,6 +16,10 @@
 .cw-strip__budget { color: var(--label-2); font-size: 12px; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
 .cw-strip__budget.is-warn { color: var(--warning); }
 .cw-cstrip__card { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; border-left: 1px solid var(--sep); padding-left: 10px; }
+/* FP-C2: the card line takes the room the state leaves, the number and kind keep theirs and the title gets the rest */
+.cw-cstrip__state:has(+ .cw-cstrip__card) { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
+.cw-cstrip__card { flex-basis: 0; }
+.cw-peek .cw-num { flex: none; }
 .cw-cstrip__card > [data-component] { min-width: 0; flex: 1 1 auto; }
 
 .cw-stack { display: grid; gap: 10px; }

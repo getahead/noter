@@ -1,7 +1,7 @@
 // The commands behind the Summary view. Each goes through `bridge.act`, so the control that sent it shows its own
 // busy and error state; results are held in `outputs-cache.ts`.
 import type { Bridge } from "../../app/bridge/bridge";
-import type { RegenerateArgs } from "../../core/bindings";
+import type { Rating, RegenerateArgs } from "../../core/bindings";
 import { t } from "../../i18n/format";
 import { summaryReadyNow } from "./outputs-logic";
 import { bodyOf, holdBody, holdOutputs, holdVersions } from "./outputs-cache";
@@ -97,3 +97,10 @@ export function announceSummaryOnce(announce: (event: { kind: "outputs_ready"; t
   // @cpt-end:cpt-noter-flow-ui-call-page-outputs-notification:p1:inst-visible
   return true;
 }
+
+/** The window store's key of a call's role reviews section. */
+export const reviewsKey = (callId: string) => `${callId}/role_reviews`;
+
+/** `role_review_rate`; `null` clears the rating. */
+export const rateReview = (bridge: Bridge, summaryId: string, rating: Rating | null) =>
+  bridge.act(`review:rate:${summaryId}`, "role_review_rate", () => bridge.core.roleReviewRate({ summary_id: summaryId, rating }));

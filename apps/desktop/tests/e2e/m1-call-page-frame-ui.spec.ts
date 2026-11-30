@@ -72,14 +72,14 @@ const openMore = async (page: Page) => {
 
 test.describe("cpt-noter-flow-ui-call-page-frame-open", () => {
   test("UI — happy path: the page shows title, subtitle, the Transcript and History views, Call info docked and the stored transcript", async ({ page }) => {
-    await openWindow(page, "main", { world: quiet() });
+    await openWindow(page, "main", { world: (w) => (quiet()(w), W.copilotOff(w)) });
     await openCall(page);
     await expect(toolbar(page)).toContainText(/52 min · Dmitri S\., Oleg M\., You/);
     await expect(button(page, /^Back$/)).toBeEnabled();
     await expect(toolbar(page).getByText("Transcript", { exact: true })).toBeVisible(); // the view control lists what is delivered
     await expect(toolbar(page).getByText("History", { exact: true })).toBeVisible(); // delivered by history-undo (M2)
     await expect(toolbar(page).getByText("Summary", { exact: true })).toBeVisible(); // M2: Call page outputs
-    await expect(toolbar(page).getByText("Agent Reviews", { exact: true })).toHaveCount(0);
+    await expect(toolbar(page).getByText("Agent Reviews", { exact: true })).toHaveCount(0); // offered while the copilot flag is on (m4-copilot-ui covers it on)
     await expect(toolbar(page).getByRole("button", { name: "Share" })).toBeVisible(); // placeholder until M2
     await expect(button(page, /^(Hide|Show) Inspector/)).toBeVisible();
 

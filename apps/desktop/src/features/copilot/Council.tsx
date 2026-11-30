@@ -387,7 +387,8 @@ export function CardStack({ bridge, c, variant, capacity, now, held: panelKey, a
       {c.surface === "SENSITIVE_OFF" || c.surface === "NO_RUNTIME" ? (
         <div className="cw-stack__listen np-muted">{c.banner?.text}</div>
       ) : (
-        !cards.length && (
+        // a budget-paused copilot is not listening (its banner says so); a muted one keeps the line (inst-mute-view)
+        !cards.length && c.surface !== "BUDGET_PAUSED" && (
           <div className="cw-stack__listen np-muted">
             <Icon name="wave" size={14} />
             <span>{t("copilot.listening")}</span>

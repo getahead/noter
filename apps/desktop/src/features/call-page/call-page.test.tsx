@@ -98,9 +98,9 @@ describe("CallToolbar", () => {
     expect(html).toContain(fake.world.calls.find((c) => c.id === id)!.title);
     expect(html).toContain("Transcript");
     expect(html).toContain("Summary"); // registered by register.tsx (call-page-outputs)
-    for (const later of ["Agent Reviews", "History"]) expect(html).not.toContain(later);
+    for (const later of ["History"]) expect(html).not.toContain(later);
     expect(html).toContain("Hide Inspector");
-    expect(registeredViews()).toEqual(["transcript", "summary"]);
+    expect(registeredViews()).toEqual(["transcript", "summary", "agent_reviews"]);
   });
 
   it("at Narrow width the view control is a pop-up button with the same views", async () => {

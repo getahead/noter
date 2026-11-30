@@ -88,7 +88,7 @@ Success criteria: at most three numbered cards, no replacement under the pointer
 
 ### Read and hold council cards
 
-- [ ] `p5` - **ID**: `cpt-noter-flow-ui-copilot-read-cards`
+- [x] `p5` - **ID**: `cpt-noter-flow-ui-copilot-read-cards`
 
 **Actor**: Primary user
 
@@ -114,7 +114,7 @@ Success criteria: at most three numbered cards, no replacement under the pointer
 9. [x] - `p1` - User copies an Answer; UI: copy plain text and show **Copied** for 2 s; a source opens the existing evidence preview without moving focus to the main window - `inst-copy-source`
 10. [x] - `p1` - User opens the agent badge menu; **Mute Architect for This Call** calls `copilot_mute_agent` with wanted muted true; **Open Agent Settings** navigates to Agents with that agent selected - `inst-agent-menu`
 11. [x] - `p1` - User opens **Earlier cards**; UI: read-only cards with outcomes and a separate **Pin** action, using the pin flow and the contract limitation in section 7 - `inst-earlier`
-12. [ ] - `p1` - User opens Call page › **Agent Reviews**; UI: reuse the read-only card and static badge for **Cards from this call**, from core-owned stored data; section 7 records the missing read path - `inst-stored`
+12. [x] - `p1` - User opens Call page › **Agent Reviews**; UI: reuse the read-only card and static badge for **Cards from this call**, from core-owned stored data; section 7 records the missing read path - `inst-stored`
 13. [x] - `p1` - **RETURN** a live or stored card surface with its source and outcome - `inst-return-read`
 
 ### Pin, dismiss and undo a card
