@@ -80,7 +80,7 @@ test.describe("agents ui: registry and editor", () => {
     await expect(runtime.locator("optgroup")).toHaveCount(3);
     await expect(runtime.locator("option", { hasText: "Codex · Codex key — not connected" })).toBeDisabled();
     await runtime.selectOption("local");
-    await expect.poll(async () => (await sent(page, "agent_update")).at(-1)).toMatchObject({ agent_id: "agt_designer", patch: { runtime: "local", model: "qwen3:8b" } });
+    await expect.poll(async () => (await sent(page, "agent_update")).at(-1)).toMatchObject({ agent_id: "agt_designer", patch: { runtime: "local", model: expect.any(String) } }); // the runtime's first model, which differs by core
     await expect(page.getByText("Designer now runs on Local model · Ollama")).toBeVisible();
   });
 
