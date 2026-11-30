@@ -98,6 +98,55 @@ impl Core {
     }
     // @cpt-end:cpt-noter-flow-core-postcall-edit:p1:inst-edit-get
 
+    /// `role_review_rate`: the user's rating of one agent's review, like a card's: not undoable,
+    /// published with its section, counted in the agent's useful share.
+    pub(crate) fn rate_role_review(
+        &self,
+        ctx: &CommandCtx,
+        args: RoleReviewRateArgs,
+    ) -> Result<RoleReview, CoreError> {
+        // @cpt-begin:cpt-noter-algo-core-agents-effective:p1:inst-review-rate
+        let id = args.summary_id.as_str().to_owned();
+        let call: Option<String> = self.store().read(move |c| {
+            c.query_row(
+                "SELECT call_id FROM summaries WHERE id = ?1 AND kind = 'role_reviews'
+                   AND agent_id IS NOT NULL",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()
+        })?;
+        let call = CallId::new(call.ok_or_else(|| not_found("role review"))?);
+        let mutation = Mutation {
+            entity_type: "summary",
+            table: "summaries",
+            id: args.summary_id.0.clone(),
+            base_rev: None,
+            bump_rev: false,
+            values: vec![(
+                "rating",
+                args.rating
+                    .map_or(serde_json::Value::Null, |r| json!(text_of(&r))),
+            )],
+        };
+        let mut meta = self.change_meta(ctx, "Rated a role review".into(), "role_review_rate");
+        meta.undoable = false;
+        self.store().write(mutation, meta)?;
+        let section = self.section_now(&call, SectionKind::RoleReviews)?;
+        let review = section
+            .reviews
+            .iter()
+            .find(|r| r.summary_id == args.summary_id)
+            .cloned()
+            .ok_or_else(|| not_found("role review"))?;
+        self.emit_entity_changed(&EntityChanged::Section {
+            call_id: call,
+            section,
+        });
+        Ok(review)
+        // @cpt-end:cpt-noter-algo-core-agents-effective:p1:inst-review-rate
+    }
+
     pub(super) fn section_now(
         &self,
         call: &CallId,

@@ -1247,6 +1247,14 @@ impl CoreApi for Core {
         self.ack_switch_off(ctx, args)
     }
 
+    async fn role_review_rate(
+        &self,
+        ctx: &CommandCtx,
+        args: RoleReviewRateArgs,
+    ) -> Result<RoleReview, CoreError> {
+        self.rate_role_review(ctx, args)
+    }
+
     async fn council_set_mode(
         &self,
         ctx: &CommandCtx,

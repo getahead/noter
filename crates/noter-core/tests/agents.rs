@@ -1269,4 +1269,66 @@ async fn after_a_call_each_eligible_agent_writes_its_role_review_last() {
     assert!(review.writer.skill_version.starts_with("role-"));
     assert!(!review.body_md.is_empty());
     assert_eq!(outputs.status, OutputsStatus::Ready);
+    assert_eq!(review.rating, None);
+    assert_eq!(agent(&w, "agt_architect").await.stats.useful_share, None);
+
+    // Rating a review: stored, read back with the section, counted in the agent's share.
+    let rate = |rating: Option<Rating>| RoleReviewRateArgs {
+        summary_id: review.summary_id.clone(),
+        rating,
+    };
+    let up = w
+        .core
+        .role_review_rate(&main(), rate(Some(Rating::Up)))
+        .await
+        .unwrap();
+    assert_eq!(
+        (up.rating, up.agent.id.as_str()),
+        (Some(Rating::Up), "agt_architect")
+    );
+    assert!(w
+        .events
+        .named(event_names::ENTITY_CHANGED)
+        .iter()
+        .any(|e| e["type"] == "section" && e["section"]["reviews"][0]["rating"] == "up"));
+    assert_eq!(
+        agent(&w, "agt_architect").await.stats.useful_share,
+        Some(1.0)
+    );
+    w.core
+        .role_review_rate(&main(), rate(Some(Rating::Down)))
+        .await
+        .unwrap();
+    assert_eq!(
+        agent(&w, "agt_architect").await.stats.useful_share,
+        Some(0.0)
+    );
+    let cleared = w.core.role_review_rate(&main(), rate(None)).await.unwrap();
+    assert_eq!(cleared.rating, None);
+    assert_eq!(agent(&w, "agt_architect").await.stats.useful_share, None);
+    let outputs = w
+        .core
+        .outputs_get(
+            &main(),
+            CallIdArgs {
+                call_id: CallId::new("call_rev"),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(outputs.sections.last().unwrap().reviews[0].rating, None);
+    // Only a role review can be rated.
+    let summary = outputs.sections[0].summary_id.clone().unwrap();
+    let not_review = w
+        .core
+        .role_review_rate(
+            &main(),
+            RoleReviewRateArgs {
+                summary_id: summary,
+                rating: Some(Rating::Up),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(not_review.code, ErrorCode::NotFound);
 }
