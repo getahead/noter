@@ -1549,6 +1549,31 @@ impl Core {
         Ok(())
     }
 
+    /// Harness: the clock jumped (`harness.advance_clock`): due cards expire and a mute whose
+    /// time passed is lifted now, as their timers would at that time.
+    #[cfg(feature = "harness")]
+    pub(crate) fn copilot_clock_moved(&self) {
+        let call = lock(&self.copilot.live).as_ref().map(|l| l.call_id.clone());
+        if let Some(call) = call {
+            let _ = self.expire_due(&call);
+            self.copilot_privacy_changed();
+        }
+    }
+
+    /// Harness: an unsolicited tick starts now, as a signal in a confirmed line would start it.
+    #[cfg(feature = "harness")]
+    pub(crate) fn copilot_signal(&self) -> Result<(), CoreError> {
+        let now = self.deps.clock.now().0;
+        self.with_live(None, |core, live| {
+            let trigger = Trigger {
+                cause: Cause::Signal { speculative: None },
+                at_ms: now,
+            };
+            core.copilot_trigger(live, trigger);
+            Ok(())
+        })
+    }
+
     /// The privacy, degraded set or copilot settings changed: the whole status is sent again.
     pub(crate) fn copilot_privacy_changed(&self) {
         let mut slot = lock(&self.copilot.live);

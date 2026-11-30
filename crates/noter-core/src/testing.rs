@@ -417,3 +417,13 @@ pub fn seed_cards(
 pub fn card_keys_registered(core: &Core, call: &noter_protocol::CallId) -> bool {
     core.copilot_keys_call().as_ref() == Some(call)
 }
+
+/// The clock jumped: due cards expire and an elapsed mute is lifted now.
+pub fn copilot_clock_moved(core: &Core) {
+    core.copilot_clock_moved();
+}
+
+/// Starts an unsolicited copilot tick on the live call now.
+pub fn copilot_signal(core: &Core) -> Result<(), CoreError> {
+    core.copilot_signal()
+}

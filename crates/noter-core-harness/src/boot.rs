@@ -1375,6 +1375,12 @@ impl Controls for Harness {
                     self.llm.answer_next(line).map_err(usage)?;
                     Ok(json!({}))
                 }
+                // `{}`: the live call's copilot starts an unsolicited tick now, as a signal in a
+                // confirmed line would (answer it with `llm_next` for skill `council-tick`).
+                "copilot_tick" => {
+                    noter_core::testing::copilot_signal(&self.core)?;
+                    Ok(json!({}))
+                }
                 // `{ window?, call_id, key, dismiss? }`: a card key (1–3) pressed as `window`
                 // (call-screen when unset): `{ outcome: pinned | dismissed | no_card, mutation }`,
                 // or null while the card keys are not registered (muted, hidden, copilot off).
@@ -1499,6 +1505,8 @@ impl Controls for Harness {
                         )
                     })?;
                     self.skew.fetch_add(ms, Ordering::SeqCst);
+                    // What a timer due by now would have done: cards expire, a mute lifts.
+                    noter_core::testing::copilot_clock_moved(&self.core);
                     Ok(json!({ "now": self.clock.now().0 }))
                 }
                 // `{ locked }`: the Keychain stand-in fails every access while locked.

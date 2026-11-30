@@ -630,6 +630,64 @@ async fn a_scripted_tick_answers_catch_up_on_the_real_core() {
     r.finish().await;
 }
 
+// cpt-noter-seq-call-screen-read-copilot-state: moving the clock past the 90 s display time
+// expires the cards now, and harness.copilot_tick starts an unsolicited tick the script answers.
+#[tokio::test]
+async fn the_clock_expires_cards_and_a_tick_starts_on_request() {
+    let mut r = start().await;
+    let visible = |snap: &Value| snap["visible"].as_array().map_or(0, Vec::len);
+    let before = r
+        .channel(
+            "call-screen",
+            "cards_subscribe",
+            json!({ "call_id": "call_live" }),
+        )
+        .await;
+    assert!(visible(&before) > 0, "{before}");
+    r.ok("main", "harness.advance_clock", json!({ "ms": 91_000 }))
+        .await;
+    let after = r
+        .channel(
+            "call-screen",
+            "cards_subscribe",
+            json!({ "call_id": "call_live" }),
+        )
+        .await;
+    assert_eq!(visible(&after), 0, "{after}");
+    let card = json!({
+        "agent": "agt_architect", "kind": "ask", "title": "Who signs off the drawer copy?",
+        "body": null, "source": "this_call", "evidence_segment_ids": ["trigger"],
+        "evidence_chunk_ids": [], "jira_key": null, "confidence": 0.9, "reason": "open",
+        "lang": "en"
+    });
+    r.ok(
+        "main",
+        "harness.llm_next",
+        json!({ "skill": "council-tick", "output": { "cards": [card] } }),
+    )
+    .await;
+    r.ok("main", "harness.copilot_tick", json!({})).await;
+    let mut titles = vec![];
+    for _ in 0..50 {
+        let snap = r
+            .channel(
+                "call-screen",
+                "cards_subscribe",
+                json!({ "call_id": "call_live" }),
+            )
+            .await;
+        titles = (snap["visible"].as_array().into_iter().flatten())
+            .filter_map(|c| c["title"].as_str().map(str::to_string))
+            .collect();
+        if !titles.is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(titles, vec!["Who signs off the drawer copy?".to_string()]);
+    r.finish().await;
+}
+
 #[tokio::test]
 async fn world_set_refuses_a_slice_no_service_owns_yet() {
     let mut r = start().await;
