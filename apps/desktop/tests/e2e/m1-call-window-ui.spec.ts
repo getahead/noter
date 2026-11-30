@@ -75,8 +75,8 @@ async function markMoment(page: Page): Promise<string[]> {
   return marks(page).allInnerTexts();
 }
 const keptMarks = (page: Page, before: string[]) => expect(marks(page)).toHaveText(before, { useInnerText: true });
-// The copilot-off layout of M1 (the fake's fixture has the flag on; the M4 council is m4-copilot-ui's).
-const copilotOff = (world: (w: Parameters<typeof W.idle>[0]) => void) => (w: Parameters<typeof W.idle>[0]) => (FAKE && W.copilotOff(w), world(w));
+// The copilot-off layout of M1 on both cores (world_set copilot.flag_on=false; the M4 council is m4-copilot-ui's).
+const copilotOff = (world: (w: Parameters<typeof W.idle>[0]) => void) => (w: Parameters<typeof W.idle>[0]) => (W.copilotOff(w), world(w));
 const startLive = (page: Page, world: (w: Parameters<typeof W.idle>[0]) => void = () => {}) => openWindow(page, "call-screen", { world: copilotOff(world) });
 
 test.describe("cpt-noter-seq-call-screen-recover-capture", () => {
