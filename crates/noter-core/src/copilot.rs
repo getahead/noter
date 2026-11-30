@@ -1524,6 +1524,22 @@ impl Core {
         }
     }
 
+    /// Harness seeding (`harness.world_set` copilot): the live copilot takes the status's budget,
+    /// mute and listening, then publishes it (switched to local comes from the degraded set). A
+    /// mute whose `until` has passed is lifted at once, as its timer would.
+    #[cfg(feature = "harness")]
+    pub(crate) fn seed_copilot_status(&self, wanted: &CopilotStatus) -> Result<(), CoreError> {
+        let mut slot = lock(&self.copilot.live);
+        if let Some(live) = slot.as_mut() {
+            live.cap_usd = wanted.budget.cap_usd;
+            live.spent_usd = f64::from(wanted.budget.spent_usd);
+            live.mute = wanted.muted.clone();
+            live.shown = !wanted.listening;
+            self.copilot_refresh(live);
+        }
+        Ok(())
+    }
+
     /// The privacy, degraded set or copilot settings changed: the whole status is sent again.
     pub(crate) fn copilot_privacy_changed(&self) {
         let mut slot = lock(&self.copilot.live);

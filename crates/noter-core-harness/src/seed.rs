@@ -157,6 +157,18 @@ impl Harness {
         // The launch read saw the accounts before the seeded settings and keys (issue 1139):
         // read again.
         noter_core::testing::refresh_accounts(&self.core).await;
+        // The copilot (M4) after the accounts read, so the live call's council sees them: its
+        // flag, its status fields and the live call's cards through the card half.
+        noter_core::testing::set_copilot_flag(&self.core, w.copilot.flag_on);
+        noter_core::testing::seed_copilot_status(&self.core, &w.copilot)?;
+        if let Some(live) = w.app.capture.call_id.as_ref() {
+            // Only the visible ones: earlier cards (expired, dismissed) have no admission path.
+            let cards: Vec<_> = (w.cards.iter())
+                .filter(|c| c.call_id == *live && c.number.is_some())
+                .cloned()
+                .collect();
+            noter_core::testing::seed_cards(&self.core, live, &cards)?;
+        }
         Ok(())
     }
 

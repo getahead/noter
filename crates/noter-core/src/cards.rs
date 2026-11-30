@@ -340,6 +340,14 @@ impl Core {
         lock(&self.cards.calls)
     }
 
+    /// Harness seeding (`harness.world_set` cards): the next unsolicited card is not rate limited.
+    #[cfg(feature = "harness")]
+    pub(crate) fn forget_card_rate(&self, call_id: &CallId) {
+        if let Some(stack) = self.stacks().get_mut(call_id.as_str()) {
+            stack.last_unsolicited = None;
+        }
+    }
+
     /// The call's start time and whether it records now; `None` when there is no such call.
     fn call_live(&self, call_id: &CallId) -> Result<Option<(i64, bool)>, CoreError> {
         let id = call_id.as_str().to_string();

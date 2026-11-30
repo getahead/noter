@@ -373,3 +373,42 @@ pub fn seed_agents(core: &Core, view: &noter_protocol::model::AgentsView) -> Res
 pub fn remove_skill_file(core: &Core, agent: &noter_protocol::AgentId) -> Result<(), CoreError> {
     core.remove_skill_file(agent)
 }
+
+/// Seeds the live copilot's status fields `harness.world_set` owns: budget, mute and listening
+/// (switched to local comes from the degraded set).
+pub fn seed_copilot_status(
+    core: &Core,
+    status: &noter_protocol::model::CopilotStatus,
+) -> Result<(), CoreError> {
+    core.seed_copilot_status(status)
+}
+
+/// Admits `cards` to the call's stack through the card half, oldest first, as one tick each and
+/// never rate limited; the card half assigns their ids and numbers.
+pub fn seed_cards(
+    core: &Core,
+    call_id: &noter_protocol::CallId,
+    cards: &[noter_protocol::model::CardView],
+) -> Result<(), CoreError> {
+    for card in cards.iter().rev() {
+        core.forget_card_rate(call_id);
+        let tick = crate::TickInfo {
+            tick_id: format!("tick_seed_{}", card.id.as_str()),
+            solicited: card.solicited,
+            trigger_at: core.deps.clock.now(),
+        };
+        let candidate = crate::TickCandidate {
+            kind: card.kind,
+            agent: card.agent.clone(),
+            title: card.title.clone(),
+            body: card.body.clone(),
+            provenance: card.provenance.clone(),
+            confidence: 0.9,
+            lang: card.lang.clone(),
+            embedding: None,
+            llm_run_id: None,
+        };
+        core.admit_cards(call_id, &tick, vec![candidate])?;
+    }
+    Ok(())
+}

@@ -472,31 +472,37 @@ async fn world_set_seeds_the_agents_and_a_skill_file_can_go_missing() {
 }
 
 // The copilot flag (M4): `copilot.flag_on` turns `features.copilot` on and off on the real
-// core; the rest of the copilot status stays the copilot's own.
+// core (the fixture world has it on); the rest of the copilot status stays the copilot's own.
 #[tokio::test]
 async fn world_set_turns_the_copilot_flag_on_and_off() {
     let mut r = start().await;
     let mut world = r.ok("main", "harness.world_get", json!({})).await;
-    assert_eq!(world["copilot"]["flag_on"], false, "off until the M4 gate");
-    assert_eq!(world["app"]["features"]["copilot"], false);
-    // Off while off: nothing to do (the M1 specs send it unconditionally).
+    assert_eq!(
+        world["copilot"]["flag_on"], true,
+        "the fixture world has the copilot on"
+    );
+    assert_eq!(world["app"]["features"]["copilot"], true);
+    // On while on: nothing to do.
     r.ok("main", "harness.world_set", json!({ "world": world }))
         .await;
+    world["copilot"]["flag_on"] = json!(false);
+    r.ok("main", "harness.world_set", json!({ "world": world }))
+        .await;
+    let snap = r.ok("main", "app_snapshot", json!({})).await;
+    assert_eq!(
+        snap["features"]["copilot"], false,
+        "the M1 specs turn it off"
+    );
+    let mut world = r.ok("main", "harness.world_get", json!({})).await;
+    assert_eq!(world["copilot"]["flag_on"], false);
     world["copilot"]["flag_on"] = json!(true);
     r.ok("main", "harness.world_set", json!({ "world": world }))
         .await;
     let snap = r.ok("main", "app_snapshot", json!({})).await;
     assert_eq!(snap["features"]["copilot"], true);
-    let mut world = r.ok("main", "harness.world_get", json!({})).await;
-    assert_eq!(world["copilot"]["flag_on"], true);
-    world["copilot"]["flag_on"] = json!(false);
-    r.ok("main", "harness.world_set", json!({ "world": world }))
-        .await;
-    let snap = r.ok("main", "app_snapshot", json!({})).await;
-    assert_eq!(snap["features"]["copilot"], false);
     // Any other copilot field is not the harness's to set yet.
     let mut world = r.ok("main", "harness.world_get", json!({})).await;
-    world["copilot"]["listening"] = json!(!world["copilot"]["listening"].as_bool().unwrap());
+    world["copilot"]["single_agent"] = json!(!world["copilot"]["single_agent"].as_bool().unwrap());
     let (set, events) = r
         .call("main", "harness.world_set", json!({ "world": world }))
         .await;
@@ -512,17 +518,59 @@ async fn world_set_turns_the_copilot_flag_on_and_off() {
     r.finish().await;
 }
 
+// cpt-noter-seq-call-screen-read-copilot-state, cpt-noter-seq-menu-bar-mute-copilot: the fixture's
+// visible cards are on the live call's stack, a card key pins one, and world_set sets the status
+// fields the stories read (budget at the cap, muted) and adds a card.
+#[tokio::test]
+async fn the_copilot_harness_controls_drive_the_real_core() {
+    let mut r = start().await;
+    let pinned = r
+        .ok(
+            "main",
+            "harness.card_key",
+            json!({ "call_id": "call_live", "key": 1 }),
+        )
+        .await;
+    assert_eq!(pinned["card"]["state"], "pinned", "{pinned}");
+    let bad = r
+        .code(
+            "main",
+            "harness.card_key",
+            json!({ "call_id": "call_live", "key": 4 }),
+        )
+        .await;
+    assert_eq!(bad, "invalid_input");
+    let mut world = r.ok("main", "harness.world_get", json!({})).await;
+    world["copilot"]["budget"] =
+        json!({ "spent_usd": 1.0, "cap_usd": 1.0, "level": "paused", "on_account": false });
+    world["copilot"]["muted"] = json!({ "scope": { "type": "this_call" }, "until": null });
+    let mut card = world["cards"][0].clone();
+    card["id"] = json!("card_new");
+    card["title"] = json!("Who owns the rollout plan?");
+    world["cards"].as_array_mut().unwrap().push(card);
+    r.ok("main", "harness.world_set", json!({ "world": world }))
+        .await;
+    let copilot = r.ok("main", "app_snapshot", json!({})).await["copilot"].clone();
+    assert_eq!(copilot["budget"]["level"], "paused", "{copilot}");
+    assert_eq!(copilot["muted"]["scope"]["type"], "this_call");
+    assert_eq!(copilot["listening"], world["copilot"]["listening"]);
+    r.finish().await;
+}
+
 #[tokio::test]
 async fn world_set_refuses_a_slice_no_service_owns_yet() {
     let mut r = start().await;
     let mut world = r.ok("main", "harness.world_get", json!({})).await;
-    world["cards"] = json!([]);
+    world["proposals"] = json!([]);
     let (set, events) = r
         .call("main", "harness.world_set", json!({ "world": world }))
         .await;
     assert_eq!(set["error"]["code"], "not_implemented");
     assert!(
-        set["error"]["message"].as_str().unwrap().contains("cards"),
+        set["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("proposals"),
         "{set}"
     );
     assert!(

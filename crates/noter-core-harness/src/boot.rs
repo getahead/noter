@@ -837,10 +837,13 @@ impl Harness {
             .flatten()
             .all(|(key, value)| key == "topics" || current.get(key) == Some(value));
         let mut refused = vec![];
-        // Of the copilot status only its flag is the harness's to set (M4).
+        // Of the copilot status the harness sets the flag, budget, mute and listening (M4);
+        // the rest is the copilot's own.
         let unflagged = |w: &Value| {
             let mut c = w["copilot"].clone();
-            c["flag_on"] = Value::Null;
+            for field in COPILOT_FIELDS {
+                c[field] = Value::Null;
+            }
             c
         };
         if unflagged(&wanted) != unflagged(&current) {
@@ -864,6 +867,7 @@ impl Harness {
                         | "changes"
                         | "topics"
                         | "agents"
+                        | "cards"
                 )
             {
                 continue;
@@ -888,6 +892,24 @@ impl Harness {
         self.write_setup(&wanted["app"]["setup"]).await?;
         if let Some(on) = wanted["copilot"]["flag_on"].as_bool() {
             noter_core::testing::set_copilot_flag(&self.core, on);
+        }
+        if wanted["copilot"] != current["copilot"] {
+            noter_core::testing::seed_copilot_status(&self.core, &parsed.copilot)?;
+        }
+        // New cards (an id the current world lacks) are admitted, which is how a scenario adds
+        // one; the card half numbers them.
+        let known: Vec<&Value> = current["cards"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|c| &c["id"])
+            .collect();
+        let added: Vec<_> = (parsed.cards.iter())
+            .filter(|c| !known.contains(&&Value::String(c.id.as_str().to_string())))
+            .cloned()
+            .collect();
+        for card in &added {
+            noter_core::testing::seed_cards(&self.core, &card.call_id, std::slice::from_ref(card))?;
         }
         // Compared with the last accepted world: the rows the core serves differ from the
         // fixture in the fields later features own (people, items).
@@ -1129,6 +1151,10 @@ fn parse<T: serde::de::DeserializeOwned>(args: Value, usage: &str) -> Result<T, 
     serde_json::from_value(args).map_err(|_| CoreError::new(ErrorCode::InvalidInput, usage))
 }
 
+/// Copilot status fields `world_set` applies to the live copilot.
+/// Switched to local is the degraded set's (`app.degraded`), which the copilot's mode follows.
+const COPILOT_FIELDS: [&str; 4] = ["flag_on", "budget", "muted", "listening"];
+
 /// App snapshot slices the harness can set on the M0 core; `window` is the caller's own and the
 /// version-only slices follow their owners.
 const OWNED_APP: &[&str] = &[
@@ -1141,6 +1167,8 @@ const OWNED_APP: &[&str] = &[
     "degraded",
     "detection",
     "privacy",
+    // The live copilot's status follows its own state: a world sets it through `copilot`.
+    "copilot",
 ];
 
 /// A transcript line as the scripted engine reports it.
@@ -1346,6 +1374,33 @@ impl Controls for Harness {
                     line["on"] = skill;
                     self.llm.answer_next(line).map_err(usage)?;
                     Ok(json!({}))
+                }
+                // `{ window?, call_id, key, dismiss? }`: a card key (1–3) as `window` (call_screen
+                // when unset) presses it; answers the card mutation, or null with no such card.
+                "card_key" => {
+                    let usage = || {
+                        CoreError::new(
+                            ErrorCode::InvalidInput,
+                            "harness.card_key needs { window?, call_id, key: 1-3, dismiss? }",
+                        )
+                    };
+                    let window: WindowLabel = match args.get("window") {
+                        Some(w) => serde_json::from_value(w.clone()).map_err(|_| usage())?,
+                        None => WindowLabel::CallScreen,
+                    };
+                    let call = args["call_id"].as_str().ok_or_else(usage)?;
+                    let key = args["key"]
+                        .as_u64()
+                        .filter(|k| (1..=3).contains(k))
+                        .ok_or_else(usage)?;
+                    let ctx = CommandCtx {
+                        caller: Caller::Window { label: window },
+                    };
+                    let dismiss = args["dismiss"].as_bool().unwrap_or(false);
+                    let done = self
+                        .core
+                        .card_key(&ctx, &CallId::new(call), key as u8, dismiss)?;
+                    Ok(to_json(&done))
                 }
                 // `{ on, progress? }`: while on, search and Ask run keyword-only at rebuild
                 // `progress` (0 to 1; 0 when unset); off, the indexes are checked and rebuilt as
