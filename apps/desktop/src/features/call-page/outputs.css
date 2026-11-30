@@ -29,3 +29,4 @@
 .pc-tags { display: flex; flex-direction: column; gap: 6px; }
 .pc-tags__field { width: 100%; box-sizing: border-box; }
 .pc-export-done { font-size: 11px; color: var(--text-secondary, inherit); white-space: nowrap; }
+.pc-cards { display: grid; gap: 8px; }

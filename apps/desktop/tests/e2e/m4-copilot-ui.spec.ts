@@ -10,7 +10,8 @@ import type { Page } from "@playwright/test";
 import type { World } from "../support/scenario";
 import * as W from "../support/world-presets";
 import { openWindow, type Steer } from "./support/app";
-import { sent } from "./support/call-page";
+import { sent, windowReady } from "./support/call-page";
+import * as O from "./support/outputs-world";
 import { expect, test } from "./support/fixtures";
 
 const FAKE = process.env.NOTER_CORE !== "stdio";
@@ -160,6 +161,20 @@ test.describe("copilot ui — catch up and ask (call-screen-catch-up)", () => {
   });
 });
 
+test.describe("copilot ui — Ask About This Call from the menu bar (call-screen-catch-up)", () => {
+  test("UI — other path: nav:request call_ask opens and focuses the Ask field (CS-R4b), once per request", async ({ page }) => {
+    if (!FAKE) return; // the navigation is the fake core's here; the native menu item is XCUITest's
+    const steer = await openCall(page);
+    const ask = page.getByRole("textbox", { name: "Ask about this call…" });
+    await expect(ask).toHaveCount(0);
+    await steer.invoke("window_navigate", { target: { type: "call_ask" } });
+    await expect(ask).toBeFocused();
+    await page.getByRole("heading", { level: 2 }).first().click(); // focus leaves; a second request brings it back
+    await steer.invoke("window_navigate", { target: { type: "call_ask" } });
+    await expect(ask).toBeFocused();
+  });
+});
+
 test.describe("copilot ui — read the copilot state (call-screen-read-copilot-state)", () => {
   test("UI — happy path: the strip shows the budget, and a paused budget offers Raise Cap to $2.00", async ({ page }) => {
     if (!FAKE) return; // the copilot is the fake world\'s here; qa\'s m4-copilot-loop.spec.ts proves the real core
@@ -168,6 +183,8 @@ test.describe("copilot ui — read the copilot state (call-screen-read-copilot-s
     });
     await expect(strip(page)).toContainText("Budget $1.00 of $1.00");
     await expect(column(page)).toContainText("Copilot paused: budget");
+    // a paused copilot is not listening (the owner's call); a muted one keeps its line (spec inst-mute-view)
+    await expect(stack(page)).not.toContainText("Listening");
     await button(page, "Raise Cap to $2.00").click();
     await expect.poll(() => sent(page, "copilot_raise_budget")).toEqual([{ ...live, cap_usd: 2 }]);
     await expect(strip(page)).toContainText("Cap raised to $2.00 for this call");
@@ -291,7 +308,80 @@ test.describe("copilot ui — the collapsed strip card line (floating-panel-coll
     await steer.invoke("window_set_collapsed", { collapsed: true }, "call-screen");
     const line = page.locator('[data-region="FP-C2"]');
     await expect(line.locator('[data-variant="peek"]')).toContainText("On 2 Oct");
+    // FP-C2: the number and the kind keep their room; the title takes what is left
+    const room = await line.evaluate((el) => {
+      const w = (sel: string) => el.querySelector<HTMLElement>(sel)!;
+      const kind = w(".cw-peek__kind"), num = w(".cw-num"), text = w(".cw-peek__text");
+      return { kindClipped: kind.scrollWidth > kind.clientWidth, numWidth: num.getBoundingClientRect().width, textRoom: text.clientWidth };
+    });
+    expect(room.kindClipped).toBe(false);
+    expect(room.numWidth).toBeGreaterThanOrEqual(20);
+    expect(room.textRoom).toBeGreaterThan(80);
     await line.getByRole("button", { name: "Pin" }).click();
     await expect.poll(() => sent(page, "card_pin")).toEqual([{ card_id: "card_1" }]);
+  });
+});
+
+test.describe("copilot ui — Agent Reviews (call-page-agent-reviews)", () => {
+  const reviewOf = (w: World, id: string, name: string) => ({
+    agent: { ...w.agents.agents[0]!, id: `ag_${id}`, name } as never, summary_id: id, rev: 1, body_md: `${name} reads the call: five sentences.`, user_edited: false, rating: null,
+    writer: { runtime: "claude_api_key", model: "Sonnet", skill: "architect.md", skill_version: "v2", generated_at: Date.now(), from_pass: "live" } as never,
+  });
+  async function openReviews(page: Page, flagOn = true) {
+    const steer = await openWindow(page, "main", {
+      world: (w) => {
+        O.written(w);
+        const section = { ...O.sectionOf(w, "summary"), kind: "role_reviews" as const, summary_id: null, rev: null, body_md: null, reviews: [reviewOf(w, "sum_arch", "Architect"), reviewOf(w, "sum_old", "Retired agent")] };
+        O.outputsOf(w).sections.push(section);
+        const states = ["pinned", "dismissed", "expired"] as const;
+        w.cards = w.cards.slice(0, 3).map((c, i) => ({ ...c, id: `card_past_${i}`, call_id: W.PAST_CALL, number: null, state: states[i]! }));
+        w.copilot.flag_on = flagOn;
+        if (w.app.copilot) w.app.copilot.flag_on = flagOn;
+      },
+    });
+    await windowReady(page);
+    await steer.invoke("window_navigate", { target: { type: "call_page", call_id: W.PAST_CALL, tab: "agent_reviews" } });
+    return steer;
+  }
+
+  test("UI — happy path: every stored review, with its meta line, then the call's cards read-only with their outcome", async ({ page }) => {
+    if (!FAKE) return; // the fake world's reviews and cards; the real core's are qa's
+    await openReviews(page);
+    const view = page.locator('[data-region="PC-R7"]');
+    await expect(view.getByRole("region", { name: "Architect" })).toContainText("Claude Code · Sonnet · skill architect.md v2");
+    await expect(view.getByRole("region", { name: "Retired agent" })).toBeVisible();
+    const cards = view.getByRole("region", { name: "Cards from this call" });
+    await expect(cards.locator('[data-component="cpt-noter-component-ui-copilot-card"]')).toHaveCount(3);
+    await expect(cards).toContainText("Pinned");
+    await expect(cards).toContainText("Dismissed");
+    await expect(cards).toContainText("Expired");
+    await expect(cards.getByRole("button", { name: "Pin", exact: true })).toHaveCount(0); // read-only: no live action
+    await expect(cards.locator(".cw-num")).toHaveCount(0);
+  });
+
+  test("UI — other path: Useful sends role_review_rate for that review, a second press clears it", async ({ page }) => {
+    if (!FAKE) return;
+    await openReviews(page);
+    const mine = page.getByRole("region", { name: "Architect" });
+    await mine.getByRole("button", { name: "Useful", exact: true }).click();
+    await expect.poll(() => sent(page, "role_review_rate")).toEqual([{ summary_id: "sum_arch", rating: "up" }]);
+    await expect(mine.getByRole("button", { name: "Useful", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await mine.getByRole("button", { name: "Useful", exact: true }).click();
+    await expect.poll(() => sent(page, "role_review_rate")).toHaveLength(2);
+    await expect(mine.getByRole("button", { name: "Useful", exact: true })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  test("UI — other path: the stored call's cards are read with cards_subscribe from the main window", async ({ page }) => {
+    if (!FAKE) return;
+    await openReviews(page);
+    await expect.poll(async () => (await sent(page, "cards_subscribe")).every((a) => a.call_id === W.PAST_CALL)).toBe(true);
+    expect((await sent(page, "cards_subscribe")).length).toBeGreaterThan(0);
+  });
+
+  test("UI — empty path: with the copilot flag off the view control has no Agent Reviews", async ({ page }) => {
+    if (!FAKE) return;
+    await openReviews(page, false);
+    await expect(page.locator('[data-region="PC-R1"]').getByRole("tab", { name: "Summary" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Agent Reviews" })).toHaveCount(0);
   });
 });

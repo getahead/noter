@@ -1,6 +1,7 @@
 // Registers the call page with the shell: the Library routes that name a call (`call:<id>:<tab>`) show it, with its
 // own toolbar (PC-R1), banner slot (PC-R2) and Call info docked in the inspector slot (PC-R4).
 import { registerPage } from "../shell/pages";
+import { AgentReviewsView } from "./AgentReviewsView";
 import { CallBanners } from "./CallBanners";
 import { CallInfo } from "./CallInfo";
 import { CallPage } from "./CallPage";
@@ -14,6 +15,8 @@ const at = (key: string) => parseCallKey(key)!;
 
 // Summary (call-page-outputs) registers its view with the page body seam; the page draws it for the `summary` tab.
 views.summary = ({ bridge, callId }) => <OutputsView bridge={bridge} callId={callId} />;
+// Agent Reviews (copilot) registers its view the same way; `useViews` offers it while the copilot flag is on.
+views.agent_reviews = ({ bridge, callId }) => <AgentReviewsView bridge={bridge} callId={callId} />;
 
 registerPage(
   "library",

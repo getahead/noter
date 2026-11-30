@@ -16,7 +16,7 @@ import { deleteCall, openCallPage, pageKey, readCall, readKey, reportView } from
 import { holdDeleteError, useDeleteError, useExtras } from "./cache";
 import { loadOutputs } from "./outputs-actions";
 import { callViews, pageState } from "./logic";
-import { registeredViews, views } from "./views";
+import { useViews, views } from "./views";
 import "./call-page.css";
 import "./outputs.css";
 
@@ -26,6 +26,7 @@ export function CallPage({ bridge, callId, span, tab = "transcript" }: { bridge:
   // @cpt-begin:cpt-noter-state-ui-call-page-frame-page:p1:inst-ready-ready
   // entity:changed replaces the stored call (title, type, sensitivity, audio): the page draws again from it
   const call = useWindow(bridge, (s) => s.entities.call[callId]);
+  const offered = useViews(bridge);
   // @cpt-end:cpt-noter-state-ui-call-page-frame-page:p1:inst-ready-ready
   const read = useWindow(bridge, (s) => s.commands[readKey(callId)]);
   const prefs = useWindow(bridge, (s) => s.app?.prefs);
@@ -83,7 +84,7 @@ export function CallPage({ bridge, callId, span, tab = "transcript" }: { bridge:
   if (state === "LOADING") return skeleton ? <Skeleton /> : null;
   // @cpt-end:cpt-noter-state-ui-call-page-frame-page:p1:inst-loading-ready
 
-  const view = callViews(registeredViews(), tab).view;
+  const view = callViews(offered, tab).view;
   if (view !== "transcript" && call) return <div className={`pc pc--${view}`} data-state="ready">{views[view]!({ bridge, callId, callTitle: call.title })}</div>;
 
   // the page already read the call: the transcript asks the core for nothing more

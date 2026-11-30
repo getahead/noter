@@ -134,3 +134,6 @@ export function settledSince(outputs: Pick<CallOutputs, "call_id" | "sections">,
 
 /** Whether the view's newly settled sections include a ready Summary. */
 export const summaryReadyNow = (settled: string): boolean => settled.split(",").includes("summary:ready");
+
+/** An element id for a review's version menu (not text a user reads). */
+export const reviewVersionId = (summaryId: string): string => `pc-ver-${summaryId}`;

@@ -226,6 +226,16 @@ export function CallWindow({ bridge }: { bridge: Bridge }) {
   }, [bridge, solicited]);
   // @cpt-end:cpt-noter-flow-ui-copilot-catch-up-ask:p1:inst-temporary
   const [asking, setAsking] = useState(false);
+  // @cpt-begin:cpt-noter-flow-ui-copilot-catch-up-ask:p1:inst-ask-field
+  // `nav:request` call_ask (Ask About This Call in the menu bar): this window's Ask field opens and takes focus; each request counts once
+  const nav = useWindow(bridge, (s) => s.nav);
+  const [askSeq, setAskSeq] = useState(0);
+  useEffect(() => {
+    if (nav?.type !== "call_ask") return;
+    setAsking(true);
+    setAskSeq((n) => n + 1);
+  }, [nav]);
+  // @cpt-end:cpt-noter-flow-ui-copilot-catch-up-ask:p1:inst-ask-field
 
   // FP-R1: the title keeps 8 em; Move to Display 2, Collapse and the shield move into More, in that order, when it can't (issue 1186)
   const fpTitle = useRef<HTMLSpanElement>(null);
@@ -609,7 +619,7 @@ export function CallWindow({ bridge }: { bridge: Bridge }) {
                 </div>
                 <TranscriptBar tr={tr} variant="live" />
               </div>
-              {regions.has("CS-R4") && <CouncilColumn bridge={bridge} c={copilot} now={now} mode={councilMode} banner={copilotBannerEl} announce={announceCard} askKey={key("ask_about_call")} />}
+              {regions.has("CS-R4") && <CouncilColumn bridge={bridge} c={copilot} now={now} mode={councilMode} banner={copilotBannerEl} announce={announceCard} askKey={key("ask_about_call")} askSeq={askSeq} />}
             </div>
           </>
         )}
@@ -699,7 +709,7 @@ export function CallWindow({ bridge }: { bridge: Bridge }) {
                 {/* @cpt-end:cpt-noter-flow-ui-call-window-hide-for-presenting:p1:inst-if-warning */}
               </div>
             )}
-            {regions.has("FP-R4") && <FloatingCards bridge={bridge} c={copilot} asking={asking} onAsked={() => setAsking(false)} now={now} held={cw.key} announce={announceCard} />}
+            {regions.has("FP-R4") && <FloatingCards bridge={bridge} c={copilot} asking={asking} askSeq={askSeq} onAsked={() => setAsking(false)} now={now} held={cw.key} announce={announceCard} />}
             {council ? (
               <div className="fp-r5" data-region="FP-R5" aria-label={t("cw.transcript")}>
                 {replaying ? <TranscriptBar tr={tr} variant="tail" /> : <TranscriptLog tr={tr} variant="tail" tailLines={3} onNamed={(text) => setFeedback({ text, variant: "notice" })} />}

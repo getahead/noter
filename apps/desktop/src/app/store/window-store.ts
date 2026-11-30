@@ -488,8 +488,8 @@ function flushCards(
     }
     // @cpt-end:cpt-noter-algo-ui-copilot-card-stream:p1:inst-upsert
     // @cpt-begin:cpt-noter-state-ui-copilot-card:p1:inst-undo
-    // an undone dismiss comes back from Earlier cards to the stack
-    else if (e.type === "updated" && earlier.some((c) => c.id === e.card.id) && e.card.state !== "dismissed" && e.card.state !== "expired") {
+    // an undone dismiss comes back from Earlier cards to the stack; a pin does not (it is followed by removed{pinned})
+    else if (e.type === "updated" && earlier.some((c) => c.id === e.card.id) && e.card.state !== "dismissed" && e.card.state !== "expired" && e.card.state !== "pinned") {
       earlier = earlier.filter((c) => c.id !== e.card.id);
       visible = [e.card, ...visible];
     }

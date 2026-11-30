@@ -28,7 +28,7 @@ import { useOutputs } from "./outputs-cache";
 import { shareState } from "./share-logic";
 import { useTypes } from "./cache";
 import { useRegenerate } from "./RegenerateSheet";
-import { registeredViews } from "./views";
+import { useViews } from "./views";
 import { audioKept as keepsAudio, callViews, parseCallKey, subtitleOf, VIEW_LABEL } from "./logic";
 
 export function nativeItemReviewMenuState(focused: boolean, hasActionableSelection: boolean, pendingSuggestions: number) {
@@ -127,6 +127,7 @@ export function moreItems(call: CallRow, types: CallTypeInfo[], act: { rename: (
 export function CallToolbar({ route, bridge, base, inspectorOpen, onToggleInspector }: PageToolbarProps) {
   const at = parseCallKey(route.key)!;
   const call = useWindow(bridge, (s) => s.entities.call[at.callId]);
+  const offered = useViews(bridge);
   const outputs = useOutputs(at.callId);
   const prefs = useWindow(bridge, (s) => s.app?.prefs);
   const types = useTypes();
@@ -164,7 +165,7 @@ export function CallToolbar({ route, bridge, base, inspectorOpen, onToggleInspec
     return () => window.removeEventListener("shell:native-item-review", onMenuAction);
   }, [bridge, call, outputs]);
   const [menu, setMenu] = useState<HTMLElement | null>(null);
-  const { segments, view } = callViews(registeredViews(), at.tab);
+  const { segments, view } = callViews(offered, at.tab);
   const views = segments.map((v) => ({ value: v, label: t(VIEW_LABEL[v]) }));
   const openTab = (tab: string) => void bridge.core.windowNavigate({ target: { type: "call_page", call_id: at.callId, tab: tab as CallPageTab } });
   const title = call ? call.title : "";

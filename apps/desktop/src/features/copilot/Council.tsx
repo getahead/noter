@@ -387,7 +387,8 @@ export function CardStack({ bridge, c, variant, capacity, now, held: panelKey, a
       {c.surface === "SENSITIVE_OFF" || c.surface === "NO_RUNTIME" ? (
         <div className="cw-stack__listen np-muted">{c.banner?.text}</div>
       ) : (
-        !cards.length && (
+        // a budget-paused copilot is not listening (its banner says so); a muted one keeps the line (inst-mute-view)
+        !cards.length && c.surface !== "BUDGET_PAUSED" && (
           <div className="cw-stack__listen np-muted">
             <Icon name="wave" size={14} />
             <span>{t("copilot.listening")}</span>
@@ -420,10 +421,10 @@ export function CardStack({ bridge, c, variant, capacity, now, held: panelKey, a
 
 /** CS-R4b / FP-R4's Ask field: focused when it opens; Return sends a nonblank question; Esc closes it. */
 // @cpt-begin:cpt-noter-flow-ui-copilot-catch-up-ask:p1:inst-ask-field
-export function AskField({ c, onClose }: { c: Copilot; onClose: () => void }) {
+export function AskField({ c, onClose, focusKey = 0 }: { c: Copilot; onClose: () => void; /** Changes when another request for the field arrives (`call_ask`): it takes focus again. */ focusKey?: number }) {
   const [q, setQ] = useState("");
   const ref = useRef<HTMLSpanElement>(null);
-  useEffect(() => ref.current?.querySelector("input")?.focus(), []);
+  useEffect(() => ref.current?.querySelector("input")?.focus(), [focusKey]);
   return (
     <span
       ref={ref}
@@ -501,8 +502,10 @@ export function PinnedButton({ c }: { c: Copilot }) {
 }
 
 /** CS-R4: the dedicated layout's council column. */
-export function CouncilColumn({ bridge, c, now, mode, banner, announce, askKey }: { bridge: Bridge; c: Copilot; now: number; mode: ReactNode; banner: ReactNode; announce: (e: AnnounceEvent) => void; askKey?: string }) {
+export function CouncilColumn({ bridge, c, now, mode, banner, announce, askKey, askSeq = 0 }: { bridge: Bridge; c: Copilot; now: number; mode: ReactNode; banner: ReactNode; announce: (e: AnnounceEvent) => void; askKey?: string; askSeq?: number }) {
   const [asking, setAsking] = useState(false);
+  // a `call_ask` request (menu bar, Ask About This Call) opens the field
+  useEffect(() => { if (askSeq) setAsking(true); }, [askSeq]);
   const agents = c.status?.agents.length ?? 0;
   return (
     <div className="cs-right" data-region="CS-R4">
@@ -523,7 +526,7 @@ export function CouncilColumn({ bridge, c, now, mode, banner, announce, askKey }
       {/* @cpt-end:cpt-noter-flow-ui-copilot-read-cards:p1:inst-render */}
       {asking && (
         <div className="cs-r4b" data-region="CS-R4b">
-          <AskField c={c} onClose={() => setAsking(false)} />
+          <AskField c={c} onClose={() => setAsking(false)} focusKey={askSeq} />
         </div>
       )}
       {banner && (
@@ -588,7 +591,7 @@ export function CollapsedCardLine({ c }: { c: Copilot }) {
 }
 
 /** FP-R4: the floating layout's cards (and the Ask field), as many as the panel's height fits; it never grows. */
-export function FloatingCards({ bridge, c, asking, onAsked, now, held, announce }: { bridge: Bridge; c: Copilot; asking: boolean; onAsked: () => void; now: number; held: boolean; announce: (e: AnnounceEvent) => void }) {
+export function FloatingCards({ bridge, c, asking, askSeq = 0, onAsked, now, held, announce }: { bridge: Bridge; c: Copilot; asking: boolean; askSeq?: number; onAsked: () => void; now: number; held: boolean; announce: (e: AnnounceEvent) => void }) {
   const [height, setHeight] = useState(() => globalThis.innerHeight ?? 800);
   useEffect(() => {
     const onResize = () => setHeight(globalThis.innerHeight);
@@ -599,7 +602,7 @@ export function FloatingCards({ bridge, c, asking, onAsked, now, held, announce 
     <div className="fp-r4" data-region="FP-R4" aria-label={t("copilot.cards_region")}>
       {asking && (
         <div className="fp-ask">
-          <AskField c={c} onClose={onAsked} />
+          <AskField c={c} onClose={onAsked} focusKey={askSeq} />
         </div>
       )}
       <CardStack bridge={bridge} c={c} variant="compact" capacity={floatingCapacity(height)} now={now} held={held} announce={announce} />
