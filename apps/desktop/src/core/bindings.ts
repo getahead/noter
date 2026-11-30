@@ -2457,7 +2457,12 @@ export type NavTarget = { type: "today" } |
 /**  Privacy opened from a call's **What left this Mac** link: the audit starts on this call. */
 call_id?: CallId | null } | { type: "first_run"; step?: SetupStep | null } | 
 /**  The **Delete Old Audio…** sheet over the main window's current page (D-17). */
-{ type: "delete_old_audio" };
+{ type: "delete_old_audio" } | 
+/**
+ *  The call screen with its Ask field focused: **Ask About This Call…** in the menu bar and
+ *  ⌃⌥⌘A. The core shows the call window; the main window ignores it.
+ */
+{ type: "call_ask" };
 
 export type NavigateArgs = {
 	target?: NavTarget | null,
@@ -3992,7 +3997,7 @@ export type WriterInfo = {
 // ───────────────────────── contract surface ─────────────────────────
 
 // @cpt-interface:cpt-noter-interface-ui-core-ipc:p1
-export const CONTRACT_VERSION = "2.43";
+export const CONTRACT_VERSION = "2.44";
 
 export type Result<T, E = CoreError> = { status: "ok"; data: T } | { status: "error"; error: E };
 

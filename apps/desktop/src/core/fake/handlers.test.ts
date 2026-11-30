@@ -604,6 +604,14 @@ describe("fake core council modes", () => {
 });
 
 describe("fake core cards", () => {
+  it("asks the call screen to focus Ask with the call_ask navigation target", async () => {
+    const fake = core("call-screen");
+    const heard: unknown[] = [];
+    await fake.listen("nav:request", (p) => void heard.push(p));
+    await fake.invoke("window_navigate", { target: { type: "call_ask" } });
+    expect(heard).toEqual([{ type: "call_ask" }]);
+  });
+
   it("carries the card-key modifiers in the copilot status when the setting changes", async () => {
     const fake = core("settings");
     const heard: CopilotStatus[] = [];
