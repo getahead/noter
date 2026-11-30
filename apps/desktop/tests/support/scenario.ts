@@ -16,6 +16,7 @@
 
 import {
   createCore,
+  type AccountProvider,
   type ChannelCommand,
   type CommandName,
   type Core,
@@ -62,6 +63,10 @@ export const HARNESS_CONTROLS = {
   setOutputRoute: "harness.set_output_route",
   /** `{ mb }` → the free disk changes; the core sends `env:changed`. */
   setFreeDisk: "harness.set_free_disk",
+  /** `{ tool, installed, path, version, identity?, … }` → the call tool on this Mac (installed, signed in as `identity`). */
+  accountCli: "harness.account_cli",
+  /** `{ agent_id }` → that agent's SKILL.md is deleted; `agent_skill_get` reports `missing`. */
+  agentSkillMissing: "harness.agent_skill_missing",
 } as const;
 
 /** An engine event as the engine sends it (`noter_protocol::engine::EngineEvent`, tagged by `type`). */
@@ -101,6 +106,10 @@ export interface Scenario {
   setOutputRoute(route: OutputRoute, outputDevice: OutputDeviceInfo | null): Promise<void>;
   /** The free disk changes. */
   setFreeDisk(mb: number): Promise<void>;
+  /** The provider's call tool is installed on this Mac and signed in as `identity` (Use This Account then needs no browser). */
+  signedInCli(provider: AccountProvider, identity: { email: string; plan: string }): Promise<void>;
+  /** The agent's role skill file is gone from disk. */
+  skillMissing(agentId: string): Promise<void>;
   dispose(): Promise<void>;
 }
 
@@ -145,6 +154,8 @@ abstract class BaseScenario implements Scenario {
   abstract surfaces(): Promise<string[] | null>;
   abstract setOutputRoute(route: OutputRoute, outputDevice: OutputDeviceInfo | null): Promise<void>;
   abstract setFreeDisk(mb: number): Promise<void>;
+  abstract signedInCli(provider: AccountProvider, identity: { email: string; plan: string }): Promise<void>;
+  abstract skillMissing(agentId: string): Promise<void>;
   protected abstract close(): Promise<void>;
 
   core(window: WindowLabel): Core {
@@ -246,6 +257,18 @@ class FakeScenario extends BaseScenario {
     await this.change((w) => (w.app.environment.disk_free_mb = mb));
   }
 
+  // The fake signs in as its own fixture identity; installing the tool is what Use This Account needs.
+  async signedInCli(provider: AccountProvider): Promise<void> {
+    await this.change((w) => {
+      const cli = w.app.accounts.accounts.find((a) => a.provider === provider)!.cli;
+      Object.assign(cli, { installed: true, supported: true, path: `/opt/homebrew/bin/${cli.tool}`, version: cli.tested });
+    });
+  }
+
+  async skillMissing(agentId: string): Promise<void> {
+    (this.root.handlerState as { missingSkills?: Set<string> }).missingSkills?.add(agentId);
+  }
+
   protected async close(): Promise<void> {
     this.all.forEach((f) => f.dispose());
   }
@@ -325,6 +348,17 @@ class StdioScenario extends BaseScenario {
   async setFreeDisk(mb: number): Promise<void> {
     await this.ready;
     await this.control(HARNESS_CONTROLS.setFreeDisk, { mb });
+  }
+
+  async signedInCli(provider: AccountProvider, identity: { email: string; plan: string }): Promise<void> {
+    await this.ready;
+    const tool = provider === "claude" ? { tool: "claude_code", version: "2.1.296" } : { tool: "codex", version: "0.163.0" };
+    await this.control(HARNESS_CONTROLS.accountCli, { ...tool, installed: true, path: `/bin/${tool.tool}`, identity });
+  }
+
+  async skillMissing(agentId: string): Promise<void> {
+    await this.ready;
+    await this.control(HARNESS_CONTROLS.agentSkillMissing, { agent_id: agentId });
   }
 
   protected async close(): Promise<void> {
