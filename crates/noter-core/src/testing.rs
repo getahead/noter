@@ -343,9 +343,14 @@ pub fn effective_council(
 
 /// Turns the copilot and its council (several agents) on or off, as a build with them would.
 pub fn set_copilot_flag(core: &Core, on: bool) {
-    let features = &mut crate::lock(&core.app).features;
-    features.copilot = on;
-    features.council = on;
+    {
+        let features = &mut crate::lock(&core.app).features;
+        features.copilot = on;
+        features.council = on;
+    }
+    // The live call's copilot follows at once.
+    let capture = core.capture_now();
+    core.copilot_follow(&capture);
 }
 
 /// The post-call pipeline's D4 switch-off for one agent and call type, logged and undoable.
@@ -367,4 +372,58 @@ pub fn seed_agents(core: &Core, view: &noter_protocol::model::AgentsView) -> Res
 /// Deletes an agent's skill file, for the "skill file missing" path.
 pub fn remove_skill_file(core: &Core, agent: &noter_protocol::AgentId) -> Result<(), CoreError> {
     core.remove_skill_file(agent)
+}
+
+/// Seeds the live copilot's status fields `harness.world_set` owns: budget, mute and listening
+/// (switched to local comes from the degraded set).
+pub fn seed_copilot_status(
+    core: &Core,
+    status: &noter_protocol::model::CopilotStatus,
+) -> Result<(), CoreError> {
+    core.seed_copilot_status(status)
+}
+
+/// Admits `cards` to the call's stack through the card half, oldest first, as one tick each and
+/// never rate limited; the card half assigns their ids and numbers.
+pub fn seed_cards(
+    core: &Core,
+    call_id: &noter_protocol::CallId,
+    cards: &[noter_protocol::model::CardView],
+) -> Result<(), CoreError> {
+    for card in cards.iter().rev() {
+        core.forget_card_rate(call_id);
+        let tick = crate::TickInfo {
+            tick_id: format!("tick_seed_{}", card.id.as_str()),
+            solicited: card.solicited,
+            trigger_at: core.deps.clock.now(),
+        };
+        let candidate = crate::TickCandidate {
+            kind: card.kind,
+            agent: card.agent.clone(),
+            title: card.title.clone(),
+            body: card.body.clone(),
+            provenance: card.provenance.clone(),
+            confidence: 0.9,
+            lang: card.lang.clone(),
+            embedding: None,
+            llm_run_id: None,
+        };
+        core.admit_cards(call_id, &tick, vec![candidate])?;
+    }
+    Ok(())
+}
+
+/// Whether the card keys are registered for `call` (a native key press reaches `card_key`).
+pub fn card_keys_registered(core: &Core, call: &noter_protocol::CallId) -> bool {
+    core.copilot_keys_call().as_ref() == Some(call)
+}
+
+/// The clock jumped: due cards expire and an elapsed mute is lifted now.
+pub fn copilot_clock_moved(core: &Core) {
+    core.copilot_clock_moved();
+}
+
+/// Starts an unsolicited copilot tick on the live call now.
+pub fn copilot_signal(core: &Core) -> Result<(), CoreError> {
+    core.copilot_signal()
 }

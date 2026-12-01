@@ -353,6 +353,9 @@ impl Core {
         self.feed_guard(state.phase);
         drop(app);
         self.refresh_tray();
+        // @cpt-begin:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-lifecycle
+        self.copilot_follow(&state);
+        // @cpt-end:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-lifecycle
         state
     }
 

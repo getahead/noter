@@ -75,16 +75,16 @@ fn known_person(c: &Connection, name: &str, email: Option<&str>) -> Db<Option<Pe
 }
 
 #[derive(Default)]
-struct Carried {
-    items: Vec<ItemView>,
-    questions: Vec<ItemView>,
-    handed_off: Vec<ItemView>,
+pub(crate) struct Carried {
+    pub(crate) items: Vec<ItemView>,
+    pub(crate) questions: Vec<ItemView>,
+    pub(crate) handed_off: Vec<ItemView>,
 }
 
 /// The open work of the last two calls with `people` before `before`: items (suggested ones
 /// still marked Not reviewed), open questions and awaiting handoffs, each with its source call.
 // @cpt-algo:cpt-noter-algo-core-items-today-carry:p1
-fn carry_forward(c: &Connection, people: &[String], before: i64) -> Db<Carried> {
+pub(crate) fn carry_forward(c: &Connection, people: &[String], before: i64) -> Db<Carried> {
     if people.is_empty() {
         return Ok(Carried::default());
     }

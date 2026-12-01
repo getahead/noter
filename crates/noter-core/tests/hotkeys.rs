@@ -505,10 +505,14 @@ async fn a_pressed_hotkey_asks_the_core_as_a_native_caller() {
             "{chord}"
         );
     }
+    // Ask About This Call… opens the call screen on its Ask field (the copilot refuses it while
+    // no copilot runs).
     assert_eq!(
         native_command(&core, "Ctrl+Alt+Super+A"),
-        Err(ErrorCode::NotImplemented),
-        "Ask needs its panel (M3)"
+        Ok((
+            "window_navigate",
+            json!({ "target": { "type": "call_ask" } })
+        ))
     );
     assert_eq!(
         native_command(&core, "Ctrl+Alt+Super+Q"),

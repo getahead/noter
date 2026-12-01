@@ -15,6 +15,7 @@ mod capture;
 mod cards;
 mod carry;
 mod chunks;
+mod copilot;
 mod credentials;
 mod first_run;
 mod glossary;
@@ -305,6 +306,8 @@ pub struct Core {
     ask_hub: std::sync::OnceLock<Arc<StreamHub<AskMsg>>>,
     /// The copilot's card stacks of live calls and their Channel messages.
     cards: cards::Cards,
+    /// The live call's copilot loop (FEATURE core-copilot).
+    copilot: copilot::Copilot,
 }
 
 /// noter-core's own tables: settings and the glossary, calls and their capture data.
@@ -601,6 +604,7 @@ impl Core {
             ask: ask::Turns::default(),
             ask_hub: std::sync::OnceLock::new(),
             cards: cards::Cards::default(),
+            copilot: copilot::Copilot::default(),
         };
         Core::discard_stale_mcp_configs(data_dir);
         core.check_index();
@@ -724,12 +728,19 @@ impl Core {
             },
             (false, e) => e,
         };
-        if app.privacy.effective != effective {
+        let changed = app.privacy.effective != effective;
+        if changed {
             app.privacy.effective = effective;
             self.publish(event_names::PRIVACY_CHANGED, &mut app.privacy);
         }
         app.degraded.states = states;
-        self.publish(event_names::DEGRADED_CHANGED, &mut app.degraded)
+        let set = self.publish(event_names::DEGRADED_CHANGED, &mut app.degraded);
+        drop(app);
+        if changed {
+            // Switched to local (or back): the copilot's status names the new mode.
+            self.copilot_privacy_changed();
+        }
+        set
     }
 
     /// Sends `entity:changed` for a record a service changed after its commit.

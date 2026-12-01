@@ -263,6 +263,46 @@ impl CoreApi for Core {
         self.stop_ask(args)
     }
 
+    async fn copilot_catch_up(
+        &self,
+        _ctx: &CommandCtx,
+        args: CallIdArgs,
+    ) -> Result<Ack, CoreError> {
+        self.catch_up_copilot(args)
+    }
+
+    async fn copilot_ask_about_call(
+        &self,
+        _ctx: &CommandCtx,
+        args: AskAboutCallArgs,
+    ) -> Result<Ack, CoreError> {
+        self.ask_copilot(args)
+    }
+
+    async fn copilot_mute(
+        &self,
+        ctx: &CommandCtx,
+        args: MuteArgs,
+    ) -> Result<CopilotStatus, CoreError> {
+        self.mute_copilot(ctx, args)
+    }
+
+    async fn copilot_mute_agent(
+        &self,
+        _ctx: &CommandCtx,
+        args: AgentMuteArgs,
+    ) -> Result<CopilotStatus, CoreError> {
+        self.mute_copilot_agent(args)
+    }
+
+    async fn copilot_raise_budget(
+        &self,
+        _ctx: &CommandCtx,
+        args: RaiseBudgetArgs,
+    ) -> Result<CopilotStatus, CoreError> {
+        self.raise_copilot_budget(args)
+    }
+
     // @cpt-flow:cpt-noter-flow-core-retrieval-ask-threads:p1
     async fn ask_rate(&self, ctx: &CommandCtx, args: AskRateArgs) -> Result<Ack, CoreError> {
         self.ready()?;
@@ -778,6 +818,9 @@ impl CoreApi for Core {
         ctx: &CommandCtx,
         args: NavigateArgs,
     ) -> Result<Ack, CoreError> {
+        if args.target == Some(NavTarget::CallAsk) {
+            return self.copilot_ask_focus().map(|()| Ack {});
+        }
         let to_main = !matches!(
             args.target,
             Some(NavTarget::Settings { .. } | NavTarget::FirstRun { .. })

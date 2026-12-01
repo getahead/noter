@@ -21,7 +21,9 @@ use noter_protocol::ipc::{dispatch_json, event_names, Caller, CommandCtx, CoreAp
 use noter_protocol::model::{
     CallLayout, CallPageTab, CapturePhase, DegradedState, DisplayInfo, NavTarget, WindowLabel,
 };
-use noter_protocol::{CallId, DisplayId, ErrorCode, NoArgs, PermissionKind, TimestampMs};
+use noter_protocol::{
+    CallId, CallTypeId, DisplayId, ErrorCode, NoArgs, PermissionKind, TimestampMs,
+};
 use serde_json::{json, Value};
 use tauri::test::{mock_builder, mock_context, noop_assets};
 use tauri::{Listener, Manager};
@@ -285,15 +287,19 @@ fn every_menu_item_runs_its_command_with_the_live_call() {
     };
     let mut snap = tauri::async_runtime::block_on(core.app_snapshot(&menu_bar, NoArgs {})).unwrap();
     // No call: only the items that need none.
-    assert_eq!(tray_command(TrayAction::StopRecording, false, &snap), None);
     assert_eq!(
-        tray_command(TrayAction::QuitNoter, false, &snap),
+        tray_command(TrayAction::StopRecording, false, &snap, None),
+        None
+    );
+    assert_eq!(
+        tray_command(TrayAction::QuitNoter, false, &snap, None),
         None,
         "the host's own"
     );
     let start = json!({ "source": "menu_bar", "sensitive": false, "detection_id": null });
     snap.capture.call_id = Some(CallId::new("call_1".to_string()));
     let call = json!("call_1");
+    let planning = CallTypeId("planning".into());
     let first_run = json!({ "target": { "type": "first_run", "step": null } });
     for (action, checked, name, args) in [
         (
@@ -406,6 +412,43 @@ fn every_menu_item_runs_its_command_with_the_live_call() {
             "window_navigate",
             json!({ "target": { "type": "last_summary" } }),
         ),
+        // cpt-noter-seq-menu-bar-mute-copilot: MB-R4's copilot items and Mute Copilot ▸ options.
+        (
+            TrayAction::CatchMeUp,
+            false,
+            "copilot_catch_up",
+            json!({ "call_id": call }),
+        ),
+        (
+            TrayAction::AskAboutCall,
+            false,
+            "window_navigate",
+            json!({ "target": { "type": "call_ask" } }),
+        ),
+        (
+            TrayAction::MuteTenMinutes,
+            false,
+            "copilot_mute",
+            json!({ "call_id": call, "scope": { "type": "for_minutes", "minutes": 10 } }),
+        ),
+        (
+            TrayAction::MuteThisCall,
+            false,
+            "copilot_mute",
+            json!({ "call_id": call, "scope": { "type": "this_call" } }),
+        ),
+        (
+            TrayAction::MuteCallType,
+            false,
+            "copilot_mute",
+            json!({ "call_id": call, "scope": { "type": "call_type", "call_type": "planning" } }),
+        ),
+        (
+            TrayAction::Unmute,
+            false,
+            "copilot_mute",
+            json!({ "call_id": call, "scope": { "type": "off" } }),
+        ),
         (
             TrayAction::OpenSettings,
             false,
@@ -414,7 +457,7 @@ fn every_menu_item_runs_its_command_with_the_live_call() {
         ),
     ] {
         assert_eq!(
-            tray_command(action, checked, &snap),
+            tray_command(action, checked, &snap, Some(&planning)),
             Some((name, args.clone())),
             "{action:?}"
         );
@@ -479,6 +522,35 @@ fn a_ticking_clock_updates_the_open_menu_and_a_new_item_rebuilds_it() {
     ));
     let unkeyed = item(TrayAction::StopRecording, None);
     assert!(!same_shape(&a, &model("Recording · 00:02", vec![unkeyed])));
+    // A submenu: a moved ✓ updates in place, another option rebuilds.
+    let option = |action, on: bool| TrayItem {
+        action,
+        label: format!("{action:?}"),
+        enabled: true,
+        checked: Some(on),
+        key: None,
+    };
+    let mute = |items: Vec<TrayItem>| TrayEntry::Submenu {
+        label: "Mute Copilot".into(),
+        items,
+    };
+    let unmuted = model(
+        "Recording · 00:01",
+        vec![mute(vec![option(TrayAction::MuteThisCall, false)])],
+    );
+    let muted = model(
+        "Recording · 00:02",
+        vec![mute(vec![option(TrayAction::MuteThisCall, true)])],
+    );
+    assert!(same_shape(&unmuted, &muted));
+    let more = mute(vec![
+        option(TrayAction::MuteThisCall, true),
+        option(TrayAction::Unmute, false),
+    ]);
+    assert!(!same_shape(
+        &unmuted,
+        &model("Recording · 00:02", vec![more])
+    ));
 }
 
 #[test]

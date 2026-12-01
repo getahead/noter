@@ -336,6 +336,8 @@ impl Core {
             self.publish(event_names::APP_PRESENTING, &mut app.presenting)
             // @cpt-end:cpt-noter-flow-core-native-surfaces-presenting:p1:inst-emit-presenting
         };
+        // Card keys are released while hidden for presenting (the copilot status says so).
+        self.copilot_privacy_changed();
         // @cpt-begin:cpt-noter-flow-core-native-surfaces-presenting:p1:inst-hide-restore
         if hidden {
             {
@@ -412,14 +414,19 @@ impl Core {
     /// every second for the clock, the countdowns and the states that change without an event.
     /// It takes the app, settings, hotkeys and downloads locks: no caller may hold one.
     pub fn refresh_tray(&self) {
-        let (capture, hidden, detected, degraded) = {
+        let (capture, hidden, detected, degraded, copilot) = {
             let app = self.app();
             let detected = app.detection.detection.is_some();
+            // Only the live call's status, and only while the copilot flag is on.
+            let copilot = app.copilot.clone().filter(|c| {
+                app.features.copilot && c.call_id.is_some() && c.call_id == app.capture.call_id
+            });
             (
                 app.capture.clone(),
                 app.presenting.hidden,
                 detected,
                 app.degraded.states.clone(),
+                copilot,
             )
         };
         let (privacy, title, layout) = {
@@ -427,6 +434,7 @@ impl Core {
             (s.privacy.mode, s.menu_bar.title, s.call_screen.layout)
         };
         let hotkeys = lock(&self.hotkeys).bindings.clone();
+        let call_type_label = self.copilot_call_type_label();
         let start_blocked = self.start_guard(CapturePhase::Idle).is_err();
         let speakers = capture
             .call_id
@@ -468,6 +476,8 @@ impl Core {
             last_summary: last_summary
                 .as_ref()
                 .map(|s| (s.title.as_str(), s.local_start)),
+            copilot: copilot.as_ref(),
+            call_type_label: call_type_label.as_deref(),
         });
         // @cpt-end:cpt-noter-flow-core-native-surfaces-menu-bar:p1:inst-glyph
         // @cpt-end:cpt-noter-flow-core-native-surfaces-menu-bar:p1:inst-build-menu
