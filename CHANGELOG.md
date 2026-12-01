@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.31.0](https://github.com/getahead/noter/compare/v0.30.0...v0.31.0) (2026-12-01)
+
+
+### Features
+
+* **core:** copilot loop, ticks, degrade and the menu bar copilot items ([#1323](https://github.com/getahead/noter/issues/1323)) ([d504281](https://github.com/getahead/noter/commit/d504281c1381eacec2cdb532071258234fbfafe0))
+
 ## [0.30.0](https://github.com/getahead/noter/compare/v0.29.0...v0.30.0) (2026-11-30)
 
 
