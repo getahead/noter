@@ -3,6 +3,7 @@ import { isLive } from "../shell/live-row";
 import { holdToday } from "./cache";
 
 export const READ_KEY = "today:get";
+export const CALENDAR_KEY = "today:calendar";
 const REFUSALS = { model_missing: "model_missing", disk_full: "disk_full", already_recording: "already_recording" } as const;
 
 type ReadResult = Awaited<ReturnType<Bridge["core"]["todayGet"]>>;
@@ -40,10 +41,13 @@ export function loadToday(bridge: Bridge): Promise<ReadResult> {
 export async function allowCalendar(bridge: Bridge) {
   const capture = bridge.store.getState().whole.capture;
   if (capture && isLive(capture)) return loadToday(bridge);
-  // @cpt-begin:cpt-noter-flow-ui-today-review:p1:inst-ask
-  await bridge.act("today:calendar", "permission_request", () => bridge.core.permissionRequest({ kind: "calendar" }));
-  // @cpt-end:cpt-noter-flow-ui-today-review:p1:inst-ask
-  return loadToday(bridge);
+  return bridge.act(CALENDAR_KEY, "permission_request", async () => {
+    // @cpt-begin:cpt-noter-flow-ui-today-review:p1:inst-ask
+    const result = await bridge.core.permissionRequest({ kind: "calendar" });
+    await loadToday(bridge);
+    // @cpt-end:cpt-noter-flow-ui-today-review:p1:inst-ask
+    return result;
+  });
 }
 
 /** **Open System Settings…** on the Calendar pane. */

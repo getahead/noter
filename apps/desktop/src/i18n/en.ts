@@ -1767,6 +1767,7 @@ export const en = {
   "today.not_asked_title": "See today's calls here",
   "today.not_asked_body": "Noter reads your macOS Calendar to line up open items before each call.",
   "today.allow_calendar": "Allow Calendar Access",
+  "today.calendar_still_off": "Calendar access is still off. To see your calls, give Noter full access in System Settings.",
   "today.denied": "Calendar access is off",
   "today.open_settings": "Open System Settings…",
   "today.read_failed": "Couldn't read today's calendar.",
