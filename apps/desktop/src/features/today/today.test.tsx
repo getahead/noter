@@ -113,6 +113,28 @@ describe("TodayPage (cpt-noter-component-screen-today)", () => {
     expect(out.map((c) => c[0])).toEqual(["permission_request", "today_get"]);
     expect(out[0]![1]).toEqual({ kind: "calendar" });
   });
+  it("keeps Calendar visible during the request and offers Settings if access is still undetermined", async () => {
+    await open();
+    bridge.store.setState((s) => ({ ...s, whole: { ...s.whole, capture: { ...s.whole.capture!, phase: "idle" } } }));
+    setCalendar("not_asked")();
+    await loadToday(bridge);
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    vi.spyOn(bridge.core, "permissionRequest").mockImplementation(async () => {
+      await pending;
+      return { status: "ok", data: { kind: "calendar", state: "not_asked" } };
+    });
+
+    const request = allowCalendar(bridge);
+    const waiting = renderToString(<TodayPage bridge={bridge} />);
+    finish();
+    await request;
+    expect(waiting).toContain("Allow Calendar Access");
+    expect(waiting).toContain('aria-busy="true"');
+    const finished = renderToString(<TodayPage bridge={bridge} />);
+    expect(finished).toContain("Calendar access is still off.");
+    expect(finished).toContain("Open System Settings");
+  });
   it("names the denied and failed states", async () => {
     await open();
     setCalendar("denied")();

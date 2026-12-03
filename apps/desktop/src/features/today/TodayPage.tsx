@@ -14,7 +14,7 @@ import { t, untilNextDay } from "../../i18n/format";
 import { EmptyState } from "../../ui/feedback/empty-state";
 import { InlineBanner } from "../../ui/feedback/inline-banner";
 import { Link } from "../../ui/primitives/link";
-import { allowCalendar, loadToday, READ_KEY } from "./actions";
+import { allowCalendar, CALENDAR_KEY, loadToday, openCalendarSettings, READ_KEY } from "./actions";
 import { useToday } from "./cache";
 import { expandLive, calendarState, cards, isExpanded, proposalPreview, reviewLine, weekCards } from "./model";
 import { openSpan } from "../items/evidence";
@@ -60,7 +60,7 @@ export function TodayPage({ bridge }: { bridge: Bridge }) {
   const root = useRef<HTMLDivElement>(null);
   const position = positionOf(bridge);
   const read = useWindow(bridge, (s) => s.commands[READ_KEY]) ?? { state: "IDLE" };
-  const ask = useWindow(bridge, (s) => s.commands["today:calendar"]);
+  const ask = useWindow(bridge, (s) => s.commands[CALENDAR_KEY]);
   // the same read again when what it shows can have changed: capture, setup or environment, and an item or call
   const ready = useWindow(bridge, (s) => s.status === "READY"); // the snapshot is the window's first command
   const prefs = useWindow(bridge, (s) => s.app?.prefs);
@@ -86,6 +86,8 @@ export function TodayPage({ bridge }: { bridge: Bridge }) {
   // @cpt-begin:cpt-noter-flow-ui-today-review:p1:inst-calendar
   const state = calendarState(read, view, ask?.state === "WAITING");
   // @cpt-end:cpt-noter-flow-ui-today-review:p1:inst-calendar
+  const showCalendarPrompt = state === "NOT_ASKED" || state === "ASKING";
+  const calendarStillOff = state === "NOT_ASKED" && (ask?.state === "DONE" || ask?.state === "ERROR");
   const skeleton = useAfter(300, state === "LOADING" || (state === "ERROR" && read.state === "WAITING"));
   // the user's own open/closed choice by event id; the next call is the first card that is not live
   const [user, setUser] = useState<ReadonlyMap<string, boolean>>(position.expanded);
@@ -186,9 +188,21 @@ export function TodayPage({ bridge }: { bridge: Bridge }) {
       {/* @cpt-end:cpt-noter-flow-ui-today-review:p1:inst-regions */}
       {view?.first_use && <EmptyState variant="first-use" icon="inbox" title={t("today.first_use_title")} body={t("today.first_use_body")} />}
       <section data-region="TD-R3" className="td-calendar" aria-label={t("today.title")}>
-        {(state === "NOT_ASKED" || state === "NO_CALLS") && <h2 className="td-h">{t("today.title")}</h2>}
+        {(showCalendarPrompt || state === "NO_CALLS") && <h2 className="td-h">{t("today.title")}</h2>}
         {skeleton && <div role="status" aria-label={t("today.loading")}><div className="td-skel" /><div className="td-skel" /></div>}
-        {state === "NOT_ASKED" && <EmptyState variant="first-use" icon="calendar" title={t("today.not_asked_title")} body={t("today.not_asked_body")} actionLabel={live ? undefined : t("today.allow_calendar")} onAction={() => void allowCalendar(bridge)} />}
+        {showCalendarPrompt && (
+          <EmptyState
+            variant="first-use"
+            icon="calendar"
+            title={t("today.not_asked_title")}
+            body={t(calendarStillOff ? "today.calendar_still_off" : "today.not_asked_body")}
+            actionLabel={live ? undefined : t("today.allow_calendar")}
+            actionLoading={state === "ASKING"}
+            onAction={() => void allowCalendar(bridge)}
+            linkLabel={calendarStillOff ? t("today.open_settings") : undefined}
+            onLink={() => void openCalendarSettings(bridge)}
+          />
+        )}
         {/* @cpt-begin:cpt-noter-flow-ui-today-review:p1:inst-failed */}
         {state === "ERROR" && <InlineBanner banner={{ id: "today-error", severity: "error", text: t("today.read_failed"), actions: [{ label: t("action.try_again"), onAction: tryAgain }] }} />}
         {/* @cpt-end:cpt-noter-flow-ui-today-review:p1:inst-failed */}

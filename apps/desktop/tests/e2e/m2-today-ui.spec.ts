@@ -74,6 +74,16 @@ test.describe("cpt-noter-seq-today-review-before-call", () => {
     await expect.poll(async () => (await sent(page, "today_get")).length).toBeGreaterThan(reads);
   });
 
+  test("UI — error path — Calendar access stays off after the request and Settings is reachable", async ({ page }) => {
+    const steer = await openToday(page, calendar("not_asked"));
+    await steer.failNext("permission_request", "internal");
+    await button(page, "Allow Calendar Access").click();
+    const calendarRegion = page.locator('[data-region="TD-R3"]');
+    await expect(calendarRegion.getByText("Calendar access is still off.", { exact: false })).toBeVisible();
+    await calendarRegion.getByRole("link", { name: "Open System Settings…" }).click();
+    expect(await sent(page, "open_external")).toEqual([{ target: { type: "system_settings", permission: "calendar" } }]);
+  });
+
   test("UI — error path — Calendar access denied: Calendar access is off, Open System Settings…, Proposals waiting stays", async ({ page }) => {
     await openToday(page, calendar("denied"));
     await expect(page.getByText("Calendar access is off")).toBeVisible();

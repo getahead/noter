@@ -11,6 +11,7 @@ export interface EmptyStateProps {
   icon?: IconName;
   actionId?: string;
   actionLabel?: string;
+  actionLoading?: boolean;
   onAction?: () => void;
   linkLabel?: string;
   onLink?: () => void;
@@ -21,7 +22,7 @@ export interface EmptyStateProps {
 const root = (variant: string) => ({ "data-component": "cpt-noter-component-ui-empty-state", "data-variant": variant });
 
 // @cpt-dod:cpt-noter-dod-ui-primitives-feedback:p1
-export function EmptyState({ variant = "first-use", title, body, icon = "inbox", actionId, actionLabel, onAction, linkLabel, onLink, heading }: EmptyStateProps) {
+export function EmptyState({ variant = "first-use", title, body, icon = "inbox", actionId, actionLabel, actionLoading, onAction, linkLabel, onLink, heading }: EmptyStateProps) {
   if (variant === "section") return <div {...root(variant)} className="np-empty np-empty--section">{title}</div>;
   return (
     <div {...root(variant)} className={`np-empty np-empty--${variant}`}>
@@ -40,7 +41,7 @@ export function EmptyState({ variant = "first-use", title, body, icon = "inbox",
       {body && <div className="np-empty__body">{body}</div>}
       {actionLabel && (
         <div className="np-empty__act">
-          <PushButton id={actionId} label={actionLabel} variant={variant === "filtered" ? "secondary" : "primary"} onAction={onAction} />
+          <PushButton id={actionId} label={actionLabel} loading={actionLoading} variant={variant === "filtered" ? "secondary" : "primary"} onAction={onAction} />
         </div>
       )}
       {linkLabel && (
