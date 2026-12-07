@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.31.1](https://github.com/getahead/noter/compare/v0.31.0...v0.31.1) (2026-12-03)
+
+
+### Bug fixes
+
+* **deps:** Bump cookie from 0.18.2 to 0.18.3 in /apps/desktop/src-tauri ([#1325](https://github.com/getahead/noter/issues/1325)) ([f844e6c](https://github.com/getahead/noter/commit/f844e6c29a0e045acd610490b932ea44d87e900e))
+* **ui:** keep Today calendar permission feedback visible ([#1326](https://github.com/getahead/noter/issues/1326)) ([a38f856](https://github.com/getahead/noter/commit/a38f8567dc35abf7cfef0a257e94c14fdb634052))
+
 ## [0.31.0](https://github.com/getahead/noter/compare/v0.30.0...v0.31.0) (2026-12-01)
 
 
