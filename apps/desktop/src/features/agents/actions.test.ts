@@ -274,8 +274,9 @@ describe("switch, Turn On and the one-time notice (cpt-noter-algo-ui-agents-auto
     await undoSwitchOff(m.bridge, off("chg_off"));
     expect(m.core.changeUndo).toHaveBeenCalledWith({ target: { type: "change", change_id: "chg_off" } });
     expect(m.core.agentsGet).toHaveBeenCalledTimes(2);
+    setAgents((st) => ({ view: { ...st.view!, agents: st.view!.agents.map((x) => (x.id === "a" ? agent({ id: "a", rev: 1 }) : x)) } }));
     await undoSwitchOff(m.bridge, off(null));
-    expect(m.core.agentUpdate).toHaveBeenCalledWith(expect.objectContaining({ agent_id: "a", patch: { call_types: ["planning", "one_on_one"] } }));
+    expect(m.core.agentUpdate).toHaveBeenCalledWith(expect.objectContaining({ agent_id: "a", rev: 1, patch: { call_types: ["planning", "one_on_one"] } }));
   });
 });
 

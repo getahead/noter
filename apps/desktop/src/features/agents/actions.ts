@@ -270,7 +270,8 @@ export async function ackNotice(bridge: Bridge, a: AgentView): Promise<void> {
 /** Undo of the notice: History's undo of the core's own change, then a re-read; Turn On when History no longer has the change. */
 export async function undoSwitchOff(bridge: Bridge, a: AgentView): Promise<void> {
   if (a.status.type !== "switched_off") return;
-  if (!a.status.change_id) return turnOn(bridge, a, a.status.call_type);
+  // the notice holds a snapshot; Turn On needs the current rev and call types
+  if (!a.status.change_id) return turnOn(bridge, state.view?.agents.find((x) => x.id === a.id) ?? a, a.status.call_type);
   holdUndo({ target: { type: "change", change_id: a.status.change_id }, message: t("agents.switched_off_notice", { name: a.name, type: callTypeLabel(a.status.call_type) }), refresh: () => loadAgents(bridge) });
   await runUndo(bridge);
 }
