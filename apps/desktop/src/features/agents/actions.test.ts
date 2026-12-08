@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bridge } from "../../app/bridge/bridge";
 import type { AgentView } from "../../core/bindings";
 import { resetUndo, useUndo } from "../history/undo";
-import { agentsState, applyAgent, applyFix, cancelShareSave, createAgent, edit, editShare, SHARE_SETTLE_MS, loadAgents, removeAgent, reorder, resetAgents, select, setAgents, setEnabled, setMode, setRunsOn, takeNotices, toggleFilter, turnOn, ackNotice, announceSwitchedOff, undoSwitchOff } from "./actions";
+import { agentsState, applyAgent, applyFix, cancelShareSave, createAgent, edit, editShare, SHARE_SETTLE_MS, loadAgents, removeAgent, reorder, resetAgents, select, setAgents, setEnabled, setMode, setRunsOn, agentIdOf, openAgent, takeNotices, toggleFilter, turnOn, ackNotice, announceSwitchedOff, undoSwitchOff } from "./actions";
+import { rowState } from "./model";
 import { agent, view } from "./model.test";
 
 const ok = (data: unknown) => ({ status: "ok", data });
@@ -217,6 +218,28 @@ describe("save fields (cpt-noter-algo-ui-agents-save-fields)", () => {
     renderToString(createElement(Probe));
     expect(strip.current?.message).toBe("Architect now runs on Codex · your ChatGPT account");
   });
+  it("Undo of a runtime change re-reads the agents and keeps another unsaved draft", async () => {
+    const m = make();
+    await loadAgents(m.bridge);
+    await applyFix(m.bridge, m.a, "chatgpt_account");
+    setAgents({ drafts: { b: { name: "Later" } } });
+    const { runUndo } = await import("../history/undo");
+    await runUndo(m.bridge);
+    expect(m.core.changeUndo).toHaveBeenCalledWith({ target: { type: "change", change_id: "c2" } });
+    expect(m.core.agentsGet).toHaveBeenCalledTimes(2);
+    expect(agentsState().drafts.b).toEqual({ name: "Later" }); // the skill draft lives in SkillView and is not part of the store
+  });
+  it("an agent deep link selects that agent once the registry has it, else lands on Council", async () => {
+    expect(agentIdOf("agent:b")).toBe("b");
+    expect(agentIdOf("root")).toBeNull();
+    const m = make();
+    await loadAgents(m.bridge);
+    openAgent("b");
+    expect(agentsState()).toMatchObject({ selected: "b", pane: "settings" });
+    select("council");
+    openAgent("gone");
+    expect(agentsState().selected).toBe("council");
+  });
   it("a newer edit made while a save runs stays in the draft", async () => {
     let release = () => {};
     const m = make();
@@ -286,6 +309,23 @@ describe("switch, Turn On and the one-time notice (cpt-noter-algo-ui-agents-auto
     setAgents((st) => ({ view: { ...st.view!, agents: st.view!.agents.map((x) => (x.id === "a" ? agent({ id: "a", rev: 1 }) : x)) } }));
     await undoSwitchOff(m.bridge, off(null));
     expect(m.core.agentUpdate).toHaveBeenCalledWith(expect.objectContaining({ agent_id: "a", rev: 1, patch: { call_types: ["planning", "one_on_one"] } }));
+  });
+});
+
+describe("availability returns (cpt-noter-state-ui-agents-availability)", () => {
+  it("a paused agent shows its reason until the core reports it available again", async () => {
+    const m = make();
+    await loadAgents(m.bridge);
+    const paused = agent({ id: "a", status: { type: "paused", reason: "no_key", fix: null } });
+    expect(rowState(paused)).toBe("runtime-unavailable");
+    expect(rowState({ ...paused, status: { type: "ok" } })).toBe("enabled");
+  });
+  it("enabling that returns a paused status shows the paused row, not a switched-on one", async () => {
+    const paused = { status: { type: "paused", reason: "no_key", fix: null } };
+    const m = make({ agentUpdate: async ({ agent_id, patch }: { agent_id: string; patch: object }) => ok({ agent: { ...agentsState().view!.agents.find((x) => x.id === agent_id)!, ...patch, ...paused, rev: 2 }, change_id: "c9" }) });
+    await loadAgents(m.bridge);
+    await setEnabled(m.bridge, m.s, true);
+    expect(rowState(agentsState().view!.agents[2]!)).toBe("runtime-unavailable");
   });
 });
 
