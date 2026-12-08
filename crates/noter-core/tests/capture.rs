@@ -2928,6 +2928,67 @@ async fn a_call_cut_by_a_quit_is_offered_resume_with_an_interrupted_gap() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn an_interrupted_call_at_the_timeline_limit_ends_without_an_unreadable_gap() {
+    let (r, call_id) = Rig::interrupted().await;
+    r.advance(T0 + i64::from(u32::MAX) - r.now());
+
+    assert_eq!(
+        code(
+            r.core
+                .capture_resume_interrupted(
+                    &main_window(),
+                    CallIdArgs {
+                        call_id: call_id.clone(),
+                    },
+                )
+                .await,
+        ),
+        ErrorCode::NoticeExpired
+    );
+    assert_eq!(r.state().await.phase, CapturePhase::Idle);
+    assert!(r.banners().await.is_empty());
+    assert_eq!(r.call_row(&call_id).1, Some(T0 + 61_000));
+    assert_eq!(r.query::<i64>("SELECT COUNT(*) FROM gaps"), 0);
+    r.subscribe_transcript(call_id).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn reopening_an_expired_interrupted_call_keeps_its_transcript_readable() {
+    let (r, call_id) = Rig::interrupted().await;
+    let expired = i64::from(u32::MAX) + 1;
+    r.core
+        .store()
+        .insert_batch(vec![noter_db::Insert {
+            table: "gaps",
+            values: vec![
+                ("call_id", json!(call_id.as_str())),
+                ("t0_ms", json!(61_000)),
+                ("t1_ms", json!(expired)),
+                ("reason", json!("interrupted")),
+            ],
+        }])
+        .unwrap();
+    r.advance(T0 + expired - r.now());
+
+    let r = r.crash_and_reopen().await;
+    assert!(r.banners().await.is_empty());
+    assert_eq!(r.call_row(&call_id).1, Some(T0 + 61_000));
+    let detail = r
+        .core
+        .call_get(
+            &main_window(),
+            CallIdArgs {
+                call_id: call_id.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(detail.gaps.is_empty());
+    assert_eq!(r.query::<i64>("SELECT t1_ms FROM gaps"), expired);
+    r.subscribe_transcript(call_id).await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_dismissed_banner_ends_the_interrupted_call_at_its_last_audio() {
     let (r, call_id) = Rig::interrupted().await;
     r.core

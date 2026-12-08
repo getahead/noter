@@ -116,6 +116,8 @@ export interface Scenario {
 export interface ScenarioOptions {
   /** Defaults to NOTER_CORE (tests/support/core.ts). */
   target?: Target;
+  /** Run the real core on the fixture clock for tests that depend on elapsed time. */
+  fixedClock?: boolean;
   /** Starting state, applied before any window opens. */
   world?: (world: World) => void;
   /** Also record successful commands here (the conformance suite's per-worker log). */
@@ -283,7 +285,7 @@ class StdioScenario extends BaseScenario {
     super(opts.alsoRecord);
     const command = process.env.NOTER_CORE_CMD;
     if (!command) throw new Error("NOTER_CORE=stdio needs NOTER_CORE_CMD (path to noter-core-harness and its flags)");
-    this.process = new StdioCore({ command });
+    this.process = new StdioCore({ command, args: opts.fixedClock ? ["--clock", "fixed"] : [] });
     this.ready = opts.world ? this.change(opts.world) : Promise.resolve();
   }
 
