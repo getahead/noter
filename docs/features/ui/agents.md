@@ -283,21 +283,21 @@ Live-call notice, runtime warnings, council-list filter and narrow push navigati
 
 ### Agent availability
 
-- [ ] `p5` - **ID**: `cpt-noter-state-ui-agents-availability`
+- [x] `p5` - **ID**: `cpt-noter-state-ui-agents-availability`
 
 **States**: ENABLED, DISABLED, RUNTIME_PAUSED, TYPE_SWITCHED_OFF
 
 **Initial State**: supplied `AgentView.status` and enabled value
 
 **Transitions**:
-1. [ ] - `p1` - **FROM** DISABLED **TO** ENABLED **WHEN** the user enables the role and the core confirms an available runtime - `inst-enabled`
-2. [ ] - `p1` - **FROM** ENABLED **TO** DISABLED **WHEN** the core confirms wanted enabled false - `inst-disabled`
-3. [ ] - `p1` - **FROM** ENABLED **TO** RUNTIME_PAUSED **WHEN** its key, account session or runtime becomes unavailable - `inst-paused`
-4. [ ] - `p1` - **FROM** RUNTIME_PAUSED **TO** ENABLED **WHEN** reconnect or a successful runtime switch restores availability for an enabled agent - `inst-runtime-restored`
-5. [ ] - `p1` - **FROM** ENABLED **TO** TYPE_SWITCHED_OFF **WHEN** the core reports the dismissal threshold reached for a call type; other types keep running - `inst-auto-off`
-6. [ ] - `p1` - **FROM** TYPE_SWITCHED_OFF **TO** ENABLED **WHEN** Turn On or Undo restores that membership - `inst-type-restored`
-7. [ ] - `p1` - **FROM** RUNTIME_PAUSED or TYPE_SWITCHED_OFF **TO** DISABLED **WHEN** the user disables the role globally and the core confirms - `inst-user-disable`
-8. [ ] - `p1` - **FROM** DISABLED **TO** RUNTIME_PAUSED or TYPE_SWITCHED_OFF **WHEN** re-enabling returns that core status; do not hide the reason behind a successful switch animation - `inst-enable-unavailable`
+1. [x] - `p1` - **FROM** DISABLED **TO** ENABLED **WHEN** the user enables the role and the core confirms an available runtime - `inst-enabled`
+2. [x] - `p1` - **FROM** ENABLED **TO** DISABLED **WHEN** the core confirms wanted enabled false - `inst-disabled`
+3. [x] - `p1` - **FROM** ENABLED **TO** RUNTIME_PAUSED **WHEN** its key, account session or runtime becomes unavailable - `inst-paused`
+4. [x] - `p1` - **FROM** RUNTIME_PAUSED **TO** ENABLED **WHEN** reconnect or a successful runtime switch restores availability for an enabled agent - `inst-runtime-restored`
+5. [x] - `p1` - **FROM** ENABLED **TO** TYPE_SWITCHED_OFF **WHEN** the core reports the dismissal threshold reached for a call type; other types keep running - `inst-auto-off`
+6. [x] - `p1` - **FROM** TYPE_SWITCHED_OFF **TO** ENABLED **WHEN** Turn On or Undo restores that membership - `inst-type-restored`
+7. [x] - `p1` - **FROM** RUNTIME_PAUSED or TYPE_SWITCHED_OFF **TO** DISABLED **WHEN** the user disables the role globally and the core confirms - `inst-user-disable`
+8. [x] - `p1` - **FROM** DISABLED **TO** RUNTIME_PAUSED or TYPE_SWITCHED_OFF **WHEN** re-enabling returns that core status; do not hide the reason behind a successful switch animation - `inst-enable-unavailable`
 
 These are displayed availability states, not UI-owned agent lifecycles. Core status takes precedence; type-specific exclusions are not a global off switch.
 

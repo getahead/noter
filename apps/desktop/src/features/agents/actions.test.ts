@@ -263,6 +263,13 @@ describe("switch, Turn On and the one-time notice (cpt-noter-algo-ui-agents-auto
     expect(m.core.agentUpdate).toHaveBeenCalledWith({ agent_id: "s", rev: 1, patch: { enabled: true } });
     expect(agentsState().view!.agents[2]!.enabled).toBe(true);
   });
+  it("the switch off sends enabled false and the confirmed agent is shown disabled", async () => {
+    const m = make();
+    await loadAgents(m.bridge);
+    await setEnabled(m.bridge, m.a, false);
+    expect(m.core.agentUpdate).toHaveBeenCalledWith({ agent_id: "a", rev: 1, patch: { enabled: false } });
+    expect(rowState(agentsState().view!.agents[0]!)).toBe("disabled");
+  });
   it("Turn On restores only the switched-off type and shows its status", async () => {
     const m = make();
     await loadAgents(m.bridge);
