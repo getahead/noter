@@ -37,6 +37,8 @@ const TOPIC_EVERY: Duration = Duration::from_secs(25);
 /// Periodic work joins a tick no more often than this.
 const PERIODIC_MS: i64 = 45_000;
 /// A warm session is reset after this many turns (the router's `SESSION_TICKS`).
+/// Confirmed lines a Catch-up card shows while its summary is written.
+const CATCH_UP_LINES: usize = 3;
 const SESSION_TICKS: u32 = 15;
 /// A parallel agent later than this is skipped for the tick.
 const PARALLEL_WINDOW: Duration = Duration::from_secs(8);
@@ -850,6 +852,15 @@ impl Core {
     async fn copilot_ticks(self: Arc<Self>, generation: u64, mut batch: Vec<Trigger>) {
         loop {
             self.copilot_tick(generation, &batch).await;
+            if batch.iter().any(|t| matches!(t.cause, Cause::CatchUp)) {
+                let call = lock(&self.copilot.live)
+                    .as_ref()
+                    .filter(|l| l.generation == generation)
+                    .map(|l| l.call_id.clone());
+                if let Some(call) = call {
+                    let _ = self.abandon_catch_up(&call);
+                }
+            }
             // @cpt-begin:cpt-noter-algo-core-copilot-tick:p1:inst-tick-release
             let mut slot = lock(&self.copilot.live);
             let Some(live) = slot.as_mut().filter(|l| l.generation == generation) else {
@@ -1308,7 +1319,8 @@ impl Core {
         }
         let council = self.copilot_council();
         let now = self.deps.clock.now().0;
-        self.with_live(Some(call_id), |core, live| {
+        let catch_up = matches!(cause, Cause::CatchUp);
+        let shown = self.with_live(Some(call_id), |core, live| {
             if let Some(e) = core.copilot_guard(live, &council) {
                 return Err(e);
             }
@@ -1317,10 +1329,24 @@ impl Core {
             // @cpt-begin:cpt-noter-flow-core-copilot-solicited:p1:inst-request-tick
             // The user's trigger rides the next tick; the card half never drops it as late.
             core.copilot_trigger(live, Trigger { cause, at_ms: now });
-            Ok(Ack {})
+            // The last confirmed lines, for the Catch-up card shown while the summary is written.
+            let tail = live.lines.len().saturating_sub(CATCH_UP_LINES);
+            let lines: Vec<String> = live.lines[tail..].iter().map(|l| l.text.clone()).collect();
+            let lang = live.lines.last().map_or(Lang::En, |l| l.lang.clone());
+            Ok((lines, lang))
             // @cpt-end:cpt-noter-flow-core-copilot-solicited:p1:inst-request-tick
             // @cpt-end:cpt-noter-flow-core-copilot-solicited:p1:inst-request-ack
-        })
+        })?;
+        if let (true, Some(lead)) = (catch_up, Self::eligible(&council).first()) {
+            let agent = AgentRef {
+                id: lead.agent.id.clone(),
+                name: lead.agent.name.clone(),
+                badge: lead.agent.badge.clone(),
+            };
+            let (lines, lang) = shown;
+            self.open_catch_up(call_id, agent, &lines, lang)?;
+        }
+        Ok(Ack {})
     }
 
     /// **Ask About This Call…** (menu bar, ⌃⌥⌘A, `window_navigate { call_ask }`): checked as

@@ -986,3 +986,134 @@ async fn ask_about_this_call_opens_the_call_screen_on_its_ask_field() {
     let muted = r.core.hotkey_pressed("Ctrl+Alt+Super+A").await.unwrap_err();
     assert_eq!(muted.code, ErrorCode::CopilotOff);
 }
+
+/// What the card stream of the live call carried, in order.
+async fn watch_cards(r: &Rig) -> Arc<std::sync::Mutex<Vec<CardEvent>>> {
+    let seen: Arc<std::sync::Mutex<Vec<CardEvent>>> = Arc::default();
+    let sink = seen.clone();
+    r.core
+        .cards_subscribe(
+            &call_screen(),
+            CardsSubscribeArgs { call_id: call_id() },
+            noter_protocol::ipc::Sink::new(move |m: CardMsg| {
+                sink.lock().unwrap().push(m.event);
+                true
+            }),
+        )
+        .await
+        .unwrap();
+    seen
+}
+
+fn catch_up_card(title: &str) -> Value {
+    let mut c = card("agt_pm", title);
+    c["kind"] = json!("catch_up");
+    c
+}
+
+#[tokio::test(start_paused = true)]
+async fn cpt_noter_seq_call_screen_catch_up_shows_the_last_lines_while_the_summary_is_written() {
+    let script = tick_line(
+        &[catch_up_card("The beta slips a week")],
+        json!({"after_ms": 3000}),
+    );
+    let r = rig(&script);
+    r.live(CouncilMode::Fused, &[PM]).await;
+    r.confirmed(0, "The beta slips a week.");
+    r.confirmed(2000, "Anna will tell QA.");
+    settle(400).await;
+    let seen = watch_cards(&r).await;
+    r.core
+        .copilot_catch_up(&call_screen(), CallIdArgs { call_id: call_id() })
+        .await
+        .unwrap();
+    settle(500).await;
+    let events = std::mem::take(&mut *seen.lock().unwrap());
+    let placeholder = events.iter().find_map(|e| match e {
+        CardEvent::Added { card } => Some(card.clone()),
+        _ => None,
+    });
+    let placeholder = placeholder.expect("the placeholder is Added before the runtime answers");
+    assert_eq!(placeholder.kind, CardKind::CatchUp);
+    assert_eq!(placeholder.state, CardState::Streaming);
+    assert!(placeholder.solicited);
+    let text = format!(
+        "{} {}",
+        placeholder.title,
+        placeholder.body.clone().unwrap_or_default()
+    );
+    assert!(
+        text.contains("Anna will tell QA."),
+        "the last confirmed line: {text}"
+    );
+    assert!(!events
+        .iter()
+        .any(|e| matches!(e, CardEvent::Updated { .. })));
+    settle(4000).await;
+    let events = std::mem::take(&mut *seen.lock().unwrap());
+    let updated = events.iter().find_map(|e| match e {
+        CardEvent::Updated { card } => Some(card.clone()),
+        _ => None,
+    });
+    let updated = updated.expect("the summary arrives as Updated");
+    assert_eq!(
+        updated.id, placeholder.id,
+        "the same card, not a second one"
+    );
+    assert_eq!(updated.title, "The beta slips a week");
+    assert_eq!(updated.state, CardState::Shown);
+    assert!(!events.iter().any(|e| matches!(e, CardEvent::Added { .. })));
+    assert_eq!(r.cards().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn cpt_noter_seq_call_screen_catch_up_waits_behind_a_held_card_and_never_removes_it() {
+    let script = [
+        tick_line(&[card("agt_pm", "Who signs off the scope?")], json!({})),
+        tick_line(
+            &[catch_up_card("Summary of the last minute")],
+            json!({"after_ms": 1000}),
+        ),
+    ]
+    .join("\n");
+    let r = rig(&script);
+    r.live(CouncilMode::Fused, &[PM]).await;
+    r.confirmed(0, "Who signs off the scope?");
+    settle(600).await;
+    let held = r.cards().first().cloned().expect("the first card is shown");
+    let hold = |on| CardHeldArgs {
+        card_id: held.id.clone(),
+        held: on,
+    };
+    r.core
+        .card_set_held(&call_screen(), hold(true))
+        .await
+        .unwrap();
+    let seen = watch_cards(&r).await;
+    r.core
+        .copilot_catch_up(&call_screen(), CallIdArgs { call_id: call_id() })
+        .await
+        .unwrap();
+    settle(3000).await;
+    assert!(
+        seen.lock().unwrap().iter().all(|e| !matches!(
+            e,
+            CardEvent::Added { .. } | CardEvent::Updated { .. } | CardEvent::Removed { .. }
+        )),
+        "the result waits: nothing is painted and the held card stays"
+    );
+    assert_eq!(r.cards().len(), 1);
+    r.core
+        .card_set_held(&call_screen(), hold(false))
+        .await
+        .unwrap();
+    let events = std::mem::take(&mut *seen.lock().unwrap());
+    let added = events.iter().find_map(|e| match e {
+        CardEvent::Added { card } => Some(card.title.clone()),
+        _ => None,
+    });
+    assert!(added.is_some(), "released with the hold: {events:?}");
+    assert!(events.iter().any(|e| matches!(
+        e, CardEvent::Updated { card } if card.title == "Summary of the last minute"
+    )));
+}
