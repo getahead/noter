@@ -295,7 +295,7 @@ Backend presentation tests use scripted engine and runtime seams; native focus, 
 
 ### Degrade and publish runtime state
 
-- [ ] `p5` - **ID**: `cpt-noter-algo-core-copilot-degrade`
+- [x] `p5` - **ID**: `cpt-noter-algo-core-copilot-degrade`
 
 **Input**: Runtime failures, account status, privacy changes, cost, call lifecycle, mute, presenting and hotkey availability.
 
