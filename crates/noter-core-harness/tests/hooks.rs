@@ -313,6 +313,8 @@ fn malformed_native_launch_hooks_are_refused() {
         ("NOTER_TEST_FOLDER_PANELS", "[42]"),
         ("NOTER_TEST_FOLDER_PANELS", r#"["relative"]"#),
         ("NOTER_TEST_FOLDER_PANELS", r#"[""]"#),
+        ("NOTER_TEST_OPEN_PANELS", "false"),
+        ("NOTER_TEST_OPEN_PANELS", r#"["relative.md"]"#),
     ] {
         assert!(
             Options::from_env(env(&[("NOTER_TEST_FIXTURE", "world"), (key, value)])).is_err(),
@@ -424,5 +426,45 @@ async fn handoff_scenario_places_the_engineering_item_in_the_saved_call_outputs(
     .unwrap();
     assert_eq!(view["unmapped_key"], "VSTOR");
     assert_eq!(view["item"], *item);
+    h.shutdown().await;
+}
+
+#[tokio::test]
+async fn native_open_panel_hook_cancels_then_chooses_the_skill_file_to_import() {
+    let dir = std::env::temp_dir().join(format!("noter-open-hook-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("skill.md");
+    std::fs::write(&file, "# Imported skill\nAsk about owners.").unwrap();
+    let answers = json!([null, file.as_path()]).to_string();
+    let options = Options::from_env(env(&[
+        ("NOTER_TEST_FIXTURE", "world"),
+        ("NOTER_TEST_SCENARIO", "idle"),
+        ("NOTER_TEST_OPEN_PANELS", &answers),
+    ]))
+    .unwrap()
+    .unwrap();
+    let h = Harness::start_with(options, Arc::new(Seen::default()), |d| d)
+        .await
+        .unwrap();
+    let main = CommandCtx {
+        caller: Caller::Window {
+            label: WindowLabel::Main,
+        },
+    };
+    let core = h.core();
+    let args = json!({ "agent_id": "agt_pm" });
+    let cancelled = dispatch_json(&*core, &main, "agent_skill_import", args.clone(), None)
+        .await
+        .unwrap_err();
+    assert_eq!(cancelled.code, noter_protocol::ErrorCode::Cancelled);
+    let chosen = dispatch_json(&*core, &main, "agent_skill_import", args.clone(), None)
+        .await
+        .unwrap();
+    assert_eq!(chosen["body_md"], "# Imported skill\nAsk about owners.");
+    // Exhausted answers cancel.
+    let spent = dispatch_json(&*core, &main, "agent_skill_import", args, None)
+        .await
+        .unwrap_err();
+    assert_eq!(spent.code, noter_protocol::ErrorCode::Cancelled);
     h.shutdown().await;
 }

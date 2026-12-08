@@ -389,6 +389,7 @@ pub(super) struct ScriptedPanel {
     pub(super) cancel_next: AtomicBool,
     pub(super) launch: Mutex<LaunchWorld>,
     pub(super) folder_panels: Mutex<Option<VecDeque<Option<PathBuf>>>>,
+    pub(super) open_panels: Mutex<Option<VecDeque<Option<PathBuf>>>>,
     pub(super) log: Mutex<Value>,
     pub(super) probe_fails: Mutex<Option<ErrorCode>>,
 }
@@ -441,6 +442,16 @@ impl NativeOps for ScriptedPanel {
             };
             std::fs::create_dir_all(folder).ok()?;
             Some(path)
+        })
+    }
+
+    /// The scripted answers of `NOTER_TEST_OPEN_PANELS`; without them (or spent) cancelled.
+    fn open_panel<'a>(&'a self, _kind: SaveKind) -> CoreFuture<'a, Option<PathBuf>> {
+        Box::pin(async move {
+            lock(&self.open_panels)
+                .as_mut()
+                .and_then(VecDeque::pop_front)
+                .flatten()
         })
     }
 

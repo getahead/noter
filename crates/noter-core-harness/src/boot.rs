@@ -67,6 +67,9 @@ pub struct Options {
     pub launch_world: Option<LaunchWorld>,
     /// Folder-panel answers (`NOTER_TEST_FOLDER_PANELS`): null cancels; exhaustion cancels.
     pub folder_panels: Option<VecDeque<Option<PathBuf>>>,
+    /// Open-panel answers (`NOTER_TEST_OPEN_PANELS`), shaped like the folder panels: the file a
+    /// skill import picks; null cancels; exhaustion cancels.
+    pub open_panels: Option<VecDeque<Option<PathBuf>>>,
     /// `--hotkey-conflict <shortcut>=<owner>`: the scripted host refuses one initial chord.
     pub hotkey_conflict: Option<(String, String)>,
     /// `NOTER_TEST_DATA_DIR`: open the core in this folder instead of a new temporary one, so a
@@ -167,6 +170,14 @@ impl Options {
                 return Err("NOTER_TEST_FOLDER_PANELS: chosen paths must be absolute".into());
             }
             options.folder_panels = Some(answers);
+        }
+        if let Some(value) = var("NOTER_TEST_OPEN_PANELS") {
+            let answers: VecDeque<Option<PathBuf>> =
+                serde_json::from_str(&value).map_err(|e| format!("NOTER_TEST_OPEN_PANELS: {e}"))?;
+            if answers.iter().flatten().any(|path| !path.is_absolute()) {
+                return Err("NOTER_TEST_OPEN_PANELS: chosen paths must be absolute".into());
+            }
+            options.open_panels = Some(answers);
         }
         if let Some(dir) = var("NOTER_TEST_DATA_DIR") {
             let dir = PathBuf::from(dir);
@@ -469,6 +480,7 @@ impl Harness {
             cancel_next: AtomicBool::new(false),
             launch: Mutex::new(options.launch_world.unwrap_or_default()),
             folder_panels: Mutex::new(options.folder_panels),
+            open_panels: Mutex::new(options.open_panels),
             log: Mutex::new(json!({ "launches": [], "clipboard": [] })),
             probe_fails: Mutex::new(None),
         });
