@@ -106,6 +106,18 @@ impl Options {
                         Scripted::parse(&text).map_err(|e| format!("llm script {file}: {e}"))?;
                     options.llm_script = Some(script);
                 }
+                ("--open-panel", Some(answer)) => {
+                    // Repeatable: one scripted answer per open panel, in order.
+                    let path = match answer {
+                        "null" => None,
+                        p if std::path::Path::new(p).is_absolute() => Some(PathBuf::from(p)),
+                        p => return Err(format!("--open-panel {p}: the path must be absolute")),
+                    };
+                    options
+                        .open_panels
+                        .get_or_insert_with(VecDeque::new)
+                        .push_back(path);
+                }
                 ("--power", Some(source @ ("battery" | "ac"))) => {
                     options.battery = source == "battery";
                 }
@@ -118,7 +130,7 @@ impl Options {
                 }
                 _ => {
                     return Err(format!(
-                        "unknown arguments {args:?}; usage: noter-core-harness [--fixture world] [--clock fixed] [--power battery|ac] [--hotkey-conflict <shortcut>=<owner>] [--engine-script <file>] [--llm-script <file>]"
+                        "unknown arguments {args:?}; usage: noter-core-harness [--fixture world] [--clock fixed] [--power battery|ac] [--hotkey-conflict <shortcut>=<owner>] [--engine-script <file>] [--llm-script <file>] [--open-panel <absolute path|null>]..."
                     ));
                 }
             }

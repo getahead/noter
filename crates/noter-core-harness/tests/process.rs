@@ -132,3 +132,38 @@ fn bad_engine_script_exits_two_naming_the_line_before_reading() {
     );
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn an_open_panel_flag_scripts_the_skill_import_file_through_the_real_binary() {
+    let dir = std::env::temp_dir().join(format!("noter-open-panel-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("skill.md");
+    std::fs::write(&file, "# Imported\nAsk about owners.").unwrap();
+    let import = "{\"id\":1,\"window\":\"main\",\"cmd\":\"agent_skill_import\",\"args\":{\"agent_id\":\"agt_pm\"}}\n";
+    let out = run(
+        &[
+            "--fixture",
+            "world",
+            "--open-panel",
+            "null",
+            "--open-panel",
+            file.to_str().unwrap(),
+        ],
+        &format!("{import}{}", import.replace("\"id\":1", "\"id\":2")),
+    );
+    assert_eq!(out.status.code(), Some(0));
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    // Requests run concurrently, so which one takes the null answer is not fixed.
+    let replies: Vec<Value> = stdout
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|v| v["id"] == 1 || v["id"] == 2)
+        .collect();
+    assert_eq!(replies.len(), 2);
+    assert!(replies.iter().any(|v| v["error"]["code"] == "cancelled"));
+    assert!(replies
+        .iter()
+        .any(|v| v["ok"]["body_md"] == "# Imported\nAsk about owners."));
+    let relative = exited(harness(&["--open-panel", "relative.md"]));
+    assert_eq!(relative.status.code(), Some(2));
+}
