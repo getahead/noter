@@ -224,6 +224,19 @@ class NoterTestCase: XCTestCase {
     /// The call window: a non-activating panel, which the accessibility tree lists as a dialog, not a window.
     var callWindow: XCUIElement { app.dialogs.matching(NSPredicate(format: "label != %@", "Record this call?")).firstMatch }
 
+    /// Keep card 2 available while XCTest types global chords through the foreground call-app stand-in.
+    func openCallScreenWithCardTwo(file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        app.launchEnvironment["NOTER_TEST_CLOCK"] = "fixed"
+        launch()
+        press("n", file: file, line: line)
+        let card = callWindow.staticTexts["Who owns the acceptance criteria for the reconnect handling?"].firstMatch
+        let more = callWindow.buttons.matching(NSPredicate(format: "label MATCHES '[0-9]+ more'")).firstMatch
+        XCTAssertTrue(waitUntil(30) { card.exists || more.exists }, "the copilot stack loaded", file: file, line: line)
+        if !card.exists { more.click() }
+        XCTAssertTrue(card.waitForExistence(timeout: 5), "the panel shows the fixture's second card", file: file, line: line)
+        return card
+    }
+
     /// The native alert containers (sheets or unparented dialogs) that have a **Cancel** button. Querying these
     /// containers lets tests count alerts without counting unrelated app buttons that share the same label.
     var alerts: XCUIElementQuery {

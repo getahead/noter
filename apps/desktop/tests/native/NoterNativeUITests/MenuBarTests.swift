@@ -3,6 +3,26 @@ import XCTest
 
 // @cpt-dod:cpt-noter-dod-ui-menu-bar-native-tests:p2
 final class MenuBarTests: NoterTestCase {
+    // @cpt-flow:cpt-noter-flow-ui-copilot-mute-status:p1
+    func test_cpt_noter_seq_menu_bar_mute_copilot__keys_released() {
+        let card = openCallScreenWithCardTwo()
+        let mute = item("Mute Copilot", in: openMenu())
+        mute.hover()
+        let thisCall = mute.menus.firstMatch.menuItems["For This Call"]
+        XCTAssertTrue(thisCall.waitForExistence(timeout: 5))
+        thisCall.click()
+        XCTAssertTrue(callWindow.buttons["Unmute"].waitForExistence(timeout: 5))
+
+        other.activate()
+        hotkey("2")
+        // A muted stack hides every card. Unmute first to see whether the key changed it.
+        openMenu().children(matching: .menuItem).matching(identifier: "Unmute").firstMatch.click()
+        XCTAssertTrue(card.waitForExistence(timeout: 5), "the key left card 2 intact while muted")
+        hotkey("2")
+        XCTAssertTrue(card.waitForNonExistence(timeout: 5), "Unmute restores the global card key")
+        XCTAssertTrue(recordingLine(in: openMenu()).exists, "recording continued through the mute")
+    }
+
     func test_cpt_noter_seq_menu_bar_control_recording__main_window_close_reopen_keeps_running_and_size() {
         launch("idle")
         let main = window("Noter")
