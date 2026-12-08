@@ -285,6 +285,22 @@ describe("skill body (cpt-noter-state-ui-agents-editor)", () => {
     for (const f of [p.onRestore, p.onSave, p.onRevert, p.onDismiss]) expect(f).toHaveBeenCalledTimes(1);
     expect(p.onEdit).toHaveBeenCalledWith("# C");
   });
+  it("READY: versions, comparison and Choose File… call back; the diff marks changed lines or says it is the same", () => {
+    const versions = [{ rev: 3, kind: "user_edit" as const, created_at: 3, current: true }, { rev: 2, kind: "built_in" as const, created_at: 2, current: false }];
+    const p = props({ s: { ...SKILL_LOADING, status: "READY", skill, versions, compare: "# Old", draft: "# A" } });
+    const h = renderToString(<SkillBody {...p} />);
+    expect(h).toContain("ag-diff__add");
+    expect(h).toContain("ag-diff__del");
+    const tree = SkillBody(p) as ReactElement<P>;
+    expect((find(tree, (x) => x.label === "Version").props.options as { label: string }[])[0]!.label).toMatch(/^Your edit · .* \(current\)$/);
+    (find(tree, (x) => x.label === "Version").props.onAction as (v: string) => void)("2");
+    (find(tree, (x) => x.label === "Hide Comparison").props.onAction as () => void)();
+    (find(tree, (x) => x.label === "Choose File…").props.onAction as () => void)();
+    expect(p.onVersion).toHaveBeenCalledWith(2);
+    expect(p.onCompare).toHaveBeenCalledTimes(1);
+    expect(p.onImport).toHaveBeenCalledTimes(1);
+    expect(renderToString(<SkillBody {...props({ s: { ...SKILL_LOADING, status: "READY", skill, versions, compare: "# A" } })} />)).toContain("Same as the built-in skill.");
+  });
   it("MISSING: the banner with Restore from Built-In and the empty state, never sample text", () => {
     const p = props({ s: { ...SKILL_LOADING, status: "MISSING", skill: { ...skill, missing: true, body_md: "" } } });
     const h = renderToString(<SkillBody {...p} />);
@@ -293,6 +309,8 @@ describe("skill body (cpt-noter-state-ui-agents-editor)", () => {
     expect(h).not.toContain("textarea");
     ((find(SkillBody(p) as ReactElement<P>, (x) => (x.banner as { id?: string } | undefined)?.id === "ag-missing").props.banner as { actions: { onAction: () => void }[] }).actions[0]!.onAction)();
     expect(p.onRestore).toHaveBeenCalled();
+    ((find(SkillBody(p) as ReactElement<P>, (x) => (x.banner as { id?: string } | undefined)?.id === "ag-missing").props.banner as { actions: { onAction: () => void }[] }).actions[1]!.onAction)();
+    expect(p.onImport).toHaveBeenCalled();
   });
   it("ERROR: Try Again rereads", () => {
     const p = props({ s: { ...SKILL_LOADING, status: "ERROR" } });
