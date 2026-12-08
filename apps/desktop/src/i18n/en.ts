@@ -2164,6 +2164,7 @@ export const en = {
   "agents.fix.local": "Use the Local Model",
   "agents.open_settings": "Open Settings",
   "agents.now_runs_on": "{name} now runs on {runtime}",
+  "agents.shares_saved": "Budget shares updated",
   "agents.col.type": "Call type",
   "agents.col.live": "Live",
   "agents.col.after": "After the call",

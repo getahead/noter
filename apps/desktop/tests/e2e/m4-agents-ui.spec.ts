@@ -65,7 +65,8 @@ test.describe("agents ui: registry and editor", () => {
     await row(page, /^Architect/).getByText("Architect", { exact: true }).click();
     await share.fill("0");
     await share.press("Enter");
-    await expect.poll(async () => (await sent(page, "agent_update")).map((a) => (a as { agent_id: string }).agent_id)).toEqual(["agt_architect", "agt_pm"]);
+    await expect.poll(async () => (await sent(page, "agents_set_shares")).map((a) => (a as { shares: { agent_id: string }[] }).shares.map((x) => x.agent_id).sort())).toEqual([["agt_architect", "agt_pm"]]);
+    expect(await sent(page, "agent_update")).toEqual([]);
     await row(page, /^Product manager/).getByText("Product manager", { exact: true }).click();
     await expect(editor.getByText(/Shares add up to/)).toHaveCount(0);
   });

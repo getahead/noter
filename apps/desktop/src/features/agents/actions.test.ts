@@ -21,6 +21,10 @@ function make(over: Record<string, (args: never) => unknown> = {}) {
     callTypesList: vi.fn(async () => ok({ call_types: [{ id: "planning", label: "Planning" }, { id: "one_on_one", label: "1:1" }] })),
     agentCreate: vi.fn(async () => ok({ agent: agent({ id: "n", name: "QA", builtin: false, enabled: false, order: 4 }), change_id: "c1" })),
     agentUpdate: vi.fn(async ({ agent_id, patch }: { agent_id: string; patch: object }) => ok({ agent: bump(agentsState().view!.agents.find((x) => x.id === agent_id)!, patch), change_id: "c2" })),
+    agentsSetShares: vi.fn(async ({ shares }: { shares: { agent_id: string; budget_share: number }[] }) => {
+      const agents = agentsState().view!.agents.map((x) => { const r = shares.find((y) => y.agent_id === x.id); return r ? { ...x, budget_share: r.budget_share, rev: x.rev + 1 } : x; });
+      return ok({ agents: view(agents), batch_id: "bat1" });
+    }),
     agentsReorder: vi.fn(async ({ order }: { order: string[] }) => ok(view(order.map((id, i) => ({ ...v.agents.find((x) => x.id === id)!, order: i + 1 }))))),
     agentRemove: vi.fn(async () => ok({ deleted: 1 })),
     councilSetMode: vi.fn(async () => ok(view([a], { council: [{ call_type: "planning", live: "parallel", post_call: "fused", agents: [] }] }))),
@@ -91,7 +95,7 @@ describe("add an agent (cpt-noter-flow-ui-agents-add-edit)", () => {
 });
 
 describe("save fields (cpt-noter-algo-ui-agents-save-fields)", () => {
-  it("keeps 20 % over the total with its error, then saves the decrease before the increase", async () => {
+  it("keeps 20 % over the total with its error, then saves the whole valid set once as one Undo batch", async () => {
     const m = make();
     await loadAgents(m.bridge);
     const say = vi.fn();
@@ -101,20 +105,25 @@ describe("save fields (cpt-noter-algo-ui-agents-save-fields)", () => {
     expect(say).toHaveBeenCalledWith("Shares add up to 112 %. Lower one to save.");
     expect(agentsState().drafts.s).toEqual({ budget_share: 20 });
     await edit(m.bridge, "a", { budget_share: 28 });
-    expect(m.core.agentUpdate.mock.calls.map((c) => (c as unknown as [{ agent_id: string }])[0].agent_id)).toEqual(["a", "s"]);
+    expect(m.core.agentUpdate).not.toHaveBeenCalled();
+    expect(m.core.agentsSetShares).toHaveBeenCalledTimes(1);
+    expect(m.core.agentsSetShares).toHaveBeenCalledWith({ shares: [{ agent_id: "a", rev: 1, budget_share: 28 }, { agent_id: "s", rev: 1, budget_share: 20 }] });
     expect(agentsState().drafts).toEqual({});
     expect(agentsState().errors).toEqual({});
     expect(agentsState().view!.agents.map((x) => x.budget_share)).toEqual([28, 52, 20]);
+    const strip = { current: null as ReturnType<typeof useUndo> };
+    const { renderToString } = await import("react-dom/server");
+    renderToString(createElement(() => ((strip.current = useUndo()), null)));
+    expect(strip.current).toMatchObject({ target: { type: "batch", batch_id: "bat1" }, message: "Budget shares updated" });
   });
-  it("a refusal part-way rereads the registry, keeps the unsaved draft and its error", async () => {
+  it("a refused share set rereads the registry, keeps every draft and its error", async () => {
     const m = make();
-    const answer = m.core.agentUpdate;
-    m.core.agentUpdate = vi.fn(async (args: { agent_id: string; patch: object }) => (args.agent_id === "s" ? fail("internal") : answer(args))) as never;
+    m.core.agentsSetShares.mockResolvedValueOnce(fail("internal") as never);
     await loadAgents(m.bridge);
     await edit(m.bridge, "s", { budget_share: 20 }, false);
     await edit(m.bridge, "a", { budget_share: 28 });
     expect(m.core.agentsGet).toHaveBeenCalledTimes(2);
-    expect(agentsState().drafts).toEqual({ s: { budget_share: 20 } });
+    expect(agentsState().drafts).toEqual({ a: { budget_share: 28 }, s: { budget_share: 20 } });
     expect(agentsState().errors.s).toEqual({ field: "form", text: "Couldn’t save that change." });
   });
   it("a dragged share is kept as a draft and saved once it settles", async () => {
@@ -128,12 +137,12 @@ describe("save fields (cpt-noter-algo-ui-agents-save-fields)", () => {
       expect(m.core.agentUpdate).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(SHARE_SETTLE_MS);
       await settled;
-      expect(m.core.agentUpdate).toHaveBeenCalledTimes(1);
-      expect(m.core.agentUpdate).toHaveBeenCalledWith({ agent_id: "a", rev: 1, patch: { budget_share: 28 } });
+      expect(m.core.agentsSetShares).toHaveBeenCalledTimes(1);
+      expect(m.core.agentsSetShares).toHaveBeenCalledWith({ shares: [{ agent_id: "a", rev: 1, budget_share: 28 }] });
       void editShare(m.bridge, "a", 20);
       cancelShareSave();
       await vi.advanceTimersByTimeAsync(SHARE_SETTLE_MS);
-      expect(m.core.agentUpdate).toHaveBeenCalledTimes(1);
+      expect(m.core.agentsSetShares).toHaveBeenCalledTimes(1);
       expect(agentsState().drafts.a).toEqual({ budget_share: 20 });
     } finally {
       vi.useRealTimers();

@@ -80,7 +80,7 @@ export function validate(a: AgentView, d: Draft, agents: AgentView[], drafts: Dr
 
 // @cpt-begin:cpt-noter-algo-ui-agents-save-fields:p1:inst-share-order
 /** The agents with drafts, share decreases first, then increases, then the rest, so no save passes an invalid total.
- * shortcut: one agent_update per agent; switch to the atomic multi-share save once the contract has it (spec §7). */
+ * The shares themselves go through one agents_set_shares (actions.ts); this order serves the other fields. */
 export function saveOrder(agents: AgentView[], drafts: Drafts): string[] {
   const delta = (a: AgentView) => (drafts[a.id]?.budget_share ?? a.budget_share) - a.budget_share;
   const rank = (a: AgentView) => (delta(a) < 0 ? 0 : delta(a) > 0 ? 1 : 2);

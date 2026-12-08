@@ -158,9 +158,46 @@ async function saveOne(bridge: Bridge, id: string): Promise<boolean> {
   // @cpt-end:cpt-noter-algo-ui-agents-save-fields:p1:inst-conflict
 }
 
-/** Save every valid draft, share decreases first; stop at the first refusal. Invalid drafts stay with their error. */
+/** Save the whole set of changed shares at once (all or nothing, one Undo batch); an invalid set stays as drafts with its error. */
+async function saveShares(bridge: Bridge, say?: (text: string) => void): Promise<boolean> {
+  const s = state;
+  if (!s.view) return true;
+  const changed = s.view.agents.filter((a) => s.drafts[a.id]?.budget_share != null && s.drafts[a.id]!.budget_share !== a.budget_share);
+  if (!changed.length) return true;
+  // @cpt-begin:cpt-noter-algo-ui-agents-save-fields:p1:inst-share-order
+  const errors = changed.flatMap((a) => {
+    const e = validate(a, { budget_share: s.drafts[a.id]!.budget_share }, s.view!.agents, s.drafts, s.view!.runtimes);
+    return e ? [[a.id, e] as const] : [];
+  });
+  if (errors.length) {
+    setAgents((x) => ({ errors: { ...x.errors, ...Object.fromEntries(errors) } }));
+    say?.(errors[0]![1].text);
+    return true;
+  }
+  const sent = Object.fromEntries(changed.map((a) => [a.id, s.drafts[a.id]!.budget_share]));
+  const res = await act(bridge, "agents_set_shares", () => bridge.core.agentsSetShares({ shares: changed.map((a) => ({ agent_id: a.id, rev: a.rev, budget_share: sent[a.id]! })) }));
+  // @cpt-end:cpt-noter-algo-ui-agents-save-fields:p1:inst-share-order
+  if (res.status !== "ok") {
+    setAgents((x) => ({ errors: { ...x.errors, ...Object.fromEntries(changed.map((a) => [a.id, errorFor(res.error)])) } }));
+    return false;
+  }
+  setAgents((x) => {
+    const drafts = { ...x.drafts };
+    const errors = { ...x.errors };
+    for (const [id, share] of Object.entries(sent)) {
+      const { budget_share, ...rest } = drafts[id] ?? {};
+      if (budget_share === share) (delete errors[id], Object.keys(rest).length ? (drafts[id] = rest) : delete drafts[id]);
+    }
+    return { view: res.data.agents, drafts, errors };
+  });
+  holdUndo({ target: { type: "batch", batch_id: res.data.batch_id }, message: t("agents.shares_saved"), refresh: () => loadAgents(bridge) });
+  return true;
+}
+
+/** Save every valid draft: the shares as one set first, then the other fields; stop at the first refusal. Invalid drafts stay with their error. */
 export function saveDrafts(bridge: Bridge, say?: (text: string) => void): Promise<void> {
   return serial(async () => {
+    if (!(await saveShares(bridge, say))) return void (await loadAgents(bridge));
     for (const id of saveOrder(state.view?.agents ?? [], state.drafts)) {
       const s = state;
       const agent = s.view?.agents.find((a) => a.id === id);
