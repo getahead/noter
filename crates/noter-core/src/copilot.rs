@@ -150,7 +150,6 @@ fn card_kind(kind: CandidateKind) -> CardKind {
 /// cite, else the whole window), Context a past call and its span, and an Answer the source it
 /// cites; a model guess, or nothing resolvable, is `None` (shown as Model guess, unverified).
 // @cpt-begin:cpt-noter-algo-core-copilot-tick:p1:inst-tick-schema
-// @cpt-begin:cpt-noter-algo-core-copilot-rank:p1:inst-rank-provenance
 fn source_of(c: &CardCandidate, live: &Live) -> Option<noter_protocol::Provenance> {
     provenance_of(c, &live.lines, &live.facts, &live.call_id)
 }
@@ -195,7 +194,6 @@ fn provenance_of(
         }
     }
 }
-// @cpt-end:cpt-noter-algo-core-copilot-rank:p1:inst-rank-provenance
 // @cpt-end:cpt-noter-algo-core-copilot-tick:p1:inst-tick-schema
 
 fn off_council() -> EffectiveCouncil {
@@ -1744,7 +1742,6 @@ mod provenance_tests {
         })
     }
 
-    // @cpt-begin:cpt-noter-algo-core-copilot-rank:p1:inst-rank-provenance
     #[test]
     fn ask_pin_and_catch_up_cite_this_call_even_without_a_resolvable_id() {
         for kind in [
@@ -1796,5 +1793,4 @@ mod provenance_tests {
         );
         assert_eq!(resolve(&carried, &facts), None);
     }
-    // @cpt-end:cpt-noter-algo-core-copilot-rank:p1:inst-rank-provenance
 }
