@@ -261,18 +261,18 @@ Backend presentation tests use scripted engine and runtime seams; native focus, 
 **Output**: Persisted queued or streamed cards, merge records and dropped outcomes.
 
 **Steps**:
-1. [x] - `p1` - **FOR EACH** candidate, require a known eligible agent, title at most 120 characters, body at most two sentences and confidence from 0 to 1; reject malformed candidates - `inst-rank-validate`
-2. [x] - `p1` - Drop confidence below 0.6 and duplicates of cards shown in the last 10 minutes - `inst-rank-filter`
-3. [x] - `p1` - Resolve source ids to provenance: Ask and Pin cite this call, Context cites a past call and span, Catch-up cites this call; factual Answer cites a retrieved source or is explicitly Model guess, unverified - `inst-rank-provenance`
-4. [x] - `p1` - Merge cross-agent near-duplicates above 0.85 embedding similarity; keep the earliest agent's badge, list other agents as text, and record the merge - `inst-rank-merge`
-5. [x] - `p1` - Rank cited cards before unverified cards; use configured agent order as the tie-break - `inst-rank-order`
+1. [ ] - `p1` - **FOR EACH** candidate, require a known eligible agent, title at most 120 characters, body at most two sentences and confidence from 0 to 1; reject malformed candidates - `inst-rank-validate`
+2. [ ] - `p1` - Drop confidence below 0.6 and duplicates of cards shown in the last 10 minutes - `inst-rank-filter`
+3. [ ] - `p1` - Resolve source ids to provenance: Ask and Pin cite this call, Context cites a past call and span, Catch-up cites this call; factual Answer cites a retrieved source or is explicitly Model guess, unverified - `inst-rank-provenance`
+4. [ ] - `p1` - Merge cross-agent near-duplicates above 0.85 embedding similarity; keep the earliest agent's badge, list other agents as text, and record the merge - `inst-rank-merge`
+5. [ ] - `p1` - Rank cited cards before unverified cards; use configured agent order as the tie-break - `inst-rank-order`
 6. [ ] - `p1` - Before emitting the first line apply the path rule: drop unsolicited Answer older than 12 s with `DroppedLate`; Context uses the raw past decision if phrasing is late; Ask is skipped if its topic moved; Catch-up retains confirmed lines while waiting - `inst-rank-path`
-7. [x] - `p1` - Apply the same rule again after any held-queue wait; never apply the 12 s drop to solicited cards and never drop on lateness after a first line has been shown - `inst-rank-recheck`
-8. [x] - `p1` - Admit at most one unsolicited card per 45 s across all agents; solicited cards do not consume or wait for that limit - `inst-rank-rate`
-9. [x] - `p1` - **IF** any visible card is held, persist accepted candidates as queued in rank order without displacing the held stack - `inst-rank-queue`
-10. [x] - `p1` - **ELSE** take the lowest free number from 1–3, inserting at the top; when full, move the oldest unheld card to earlier cards with Removed and its current state, reuse only its freed number and do not renumber survivors - `inst-rank-slot`
-11. [x] - `p1` - Write card, outcome and change-log records through the writer before publishing Added, Updated or Merged; complete body and provenance after the first line, never batching card events - `inst-rank-publish`
-12. [x] - `p1` - **RETURN** admitted cards and recorded drops with `tick_id` and `llm_run_id`; once a first line is shown finish it even if its deadline passes - `inst-rank-return`
+7. [ ] - `p1` - Apply the same rule again after any held-queue wait; never apply the 12 s drop to solicited cards and never drop on lateness after a first line has been shown - `inst-rank-recheck`
+8. [ ] - `p1` - Admit at most one unsolicited card per 45 s across all agents; solicited cards do not consume or wait for that limit - `inst-rank-rate`
+9. [ ] - `p1` - **IF** any visible card is held, persist accepted candidates as queued in rank order without displacing the held stack - `inst-rank-queue`
+10. [ ] - `p1` - **ELSE** take the lowest free number from 1–3, inserting at the top; when full, move the oldest unheld card to earlier cards with Removed and its current state, reuse only its freed number and do not renumber survivors - `inst-rank-slot`
+11. [ ] - `p1` - Write card, outcome and change-log records through the writer before publishing Added, Updated or Merged; complete body and provenance after the first line, never batching card events - `inst-rank-publish`
+12. [ ] - `p1` - **RETURN** admitted cards and recorded drops with `tick_id` and `llm_run_id`; once a first line is shown finish it even if its deadline passes - `inst-rank-return`
 
 ### Maintain the stack and feedback
 
