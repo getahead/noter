@@ -6,7 +6,7 @@ import type { Bridge } from "../../app/bridge/bridge";
 import type { AgentPatch, AgentTemplate, AgentView, AgentsView, CallTypeId, CallTypeInfo, CoreError, CouncilMode, Result } from "../../core/bindings";
 import { t } from "../../i18n/format";
 import { askAlert, type Ask } from "../../ui/dialogs/alerts";
-import { holdUndo } from "../history/undo";
+import { holdUndo, runUndo } from "../history/undo";
 import { COUNCIL, saveOrder, validate, type Draft, type Drafts, type FieldError, reasonText, runtimeLabel } from "./model";
 
 export interface AgentsState {
@@ -246,14 +246,28 @@ export async function turnOn(bridge: Bridge, a: AgentView, type: CallTypeId): Pr
 
 const announced = new Set<string>();
 // @cpt-begin:cpt-noter-algo-ui-agents-auto-off-notice:p1:inst-once
-/** The switched-off agents not yet announced in this window; each is announced once.
- * shortcut: the contract has no notice id or acknowledged flag (spec §7), so "once" lasts the window's life; use the core's id when it exists. */
+/** The switched-off agents the core has not marked acknowledged; each is also announced once per window until the ack lands. */
 export function takeNotices(agents: AgentView[]): AgentView[] {
-  const fresh = agents.filter((a) => a.status.type === "switched_off" && !announced.has(`${a.id}/${a.status.call_type}`));
+  const fresh = agents.filter((a) => a.status.type === "switched_off" && !a.status.acknowledged && !announced.has(`${a.id}/${a.status.call_type}`));
   fresh.forEach((a) => a.status.type === "switched_off" && announced.add(`${a.id}/${a.status.call_type}`));
   return fresh;
 }
+
+/** AG-R0 showed the notice: tell the core so it is not announced again. Best effort; a failure only repeats the notice next visit. */
+export async function ackNotice(bridge: Bridge, a: AgentView): Promise<void> {
+  if (a.status.type === "switched_off") await bridge.core.agentSwitchedOffAck({ agent_id: a.id, call_type: a.status.call_type });
+}
 // @cpt-end:cpt-noter-algo-ui-agents-auto-off-notice:p1:inst-once
+
+// @cpt-begin:cpt-noter-algo-ui-agents-auto-off-notice:p1:inst-undo
+/** Undo of the notice: History's undo of the core's own change, then a re-read; Turn On when History no longer has the change. */
+export async function undoSwitchOff(bridge: Bridge, a: AgentView): Promise<void> {
+  if (a.status.type !== "switched_off") return;
+  if (!a.status.change_id) return turnOn(bridge, a, a.status.call_type);
+  holdUndo({ target: { type: "change", change_id: a.status.change_id }, message: t("agents.switched_off_notice", { name: a.name, type: callTypeLabel(a.status.call_type) }), refresh: () => loadAgents(bridge) });
+  await runUndo(bridge);
+}
+// @cpt-end:cpt-noter-algo-ui-agents-auto-off-notice:p1:inst-undo
 
 // @cpt-flow:cpt-noter-flow-ui-agents-order-remove:p1
 export async function reorder(bridge: Bridge, order: string[], id: string, say?: (text: string) => void): Promise<boolean> {
