@@ -51,8 +51,8 @@ describe("skill editor (cpt-noter-flow-ui-agents-skill)", () => {
   it("reset restores the built-in at once; a missing file comes back quietly; a refusal keeps the state", async () => {
     const m = make();
     const ready = await getSkill(m.bridge, "a");
-    expect(await resetSkill(m.bridge, { ...ready, draft: "x" }, "a")).toMatchObject({ status: "READY", draft: null, reset: true, skill: { rev: 3 } });
-    expect(await resetSkill(m.bridge, { ...ready, status: "MISSING" }, "a")).toMatchObject({ status: "READY", reset: false });
+    expect(await resetSkill(m.bridge, { ...ready, draft: "x" }, "a")).toMatchObject({ status: "READY", draft: null, skill: { rev: 3 } });
+    expect(await resetSkill(m.bridge, { ...ready, status: "MISSING" }, "a")).toMatchObject({ status: "READY" });
     const failing = make({ agentSkillReset: async () => fail("internal") });
     expect(await resetSkill(failing.bridge, ready, "a")).toMatchObject({ status: "READY", error: "Couldn’t save that change." });
   });

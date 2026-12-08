@@ -39,7 +39,7 @@ export function SkillView({ bridge, agent: a }: { bridge: Bridge; agent: AgentVi
       agent={a}
       s={s}
       busy={busy}
-      onEdit={(v) => (drafts.set(a.id, v), setS({ ...s, draft: v, reset: false }))}
+      onEdit={(v) => (drafts.set(a.id, v), setS({ ...s, draft: v }))}
       onSave={() => void run(() => saveSkill(bridge, s))}
       onRevert={() => (drafts.delete(a.id), setS({ ...s, draft: null, error: null }))}
       onRestore={restore}
@@ -91,7 +91,6 @@ export function SkillBody({ agent: a, s, busy, onEdit, onSave, onRevert, onResto
         {s.status !== "LOADING" && s.status !== "ERROR" && <PushButton label={t("agents.skill_import")} size="small" disabled={busy} onAction={onImport} />}
         {a.builtin && s.status === "READY" && <PushButton label={t("agents.skill_reset")} size="small" disabled={busy} onAction={onRestore} />}
       </div>
-      {s.reset && <InlineBanner banner={{ id: "ag-reset", severity: "success", text: t("agents.skill_reset_done", { name: a.name }), dismissible: false }} />}
       {s.error && <InlineBanner banner={{ id: "ag-skill-err", severity: "error", text: s.error }} onDismiss={onDismiss} />}
       {s.status === "MISSING" && (
         <>

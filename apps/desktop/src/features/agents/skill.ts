@@ -10,8 +10,6 @@ export interface SkillState {
   /** Typed text not saved yet; null when the editor shows the saved body. */
   draft: string | null;
   error: string | null;
-  /** **Architect skill reset to built-in** · Undo is showing. */
-  reset: boolean;
   /** Newest first; empty until read or when the read failed. */
   versions: AgentSkillVersion[];
   /** The newest built-in text while **Compare with Built-In** is on, else null. */
@@ -20,7 +18,7 @@ export interface SkillState {
   undo: { change_id: string; message: string } | null;
 }
 
-export const SKILL_LOADING: SkillState = { status: "LOADING", skill: null, draft: null, error: null, reset: false, versions: [], compare: null, undo: null };
+export const SKILL_LOADING: SkillState = { status: "LOADING", skill: null, draft: null, error: null, versions: [], compare: null, undo: null };
 const opts = { screen: "agents" };
 
 const act2 = async <T>(bridge: Bridge, cmd: string, run: () => Promise<{ status: string; data?: T }>): Promise<T | null> => {
@@ -54,7 +52,7 @@ export async function saveSkill(bridge: Bridge, s: SkillState): Promise<SkillSta
   // @cpt-begin:cpt-noter-flow-ui-agents-skill:p1:inst-save-skill
   // @cpt-begin:cpt-noter-state-ui-agents-editor:p1:inst-skill-save
   const res = await bridge.act("agents:skill_save", "agent_skill_save", () => bridge.core.agentSkillSave({ agent_id: s.skill!.agent_id, rev: s.skill!.rev, body_md: body }), opts);
-  if (res.status === "ok") return { ...s, status: "READY", skill: res.data, draft: null, error: null, reset: false, compare: null, versions: await versionsOf(bridge, res.data.agent_id, s) };
+  if (res.status === "ok") return { ...s, status: "READY", skill: res.data, draft: null, error: null, compare: null, versions: await versionsOf(bridge, res.data.agent_id, s) };
   // @cpt-end:cpt-noter-state-ui-agents-editor:p1:inst-skill-save
   // @cpt-end:cpt-noter-flow-ui-agents-skill:p1:inst-save-skill
   // @cpt-begin:cpt-noter-flow-ui-agents-skill:p1:inst-skill-failure
@@ -75,9 +73,9 @@ export async function resetSkill(bridge: Bridge, s: SkillState, agentId: string,
   // @cpt-end:cpt-noter-flow-ui-agents-skill:p1:inst-reset
   if (res.status !== "ok") return { ...s, error: t("agents.write_error") };
   // @cpt-begin:cpt-noter-flow-ui-agents-skill:p1:inst-reset-result
-  // a missing file is restored quietly; a reset of a present one says so (its Undo needs a change id the contract lacks, spec §7)
-  const undo = res.data.change_id ? { change_id: res.data.change_id, message: t("agents.skill_reset_done", { name }) } : null;
-  return { ...s, status: res.data.missing ? "MISSING" : "READY", skill: res.data, draft: null, error: null, reset: s.status === "READY", compare: null, versions: await versionsOf(bridge, agentId, s), undo };
+  // a missing file is restored quietly; a reset of a present one says so, with the core's Undo
+  const undo = res.data.change_id && s.status === "READY" ? { change_id: res.data.change_id, message: t("agents.skill_reset_done", { name }) } : null;
+  return { ...s, status: res.data.missing ? "MISSING" : "READY", skill: res.data, draft: null, error: null, compare: null, versions: await versionsOf(bridge, agentId, s), undo };
   // @cpt-end:cpt-noter-flow-ui-agents-skill:p1:inst-reset-result
 }
 
@@ -90,7 +88,7 @@ export async function pickVersion(bridge: Bridge, s: SkillState, rev: number): P
   if (!s.skill) return s;
   const got = await act2<{ body_md: string }>(bridge, "agent_skill_version_get", () => bridge.core.agentSkillVersionGet({ agent_id: s.skill!.agent_id, rev }));
   if (!got) return { ...s, error: t("agents.read_error") };
-  return { ...s, draft: got.body_md === s.skill.body_md ? null : got.body_md, error: null, reset: false };
+  return { ...s, draft: got.body_md === s.skill.body_md ? null : got.body_md, error: null };
 }
 
 /** Turn the comparison against the newest built-in version on or off. */
@@ -108,7 +106,7 @@ export async function importSkill(bridge: Bridge, s: SkillState, name: string): 
   const res = await bridge.act("agents:skill_import", "agent_skill_import", () => bridge.core.agentSkillImport({ agent_id: agentId }), opts);
   if (res.status !== "ok") return res.error.code === "cancelled" ? s : { ...s, error: t("agents.write_error") };
   const undo = res.data.change_id ? { change_id: res.data.change_id, message: t("agents.skill_imported", { name }) } : null;
-  return { ...s, status: "READY", skill: res.data, draft: null, error: null, reset: false, compare: null, versions: await versionsOf(bridge, agentId, s), undo };
+  return { ...s, status: "READY", skill: res.data, draft: null, error: null, compare: null, versions: await versionsOf(bridge, agentId, s), undo };
 }
 // @cpt-end:cpt-noter-flow-ui-agents-skill:p1:inst-versions-file
 

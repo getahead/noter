@@ -186,6 +186,6 @@ test.describe("agents ui: council and skill", () => {
     await button(page, "Save").click();
     await expect.poll(() => sent(page, "agent_skill_save")).toEqual([expect.objectContaining({ agent_id: "agt_architect", rev: 1, body_md: "# Architect\n\nNew stance" })]);
     await button(page, "Reset to Built-In").click();
-    await expect(page.getByText("Architect skill reset to built-in")).toBeVisible();
+    await expect(page.locator(".np-undo__msg", { hasText: "Architect skill reset to built-in" })).toBeVisible();
   });
 });

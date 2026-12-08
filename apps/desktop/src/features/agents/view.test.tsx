@@ -275,10 +275,9 @@ describe("skill body (cpt-noter-state-ui-agents-editor)", () => {
   const skill = { agent_id: "agt_a", rev: 1, body_md: "# A", is_default: true, missing: false, change_id: null };
   const props = (o: Partial<SkillBodyProps>): SkillBodyProps => ({ agent: agent(), s: { ...SKILL_LOADING, status: "READY", skill }, busy: false, onEdit: vi.fn(), onSave: vi.fn(), onRevert: vi.fn(), onRestore: vi.fn(), onImport: vi.fn(), onVersion: vi.fn(), onCompare: vi.fn(), onRetry: vi.fn(), onDismiss: vi.fn(), ...o });
   it("READY: the body, Reset to Built-In for a built-in, Save and Revert for a draft", () => {
-    const p = props({ s: { ...SKILL_LOADING, status: "READY", skill, draft: "# B", reset: true, error: "x" } });
+    const p = props({ s: { ...SKILL_LOADING, status: "READY", skill, draft: "# B", error: "x" } });
     const h = renderToString(<SkillBody {...p} />);
     expect(h).toContain("# B");
-    expect(h).toContain("Architect skill reset to built-in");
     const tree = SkillBody(p) as ReactElement<P>;
     for (const label of ["Reset to Built-In", "Save", "Revert"]) (find(tree, (x) => x.label === label).props.onAction as () => void)();
     (find(tree, (x) => typeof x.ariaLabel === "string" && String(x.ariaLabel).startsWith("Skill for")).props.onChange as (v: string) => void)("# C");
