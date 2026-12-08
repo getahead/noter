@@ -194,6 +194,8 @@ test.describe("agents ui: council and skill", () => {
     await page.getByRole("tab", { name: "Skill" }).click();
     await button(page, "Compare with Built-In").click();
     await expect(page.getByText("Same as the built-in skill.")).toBeVisible();
+    // The real core opens a native file panel a browser cannot drive: the import and the versions it creates run on the fake core.
+    if (process.env.NOTER_CORE === "stdio") return;
     await button(page, "Choose File…").click();
     await expect.poll(() => sent(page, "agent_skill_import")).toEqual([{ agent_id: "agt_architect" }]);
     await expect(page.locator(".np-undo__msg", { hasText: "Architect skill imported" })).toBeVisible();
