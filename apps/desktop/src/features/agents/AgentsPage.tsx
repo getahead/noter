@@ -56,7 +56,7 @@ export function AgentsPage() {
     return () => clearTimeout(timer);
   }, [s.status, s.view]);
   // @cpt-begin:cpt-noter-flow-ui-agents-council:p1:inst-auto-notice
-  useEffect(() => setNotices((n) => announceSwitchedOff(bridge, s.view?.agents ?? [], n)), [s.view, bridge]);
+  useEffect(() => { const f = announceSwitchedOff(bridge, s.view?.agents ?? []); if (f.length) setNotices((n) => [...n, ...f]); }, [s.view, bridge]); // pure updater: StrictMode runs it twice
   // @cpt-end:cpt-noter-flow-ui-agents-council:p1:inst-auto-notice
   const onFocused = useCallback(() => setAgents({ focusName: null }), []);
 

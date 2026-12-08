@@ -260,12 +260,11 @@ describe("switch, Turn On and the one-time notice (cpt-noter-algo-ui-agents-auto
     await ackNotice(m.bridge, off);
     expect(m.core.agentSwitchedOffAck).toHaveBeenCalledWith({ agent_id: "a", call_type: "one_on_one" });
   });
-  it("announceSwitchedOff keeps the shown notices, adds only new ones and acknowledges each", async () => {
+  it("announceSwitchedOff returns only new notices and acknowledges each once", async () => {
     const m = make();
     const off = agent({ id: "a", status: { type: "switched_off", call_type: "one_on_one", after_calls: 10, dismissed_pct: 82, change_id: null, acknowledged: false } });
-    const shown = announceSwitchedOff(m.bridge, [off], []);
-    expect(shown).toEqual([off]);
-    expect(announceSwitchedOff(m.bridge, [off], shown)).toBe(shown);
+    expect(announceSwitchedOff(m.bridge, [off])).toEqual([off]);
+    expect(announceSwitchedOff(m.bridge, [off])).toEqual([]);
     expect(m.core.agentSwitchedOffAck).toHaveBeenCalledTimes(1);
   });
   it("Undo sends the core's change id through History and re-reads; without one it turns the type on", async () => {

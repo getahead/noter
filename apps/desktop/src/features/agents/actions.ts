@@ -253,11 +253,11 @@ export function takeNotices(agents: AgentView[]): AgentView[] {
   return fresh;
 }
 
-/** The notices to show now: those already shown plus the new ones, each acknowledged to the core as it is first shown. */
-export function announceSwitchedOff(bridge: Bridge, agents: AgentView[], shown: AgentView[]): AgentView[] {
+/** The notices to show now: only the new ones, each acknowledged to the core as it is first shown. */
+export function announceSwitchedOff(bridge: Bridge, agents: AgentView[]): AgentView[] {
   const fresh = takeNotices(agents);
   fresh.forEach((a) => void ackNotice(bridge, a));
-  return fresh.length ? [...shown, ...fresh] : shown;
+  return fresh;
 }
 
 /** AG-R0 showed the notice: tell the core so it is not announced again. Best effort; a failure only repeats the notice next visit. */
