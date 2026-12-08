@@ -25,6 +25,7 @@ import {
   type EventName,
   type EventPayloads,
   type FakeWorld,
+  type KeyOutcome,
   type OutputDeviceInfo,
   type OutputRoute,
   type Transport,
@@ -67,6 +68,14 @@ export const HARNESS_CONTROLS = {
   accountCli: "harness.account_cli",
   /** `{ agent_id }` → that agent's SKILL.md is deleted; `agent_skill_get` reports `missing`. */
   agentSkillMissing: "harness.agent_skill_missing",
+  /** `{ window, call_id, key, dismiss }` → the global card key (modifiers + 1–3, ⇧ to dismiss) is pressed; `{ outcome, mutation }`, or null while the card keys are not registered. */
+  cardKey: "harness.card_key",
+  /** `{ skill, output, after_ms?, cost_usd? }` → the scripted runtime's answer to the next run of that skill. */
+  llmNext: "harness.llm_next",
+  /** `{ ms }` → the core's clock moves on (timers such as card expiry and timed mutes fire). */
+  advanceClock: "harness.advance_clock",
+  /** `{}` → the copilot starts an unsolicited tick on the live call now. */
+  copilotTick: "harness.copilot_tick",
 } as const;
 
 /** An engine event as the engine sends it (`noter_protocol::engine::EngineEvent`, tagged by `type`). */
@@ -110,6 +119,16 @@ export interface Scenario {
   signedInCli(provider: AccountProvider, identity: { email: string; plan: string }): Promise<void>;
   /** The agent's role skill file is gone from disk. */
   skillMissing(agentId: string): Promise<void>;
+  /** The user presses the card key for `key` (1–3) with the call app focused; null when the core has no card keys registered (muted, hidden). */
+  cardKey(callId: string, key: number, dismiss?: boolean): Promise<KeyOutcome | null>;
+  /** The council's next tick answers with these card candidates, `afterMs` late; false on the fake, whose own catch-up and answer cards stand in. */
+  scriptCouncil(cards: unknown[], afterMs?: number): Promise<boolean>;
+  /** The core's clock moves on by `ms`; false on the fake, which runs on the wall clock. */
+  advanceClock(ms: number): Promise<boolean>;
+  /** The copilot's next unsolicited tick starts now; false on the fake, which has no loop. */
+  copilotTick(): Promise<boolean>;
+  /** The local model runtime is gone from this Mac (real core: the scripted ollama tool is uninstalled); false on the fake. */
+  localModelGone(): Promise<boolean>;
   dispose(): Promise<void>;
 }
 
@@ -122,6 +141,8 @@ export interface ScenarioOptions {
   world?: (world: World) => void;
   /** Also record successful commands here (the conformance suite's per-worker log). */
   alsoRecord?: Set<CommandName>;
+  /** A key another app holds (real core: the launch flag --hotkey-conflict; the fake: the copilot's card-key conflicts). */
+  hotkeyConflict?: { shortcut: string; owner: string };
 }
 
 function recordInto(sets: Set<CommandName>[], inner: Transport): Transport {
@@ -158,6 +179,11 @@ abstract class BaseScenario implements Scenario {
   abstract setFreeDisk(mb: number): Promise<void>;
   abstract signedInCli(provider: AccountProvider, identity: { email: string; plan: string }): Promise<void>;
   abstract skillMissing(agentId: string): Promise<void>;
+  abstract cardKey(callId: string, key: number, dismiss?: boolean): Promise<KeyOutcome | null>;
+  abstract scriptCouncil(cards: unknown[], afterMs?: number): Promise<boolean>;
+  abstract advanceClock(ms: number): Promise<boolean>;
+  abstract copilotTick(): Promise<boolean>;
+  abstract localModelGone(): Promise<boolean>;
   protected abstract close(): Promise<void>;
 
   core(window: WindowLabel): Core {
@@ -196,6 +222,7 @@ class FakeScenario extends BaseScenario {
   constructor(opts: ScenarioOptions) {
     super(opts.alsoRecord);
     this.root = new FakeCore({ window: "main" });
+    if (opts.hotkeyConflict) this.root.world.copilot.card_keys.conflicts = [opts.hotkeyConflict.shortcut];
     opts.world?.(this.root.world);
     this.fakes.set("main", this.root);
     this.all.push(this.root);
@@ -271,6 +298,26 @@ class FakeScenario extends BaseScenario {
     (this.root.handlerState as { missingSkills?: Set<string> }).missingSkills?.add(agentId);
   }
 
+  async cardKey(callId: string, key: number, dismiss = false): Promise<KeyOutcome | null> {
+    return this.fake("call-screen", false).cardKey(callId, key, dismiss);
+  }
+
+  async scriptCouncil(): Promise<boolean> {
+    return false;
+  }
+
+  async advanceClock(): Promise<boolean> {
+    return false;
+  }
+
+  async copilotTick(): Promise<boolean> {
+    return false;
+  }
+
+  async localModelGone(): Promise<boolean> {
+    return false;
+  }
+
   protected async close(): Promise<void> {
     this.all.forEach((f) => f.dispose());
   }
@@ -285,7 +332,9 @@ class StdioScenario extends BaseScenario {
     super(opts.alsoRecord);
     const command = process.env.NOTER_CORE_CMD;
     if (!command) throw new Error("NOTER_CORE=stdio needs NOTER_CORE_CMD (path to noter-core-harness and its flags)");
-    this.process = new StdioCore({ command, args: opts.fixedClock ? ["--clock", "fixed"] : [] });
+    const args = opts.fixedClock ? ["--clock", "fixed"] : [];
+    if (opts.hotkeyConflict) args.push("--hotkey-conflict", `${opts.hotkeyConflict.shortcut}=${opts.hotkeyConflict.owner}`);
+    this.process = new StdioCore({ command, args });
     this.ready = opts.world ? this.change(opts.world) : Promise.resolve();
   }
 
@@ -361,6 +410,36 @@ class StdioScenario extends BaseScenario {
   async skillMissing(agentId: string): Promise<void> {
     await this.ready;
     await this.control(HARNESS_CONTROLS.agentSkillMissing, { agent_id: agentId });
+  }
+
+  async cardKey(callId: string, key: number, dismiss = false): Promise<KeyOutcome | null> {
+    await this.ready;
+    const res = (await this.control(HARNESS_CONTROLS.cardKey, { window: "call-screen", call_id: callId, key, dismiss })) as { outcome: KeyOutcome } | null;
+    return res?.outcome ?? null; // null: the card keys are not registered (muted, hidden, paused)
+  }
+
+  async scriptCouncil(cards: unknown[], afterMs?: number): Promise<boolean> {
+    await this.ready;
+    await this.control(HARNESS_CONTROLS.llmNext, { skill: "council-tick", output: { cards }, ...(afterMs ? { after_ms: afterMs } : {}) });
+    return true;
+  }
+
+  async advanceClock(ms: number): Promise<boolean> {
+    await this.ready;
+    await this.control(HARNESS_CONTROLS.advanceClock, { ms });
+    return true;
+  }
+
+  async copilotTick(): Promise<boolean> {
+    await this.ready;
+    await this.control(HARNESS_CONTROLS.copilotTick, {});
+    return true;
+  }
+
+  async localModelGone(): Promise<boolean> {
+    await this.ready;
+    await this.control(HARNESS_CONTROLS.accountCli, { tool: "ollama", installed: false });
+    return true;
   }
 
   protected async close(): Promise<void> {
