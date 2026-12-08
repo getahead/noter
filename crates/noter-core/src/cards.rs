@@ -36,6 +36,11 @@ const MIN_CONFIDENCE: f32 = 0.6;
 const MERGE_SIMILARITY: f32 = 0.85;
 const TITLE_MAX: usize = 120;
 const SLOTS: usize = 3;
+/// A mic line counts as using a card for this long after the card was shown.
+const USED_WINDOW_MS: i64 = 120_000;
+/// Default share of a card's words a mic line must repeat to mark it used; the designs fix no
+/// number, so callers pass it (tune on recorded calls and ratings before the M4 gate).
+pub const USED_MATCH: f32 = 0.6;
 
 /// Called once per card with its first shown time, reported by the window or stamped by the core;
 /// never while the card lock is held, so it may call back into the core.
@@ -86,6 +91,30 @@ pub enum DropReason {
     RateLimited,
     /// An unsolicited Ask whose topic moved on while the tick ran.
     TopicMoved,
+}
+
+/// Which cards [`Core::card_outcomes`] counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OutcomeScope {
+    /// Cards created at or after this time (the seven-day counts).
+    Since(TimestampMs),
+    /// Cards of the newest calls that have any (the last-20 useful share, post-call last 10).
+    LastCalls(u32),
+}
+
+/// What happened to the cards of one kind and agent on one call type.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CardOutcomeRow {
+    pub kind: String,
+    pub agent_id: String,
+    pub call_type: String,
+    pub shown: u32,
+    pub pinned: u32,
+    pub dismissed: u32,
+    pub expired: u32,
+    pub used: u32,
+    pub rated_up: u32,
+    pub rated_down: u32,
 }
 
 /// What [`Core::admit_cards`] did with a tick's candidates.
@@ -1027,6 +1056,106 @@ impl Core {
         }])
     }
 
+    /// A line the user said on the microphone: marks the shown questions and answers it repeats
+    /// as used, once each. Other participants' speech never does. `threshold` is the share of
+    /// the card's words the line must contain.
+    // @cpt-begin:cpt-noter-algo-core-copilot-stack:p1:inst-stack-used
+    pub fn mark_cards_used(
+        &self,
+        call_id: &CallId,
+        channel: AudioChannel,
+        text: &str,
+        threshold: f32,
+    ) -> Result<Vec<CardId>, CoreError> {
+        if channel != AudioChannel::Mic {
+            return Ok(vec![]);
+        }
+        self.copilot_on()?;
+        let since = self.deps.clock.now().0 - USED_WINDOW_MS;
+        let call = call_id.as_str().to_string();
+        let candidates: Vec<(String, String)> = self.store().read(move |c| {
+            let mut q = c.prepare(
+                "SELECT id, title FROM cards WHERE call_id = ?1 AND used = 0
+                 AND kind IN ('ask', 'answer') AND state IN ('shown', 'held', 'pinned')
+                 AND COALESCE(shown_at, created_at) >= ?2",
+            )?;
+            let rows = q.query_map(params![call, since], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.collect()
+        })?;
+        let said: HashSet<String> = normalized(text)
+            .split_whitespace()
+            .map(str::to_string)
+            .collect();
+        let mut marked = Vec::new();
+        for (id, title) in candidates {
+            let words: Vec<String> = normalized(&title)
+                .split_whitespace()
+                .map(str::to_string)
+                .collect();
+            let hits = words.iter().filter(|w| said.contains(*w)).count();
+            if words.is_empty() || (hits as f32) / (words.len() as f32) < threshold {
+                continue;
+            }
+            let changed = self.update_card(
+                "UPDATE cards SET used = 1 WHERE id = ?1 AND used = 0",
+                vec![json!(id)],
+            )?;
+            if changed == 1 {
+                let id = CardId::new(id);
+                let stacks = self.stacks();
+                let view = self.card_view(stacks.get(call_id.as_str()), &id)?;
+                self.send_card(call_id, CardEvent::Updated { card: view });
+                marked.push(id);
+            }
+        }
+        Ok(marked)
+    }
+    // @cpt-end:cpt-noter-algo-core-copilot-stack:p1:inst-stack-used
+
+    /// Shown cards grouped by kind, agent and call type with their outcomes: the data for the
+    /// seven-day counts, last-20-call useful shares and the post-call last-10 rule, which
+    /// Performance and post-call apply, not this module.
+    // @cpt-begin:cpt-noter-algo-core-copilot-stack:p1:inst-stack-stats
+    pub fn card_outcomes(&self, scope: OutcomeScope) -> Result<Vec<CardOutcomeRow>, CoreError> {
+        let (filter, arg) = match scope {
+            OutcomeScope::Since(t) => ("k.created_at >= ?1", t.0),
+            OutcomeScope::LastCalls(n) => (
+                "k.call_id IN (SELECT call_id FROM cards GROUP BY call_id
+                               ORDER BY MAX(created_at) DESC LIMIT ?1)",
+                i64::from(n),
+            ),
+        };
+        let sql = format!(
+            "SELECT k.kind, k.agent_id, COALESCE(c.call_type, ''), COUNT(*),
+                    COALESCE(SUM(k.outcome = 'pinned'), 0), COALESCE(SUM(k.outcome = 'dismissed'), 0),
+                    COALESCE(SUM(k.outcome = 'expired'), 0), COALESCE(SUM(k.used), 0), COALESCE(SUM(k.rating = 'up'), 0),
+                    COALESCE(SUM(k.rating = 'down'), 0)
+             FROM cards k JOIN calls c ON c.id = k.call_id
+             WHERE k.state IN ('shown', 'held', 'pinned', 'dismissed', 'expired')
+               AND COALESCE(k.outcome, '') != 'dropped_late' AND {filter}
+             GROUP BY k.kind, k.agent_id, c.call_type ORDER BY k.agent_id, k.kind"
+        );
+        self.store().read(move |c| {
+            let mut q = c.prepare(&sql)?;
+            let rows = q.query_map([arg], |r| {
+                Ok(CardOutcomeRow {
+                    kind: r.get(0)?,
+                    agent_id: r.get(1)?,
+                    call_type: r.get(2)?,
+                    shown: r.get(3)?,
+                    pinned: r.get(4)?,
+                    dismissed: r.get(5)?,
+                    expired: r.get(6)?,
+                    used: r.get(7)?,
+                    rated_up: r.get(8)?,
+                    rated_down: r.get(9)?,
+                })
+            })?;
+            rows.collect()
+        })
+    }
+    // @cpt-end:cpt-noter-algo-core-copilot-stack:p1:inst-stack-stats
+
     /// Expires the visible unheld cards because the topic moved on; held and queued cards stay.
     /// Returns the expired cards.
     pub fn expire_topic_cards(&self, call_id: &CallId) -> Result<Vec<CardId>, CoreError> {
@@ -1307,11 +1436,15 @@ impl Core {
             self.after_hold_change(&call_id, stack)?;
         }
         // @cpt-begin:cpt-noter-flow-core-copilot-card-actions:p1:inst-action-result
+        // @cpt-begin:cpt-noter-algo-core-copilot-stack:p1:inst-stack-return
+        // The write committed above, before any event: a reload cannot lose this pin, and a
+        // repeated pin returns the pinned card (`inst-stack-serialise`).
         Ok(CardMutation {
             card: pinned,
             item,
             change_id,
         })
+        // @cpt-end:cpt-noter-algo-core-copilot-stack:p1:inst-stack-return
         // @cpt-end:cpt-noter-flow-core-copilot-card-actions:p1:inst-action-result
     }
 

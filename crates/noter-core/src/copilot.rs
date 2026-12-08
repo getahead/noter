@@ -675,6 +675,10 @@ impl Core {
     // @cpt-seq:cpt-noter-seq-core-live-tick:p1
     // @cpt-algo:cpt-noter-algo-core-copilot-signals:p1
     pub(crate) fn copilot_lines(&self, call_id: &CallId, lines: &[SegmentView]) {
+        // The user's own words may use a shown card; never under the loop's lock.
+        for line in lines {
+            let _ = self.mark_cards_used(call_id, line.channel, &line.text, crate::USED_MATCH);
+        }
         let now = self.deps.clock.now().0;
         let mut slot = lock(&self.copilot.live);
         let Some(live) = slot.as_mut().filter(|l| l.call_id == *call_id && !l.paused) else {

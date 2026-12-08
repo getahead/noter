@@ -289,9 +289,9 @@ Backend presentation tests use scripted engine and runtime seams; native focus, 
 4. [x] - `p1` - On timeout or topic change, record expiry reason and time, publish `Expired`, move the card to earlier and free only its number - `inst-stack-expire`
 5. [x] - `p1` - Pin and unpin through Items in the writer transaction with card changes; remember the last undoable pin or dismiss, its action time and the pinned item's revision; reversal is the card half's own logged delete, and History's undo and redo of the original pin no longer apply once the item is gone - `inst-stack-items`
 6. [x] - `p1` - Keep the first valid shown timestamp, whether reported by the UI or stamped by the core, and record rating, pin, dismissal, expiry and held interactions - `inst-stack-feedback`
-7. [ ] - `p1` - Compare the user's own mic transcript with shown questions or answers for two minutes after display; a match above the rating-tuned threshold marks `used` once; other participants' speech does not - `inst-stack-used`
-8. [ ] - `p1` - Associate outcomes with card kind, agent and call type; expose data for seven-day counts, last-20-call useful shares and the post-call last-10-call D4 rule without applying D4 here - `inst-stack-stats`
-9. [ ] - `p1` - **RETURN** committed state and publish it after commit so a reload cannot lose a pin or replay an action twice - `inst-stack-return`
+7. [x] - `p1` - Compare the user's own mic transcript with shown questions or answers for two minutes after display; a match above the rating-tuned threshold marks `used` once; other participants' speech does not - `inst-stack-used`
+8. [x] - `p1` - Associate outcomes with card kind, agent and call type; expose data for seven-day counts, last-20-call useful shares and the post-call last-10-call D4 rule without applying D4 here - `inst-stack-stats`
+9. [x] - `p1` - **RETURN** committed state and publish it after commit so a reload cannot lose a pin or replay an action twice - `inst-stack-return`
 
 ### Degrade and publish runtime state
 

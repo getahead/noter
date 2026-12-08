@@ -1199,3 +1199,95 @@ async fn the_snapshot_status_is_the_idle_one_and_a_stopped_call_ends_its_streams
     ));
     assert!(w.core.visible_cards(&w.call()).unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn a_mic_line_repeating_a_shown_card_marks_it_used_once_and_only_within_two_minutes() {
+    let w = world(true);
+    let shown = w
+        .admit(vec![cand("agt_a", "Who owns the rollout plan")])
+        .admitted[0]
+        .id
+        .clone();
+    let (_, seen) = subscribe(&w).await;
+    let used = |w: &World| w.core.visible_cards(&w.call()).unwrap()[0].used;
+    let said = |w: &World, channel, text: &str, threshold| {
+        w.core
+            .mark_cards_used(&w.call(), channel, text, threshold)
+            .unwrap()
+    };
+    // Another participant saying it (the system channel) is not the user using the card.
+    assert!(said(&w, AudioChannel::Sys, "who owns the rollout plan", 0.6).is_empty());
+    assert!(!used(&w));
+    // Three of the card's five words are 0.6: at the default, under 0.7 (both sides).
+    assert!(said(&w, AudioChannel::Mic, "so who owns plan", 0.7).is_empty());
+    assert!(!used(&w));
+    assert_eq!(
+        said(&w, AudioChannel::Mic, "so who owns plan", 0.6),
+        vec![shown.clone()]
+    );
+    assert!(used(&w));
+    assert!(matches!(
+        take(&seen).last(),
+        Some(CardEvent::Updated { card }) if card.used
+    ));
+    // Once: a second match changes nothing and publishes nothing.
+    assert!(said(&w, AudioChannel::Mic, "who owns the rollout plan", 0.6).is_empty());
+    assert!(take(&seen).is_empty());
+    // A card shown more than two minutes ago is no longer matched.
+    let late = w
+        .admit(vec![cand("agt_b", "Does QA sign off the beta")])
+        .admitted[0]
+        .id
+        .clone();
+    w.advance(121_000);
+    assert!(said(&w, AudioChannel::Mic, "does qa sign off the beta", 0.6).is_empty());
+    let all = w
+        .core
+        .card_outcomes(noter_core::OutcomeScope::Since(TimestampMs(0)))
+        .unwrap();
+    assert_eq!(all.iter().map(|r| r.used).sum::<u32>(), 1, "{late:?}");
+}
+
+#[tokio::test]
+async fn outcomes_are_counted_by_card_kind_agent_and_call_type_for_a_window_or_the_last_calls() {
+    let w = world(true);
+    let a = w.admit(vec![cand("agt_a", "Pinned one")]).admitted[0]
+        .id
+        .clone();
+    let b = w.admit(vec![cand("agt_a", "Dismissed one")]).admitted[0]
+        .id
+        .clone();
+    w.admit(vec![cand("agt_b", "Other agent card")]);
+    w.core
+        .card_pin(&ctx(), CardArgs { card_id: a })
+        .await
+        .unwrap();
+    w.core
+        .card_dismiss(&ctx(), CardArgs { card_id: b })
+        .await
+        .unwrap();
+    let since = noter_core::OutcomeScope::Since(TimestampMs(NOW - 1));
+    let rows = w.core.card_outcomes(since).unwrap();
+    let row = |agent: &str| rows.iter().find(|r| r.agent_id == agent).unwrap().clone();
+    assert_eq!(
+        (
+            row("agt_a").shown,
+            row("agt_a").pinned,
+            row("agt_a").dismissed
+        ),
+        (2, 1, 1)
+    );
+    assert_eq!((row("agt_b").shown, row("agt_b").pinned), (1, 0));
+    assert_eq!(
+        (row("agt_a").kind.as_str(), row("agt_a").call_type.as_str()),
+        ("ask", "planning")
+    );
+    // Outside the window nothing counts; the last calls reach back to the same cards.
+    let later = noter_core::OutcomeScope::Since(TimestampMs(NOW + 1));
+    assert!(w.core.card_outcomes(later).unwrap().is_empty());
+    let last = w
+        .core
+        .card_outcomes(noter_core::OutcomeScope::LastCalls(20))
+        .unwrap();
+    assert_eq!(last, rows);
+}
