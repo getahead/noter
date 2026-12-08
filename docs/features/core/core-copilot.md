@@ -303,7 +303,7 @@ Backend presentation tests use scripted engine and runtime seams; native focus, 
 
 **Steps**:
 1. [x] - `p1` - Derive effective mode and eligible agents from privacy first; a sensitive or offline call uses local Teamlead and Architect or off, never cloud - `inst-degrade-privacy`
-2. [ ] - `p1` - **IF** a key is rejected, rate limited or out of quota, switch live work to local, publish Switched to local and offer a cloud retry after 10 minutes; no automatic retry may bypass current privacy - `inst-degrade-auth`
+2. [x] - `p1` - **IF** a key is rejected, rate limited or out of quota, switch live work to local, publish Switched to local and offer a cloud retry after 10 minutes; no automatic retry may bypass current privacy - `inst-degrade-auth`
 3. [x] - `p1` - **IF** a model process dies once, restart a fresh session with the last three minutes; on a second death switch to local and report it - `inst-degrade-process`
 4. [x] - `p1` - **IF** an agent's account signed out or its runtime is missing, keep that configured agent paused with its reason and Settings fix; allow the other eligible agents or the router's local fallback to continue - `inst-degrade-agent`
 5. [x] - `p1` - Track API-key dollar cost against this call's cap and agent shares; set budget near above 90 %, paused at the cap; reserve the remaining allowance before parallel runs so they cannot each spend it in full - `inst-degrade-cost`

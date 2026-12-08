@@ -74,6 +74,80 @@ async fn two_runtime_failures_publish_local_mode_to_the_core() {
         .any(|payload| payload["effective"] == "switched_to_local"));
 }
 
+// @cpt-begin:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-auth
+#[tokio::test]
+async fn a_rate_limit_publishes_switched_to_local_with_a_retry_that_the_core_clears() {
+    let dir = tempfile::tempdir().unwrap();
+    let events = Arc::new(Events::default());
+    let secrets = Arc::new(MemorySecrets::default());
+    secrets
+        .set("anthropic", &Secret::new("test-api-key".into()))
+        .unwrap();
+    let script = Scripted::parse(r#"{"on":"post-call","fail":"rate_limited"}"#).unwrap();
+    let clock = Arc::new(StepClock(std::sync::atomic::AtomicI64::new(
+        1_790_000_000_000,
+    )));
+    let deps = CoreDeps {
+        llm: Adapters::scripted(&script),
+        secrets,
+        ..CoreDeps::new(clock.clone(), events.clone())
+    };
+    let core = Arc::new(Core::open(dir.path(), deps).unwrap());
+    core.start_first_run();
+    let (privacy, _) = watch::channel(Privacy {
+        mode: PrivacyMode::CloudAllowed,
+        sensitive: false,
+        offline: false,
+    });
+    let run = || {
+        let mut request = request(&privacy);
+        request.settings.configured = Some(RuntimeChoice::ClaudeApiKey);
+        request.call_id = Some(CallId::new("call_route"));
+        request
+    };
+    assert!(core.llm().run_once(run()).await.is_err());
+    let states = degraded(&core).await;
+    assert!(states.iter().any(|state| matches!(
+        state,
+        DegradedState::SwitchedToLocal {
+            reason: noter_protocol::error::RuntimeUnavailableReason::RateLimited,
+            retry_at: Some(TimestampMs(1_790_000_600_000)),
+            ..
+        }
+    )));
+    clock
+        .0
+        .store(1_790_000_600_000, std::sync::atomic::Ordering::SeqCst);
+    let result = core.llm().run_once(run()).await.unwrap();
+    assert_eq!(result.provenance.runtime, RuntimeChoice::ClaudeApiKey);
+    assert!(!degraded(&core)
+        .await
+        .iter()
+        .any(|state| matches!(state, DegradedState::SwitchedToLocal { .. })));
+}
+// @cpt-end:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-auth
+
+async fn degraded(core: &Core) -> Vec<DegradedState> {
+    let ctx = noter_protocol::ipc::CommandCtx {
+        caller: noter_protocol::ipc::Caller::Window {
+            label: WindowLabel::Main,
+        },
+    };
+    core.app_snapshot(&ctx, NoArgs {})
+        .await
+        .unwrap()
+        .degraded
+        .states
+}
+
+struct StepClock(std::sync::atomic::AtomicI64);
+
+impl noter_core::Clock for StepClock {
+    fn now(&self) -> TimestampMs {
+        TimestampMs(self.0.load(std::sync::atomic::Ordering::SeqCst))
+    }
+}
+
 fn request(privacy: &watch::Sender<Privacy>) -> RunRequest {
     RunRequest::new(
         Skill::PostCall,

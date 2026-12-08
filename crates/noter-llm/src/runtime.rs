@@ -6,7 +6,7 @@
 //! repair retry and a simpler fallback, and finished with its usage in `llm_runs`.
 
 pub(crate) use noter_db::{hex, lock};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -44,7 +44,10 @@ pub(crate) use crate::request::{Now, RequestState};
 
 #[cfg(test)]
 type Log = Box<dyn Fn(&Value) + Send + Sync>;
-type OnSwitch = Box<dyn Fn(&CallId) + Send + Sync>;
+type OnSwitch = Box<dyn Fn(&CallId, RuntimeUnavailableReason, Option<TimestampMs>) + Send + Sync>;
+type OnRestore = Box<dyn Fn(&CallId) + Send + Sync>;
+/// How long a call stays on local after the cloud rejected its key or limited it.
+const CLOUD_RETRY_MS: i64 = 10 * 60 * 1000;
 type OnKeyRejected = Box<dyn Fn(RuntimeChoice, &LlmRunId) + Send + Sync>;
 /// A verification's runtime and the candidate key it runs with.
 type Candidate = Option<(RuntimeChoice, Secret)>;
@@ -61,12 +64,15 @@ struct Inner {
     #[cfg(test)]
     log: Option<Log>,
     on_switch: Option<OnSwitch>,
+    on_restore: Option<OnRestore>,
+    now: Now,
     /// The API keys of the API-key runtimes (the Keychain in the app).
     secrets: Arc<dyn SecretStore>,
     on_key_rejected: Option<OnKeyRejected>,
     /// Consecutive runtime failures per call, and the calls switched to local.
     failures: Mutex<HashMap<CallId, u32>>,
-    switched: Mutex<HashSet<CallId>>,
+    /// The calls on local, with when the cloud may be tried again (`None`: for the call).
+    switched: Mutex<HashMap<CallId, Option<TimestampMs>>>,
     sessions: Mutex<HashMap<SessionId, Session>>,
     /// noter-mcp's host (the core) and binary, when the app has one.
     tools: Option<(Arc<dyn ToolHost>, PathBuf)>,
@@ -117,12 +123,15 @@ impl Llm {
         adapters: Adapters,
         now: impl Fn() -> TimestampMs + Send + Sync + 'static,
     ) -> Self {
+        let now: Now = Arc::new(now);
         Self(Arc::new(Inner {
-            gate: Gate::new(adapters, store.clone(), Arc::new(now)),
+            gate: Gate::new(adapters, store.clone(), now.clone()),
             store,
             #[cfg(test)]
             log: None,
             on_switch: None,
+            on_restore: None,
+            now,
             secrets: Arc::new(MemorySecrets::default()),
             on_key_rejected: None,
             failures: Mutex::default(),
@@ -189,9 +198,18 @@ impl Llm {
         self.configure(|i| i.log = Some(Box::new(f)))
     }
 
-    /// Called when two consecutive runtime failures switch a call to local.
-    pub fn on_switch_to_local(self, f: impl Fn(&CallId) + Send + Sync + 'static) -> Self {
+    /// Called when a call switches to local: two consecutive runtime failures, or a rejected
+    /// key, rate limit or spent quota (with the time the cloud may be tried again).
+    pub fn on_switch_to_local(
+        self,
+        f: impl Fn(&CallId, RuntimeUnavailableReason, Option<TimestampMs>) + Send + Sync + 'static,
+    ) -> Self {
         self.configure(|i| i.on_switch = Some(Box::new(f)))
+    }
+
+    /// Called when a call's cloud retry time came and its next run goes to the cloud again.
+    pub fn on_restore_cloud(self, f: impl Fn(&CallId) + Send + Sync + 'static) -> Self {
+        self.configure(|i| i.on_restore = Some(Box::new(f)))
     }
 
     /// Where the API keys are; without one, no API-key runtime has a key.
@@ -362,10 +380,7 @@ impl Inner {
         verifying: Option<RuntimeChoice>,
     ) -> Result<Choice, Failure> {
         let available = self.availability(verifying);
-        let switched = req
-            .call_id
-            .as_ref()
-            .is_some_and(|c| lock(&self.switched).contains(c));
+        let switched = req.call_id.as_ref().is_some_and(|c| self.is_switched(c));
         route::route(&Route {
             task: &req.task,
             settings: &req.settings,
@@ -394,24 +409,67 @@ impl Inner {
     }
     // @cpt-end:cpt-noter-flow-core-llm-gate-run:p1:inst-run-route
 
-    /// Counts consecutive runtime failures per call; the second switches the call to local.
-    fn note_outcome(&self, call: Option<&CallId>, runtime_failed: bool) {
+    /// Whether the call is on local now; once its cloud retry time passed it is not, and the
+    /// core hears of it. Privacy is checked by the route either way.
+    fn is_switched(&self, call: &CallId) -> bool {
+        let mut switched = lock(&self.switched);
+        let Some(retry_at) = switched.get(call).copied() else {
+            return false;
+        };
+        // @cpt-begin:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-auth
+        if retry_at.is_some_and(|at| (self.now)() >= at) {
+            switched.remove(call);
+            drop(switched);
+            lock(&self.failures).remove(call);
+            if let Some(on_restore) = &self.on_restore {
+                on_restore(call);
+            }
+            return false;
+        }
+        // @cpt-end:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-auth
+        true
+    }
+
+    /// Counts consecutive runtime failures per call; the second switches the call to local. A
+    /// cloud runtime that rejects the key, rate limits or is out of quota switches it at once.
+    fn note_outcome(&self, call: Option<&CallId>, failure: Option<&Failure>, cloud: bool) {
         let Some(call) = call else { return };
         let mut failures = lock(&self.failures);
+        let runtime_failed = matches!(failure, Some(Failure::Runtime { .. } | Failure::Timeout));
         if !runtime_failed {
             failures.remove(call);
             return;
         }
         let count = failures.entry(call.clone()).or_default();
         *count += 1;
+        // @cpt-begin:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-auth
+        let refused = match failure {
+            Some(Failure::Runtime { code }) if cloud => match code.as_str() {
+                "key_rejected" => Some(RuntimeUnavailableReason::KeyRejected),
+                "rate_limited" => Some(RuntimeUnavailableReason::RateLimited),
+                "quota_exhausted" => Some(RuntimeUnavailableReason::QuotaExhausted),
+                _ => None,
+            },
+            _ => None,
+        };
+        let retry_at = refused.map(|_| TimestampMs((self.now)().0 + CLOUD_RETRY_MS));
+        // @cpt-end:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-auth
         // @cpt-begin:cpt-noter-algo-core-llm-gate-route:p1:inst-route-failover
-        if *count >= 2 && lock(&self.switched).insert(call.clone()) {
+        if (refused.is_some() || *count >= 2)
+            && lock(&self.switched)
+                .insert(call.clone(), retry_at)
+                .is_none()
+        {
             #[cfg(test)]
             self.log(
                 json!({"module": "llm", "event": "switched_to_local", "call_id": call.as_str()}),
             );
             if let Some(on_switch) = &self.on_switch {
-                on_switch(call);
+                on_switch(
+                    call,
+                    refused.unwrap_or(RuntimeUnavailableReason::Offline),
+                    retry_at,
+                );
             }
         }
         // @cpt-end:cpt-noter-algo-core-llm-gate-route:p1:inst-route-failover
@@ -490,8 +548,11 @@ impl Inner {
         // @cpt-begin:cpt-noter-flow-core-llm-gate-run:p1:inst-run-usage
         let ended = self.record_end(&tally);
         // @cpt-end:cpt-noter-flow-core-llm-gate-run:p1:inst-run-usage
-        let runtime_failed = matches!(outcome, Err(Failure::Runtime { .. } | Failure::Timeout));
-        self.note_outcome(req.call_id.as_ref(), runtime_failed);
+        self.note_outcome(
+            req.call_id.as_ref(),
+            outcome.as_ref().err(),
+            route::is_cloud(tally.choice.runtime),
+        );
         // @cpt-begin:cpt-noter-state-core-credentials-privacy-key:p1:inst-key-state-revoked
         let rejected = matches!(&outcome, Err(Failure::Runtime { code }) if code == "key_rejected");
         if rejected && candidate.is_none() && route::is_api_key(tally.choice.runtime) {

@@ -39,6 +39,8 @@ struct Fixture {
     llm: Llm,
     logs: Arc<Mutex<Vec<Value>>>,
     switched: Arc<Mutex<Vec<CallId>>>,
+    /// The router's clock, in ms.
+    clock: Arc<std::sync::atomic::AtomicI64>,
     secrets: Arc<MemorySecrets>,
     rejected: Arc<Mutex<Vec<RuntimeChoice>>>,
     privacy: watch::Sender<Privacy>,
@@ -73,12 +75,14 @@ fn fixture_with(script: Option<&str>, tune: impl FnOnce(Llm) -> Llm) -> Fixture 
     secrets.set("codex", &key("sk-codex-stored-key")).unwrap();
     let rejected = Arc::new(Mutex::new(Vec::new()));
     let (l, s, r) = (logs.clone(), switched.clone(), rejected.clone());
-    let llm = Llm::new(store.clone(), Adapters::scripted(&scripted), || {
-        TimestampMs(1_792_000_000_000)
+    let clock = Arc::new(std::sync::atomic::AtomicI64::new(1_792_000_000_000));
+    let now = clock.clone();
+    let llm = Llm::new(store.clone(), Adapters::scripted(&scripted), move || {
+        TimestampMs(now.load(std::sync::atomic::Ordering::SeqCst))
     })
     .with_secrets(secrets.clone())
     .on_log(move |v| l.lock().unwrap().push(v.clone()))
-    .on_switch_to_local(move |call| s.lock().unwrap().push(call.clone()))
+    .on_switch_to_local(move |call, _, _| s.lock().unwrap().push(call.clone()))
     .on_key_rejected(move |runtime, _| r.lock().unwrap().push(runtime));
     let llm = tune(llm);
     let (privacy, _) = watch::channel(cloud());
@@ -90,6 +94,7 @@ fn fixture_with(script: Option<&str>, tune: impl FnOnce(Llm) -> Llm) -> Fixture 
         llm,
         logs,
         switched,
+        clock,
         secrets,
         rejected,
         privacy,
@@ -705,11 +710,11 @@ fn timeouts_follow_the_task() {
 
 #[tokio::test(start_paused = true)]
 async fn two_consecutive_runtime_failures_switch_the_call_to_local() {
-    let fail = r#"{"on": "post-call", "fail": "rate_limited"}"#;
+    let fail = r#"{"on": "post-call", "fail": "process_died"}"#;
     let f = fixture(Some(&format!("{fail}\n{fail}")));
     for _ in 0..2 {
         let failed = f.llm.run_once(f.post_call()).await.unwrap_err();
-        assert!(matches!(failed, Failure::Runtime { ref code } if code == "rate_limited"));
+        assert!(matches!(failed, Failure::Runtime { ref code } if code == "process_died"));
     }
     assert_eq!(*f.switched.lock().unwrap(), [CallId::new("call_1")]);
     let done = f.llm.run_once(f.post_call()).await.unwrap();
@@ -720,6 +725,61 @@ async fn two_consecutive_runtime_failures_switch_the_call_to_local() {
     let done = f.llm.run_once(other).await.unwrap();
     assert_eq!(done.provenance.runtime, RuntimeChoice::ClaudeApiKey);
 }
+
+// @cpt-begin:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-auth
+#[tokio::test(start_paused = true)]
+async fn a_refused_key_switches_to_local_at_once_and_retries_the_cloud_after_ten_minutes() {
+    for (code, reason) in [
+        ("key_rejected", RuntimeUnavailableReason::KeyRejected),
+        ("rate_limited", RuntimeUnavailableReason::RateLimited),
+        ("quota_exhausted", RuntimeUnavailableReason::QuotaExhausted),
+    ] {
+        let script = format!(r#"{{"on": "post-call", "fail": "{code}"}}"#);
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let restored = Arc::new(Mutex::new(Vec::new()));
+        let (s, r) = (seen.clone(), restored.clone());
+        let f = fixture_with(Some(&script), |llm| {
+            llm.on_switch_to_local(move |_, reason, at| s.lock().unwrap().push((reason, at)))
+                .on_restore_cloud(move |call| r.lock().unwrap().push(call.clone()))
+        });
+        let t0 = f.clock.load(std::sync::atomic::Ordering::SeqCst);
+        f.llm.run_once(f.post_call()).await.unwrap_err();
+        let retry = Some(TimestampMs(t0 + 600_000));
+        assert_eq!(*seen.lock().unwrap(), [(reason, retry)], "{code}");
+        // The next run is local; nothing is restored before the ten minutes are up.
+        f.clock
+            .store(t0 + 599_999, std::sync::atomic::Ordering::SeqCst);
+        let done = f.llm.run_once(f.post_call()).await.unwrap();
+        assert_eq!(done.provenance.runtime, RuntimeChoice::Local, "{code}");
+        assert!(restored.lock().unwrap().is_empty(), "{code}");
+        // After them it goes to the cloud again, and the core is told.
+        f.clock
+            .store(t0 + 600_000, std::sync::atomic::Ordering::SeqCst);
+        let done = f.llm.run_once(f.post_call()).await.unwrap();
+        assert_eq!(
+            done.provenance.runtime,
+            RuntimeChoice::ClaudeApiKey,
+            "{code}"
+        );
+        assert_eq!(*restored.lock().unwrap(), [CallId::new("call_1")], "{code}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_cloud_retry_never_bypasses_current_privacy() {
+    let f = fixture(Some(r#"{"on": "post-call", "fail": "rate_limited"}"#));
+    let t0 = f.clock.load(std::sync::atomic::Ordering::SeqCst);
+    f.llm.run_once(f.post_call()).await.unwrap_err();
+    f.privacy.send_replace(Privacy {
+        mode: PrivacyMode::LocalOnly,
+        ..cloud()
+    });
+    f.clock
+        .store(t0 + 600_000, std::sync::atomic::Ordering::SeqCst);
+    let done = f.llm.run_once(f.post_call()).await.unwrap();
+    assert_eq!(done.provenance.runtime, RuntimeChoice::Local);
+}
+// @cpt-end:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-auth
 
 #[tokio::test(start_paused = true)]
 async fn a_spent_budget_stops_cloud_runs_and_retries() {

@@ -507,6 +507,7 @@ impl Core {
         let this: Arc<std::sync::OnceLock<std::sync::Weak<Core>>> =
             Arc::new(std::sync::OnceLock::new());
         let switched = this.clone();
+        let restored = this.clone();
         let assisted = this.clone();
         // #1219: one noter.log line per untested CLI version (the version only)
         let noted = std::sync::Mutex::new(std::collections::HashSet::new());
@@ -531,7 +532,7 @@ impl Core {
         let llm = Llm::new(store.clone(), deps.llm.clone(), move || clock.now())
             .with_secrets(deps.secrets.clone())
             // @cpt-begin:cpt-noter-algo-core-llm-gate-route:p1:inst-route-failover
-            .on_switch_to_local(move |call_id| {
+            .on_switch_to_local(move |call_id, reason, retry_at| {
                 if let Some(core) = switched.get().and_then(std::sync::Weak::upgrade) {
                     let mut states = core.app().degraded.states.clone();
                     if !states.iter().any(|state| {
@@ -543,14 +544,28 @@ impl Core {
                     }) {
                         states.push(DegradedState::SwitchedToLocal {
                             call_id: Some(call_id.clone()),
-                            reason: noter_protocol::error::RuntimeUnavailableReason::Offline,
-                            retry_at: None,
+                            reason,
+                            retry_at,
                         });
                         core.set_degraded(states);
                     }
                 }
             })
             // @cpt-end:cpt-noter-algo-core-llm-gate-route:p1:inst-route-failover
+            // @cpt-begin:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-auth
+            .on_restore_cloud(move |call_id| {
+                if let Some(core) = restored.get().and_then(std::sync::Weak::upgrade) {
+                    let mut states = core.app().degraded.states.clone();
+                    states.retain(|state| {
+                        !matches!(
+                            state,
+                            DegradedState::SwitchedToLocal { call_id: Some(c), .. } if c == call_id
+                        )
+                    });
+                    core.set_degraded(states);
+                }
+            })
+            // @cpt-end:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-auth
             .on_key_rejected(move |runtime, run| {
                 if let Some(accounts) = revoked.upgrade() {
                     accounts.revoked(runtime, run);
