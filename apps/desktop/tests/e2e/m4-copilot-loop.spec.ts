@@ -55,27 +55,23 @@ test.describe("cpt-noter-seq-call-screen-pin-card", () => {
     expect(refused(await scenario.core("call-screen").cardUndoLast(live)).code).toMatch(/not_found|undo_expired/); // nothing left to undo
   });
 
-  test("error path — Card key used by another app: ⌃⌥⌘3 is reported once as taken, ⌃⌥⌘2 still pins card 2", async () => {
-    // another app holds ⌃⌥⌘3 when Noter registers its card keys (real core: the launch flag; the chord in the registrar's format)
-    const { openScenario } = await import("../support/scenario"); // loaded lazily, like the scenario fixture (it brings the fake core)
-    const scenario = openScenario({ hotkeyConflict: { shortcut: "Ctrl+Alt+Super+3", owner: "Other App" } });
-    try {
-      const cards = await stream(scenario);
-      expect(cards.snap.status.card_keys).toMatchObject({ registered: true, conflicts: ["Ctrl+Alt+Super+3"] }); // the legend lists only working keys
+  const conflictTest = test.extend({
+    scenarioOptions: { hotkeyConflict: { shortcut: "Ctrl+Alt+Super+3", owner: "Other App" } },
+  });
+  conflictTest("error path — Card key used by another app: ⌃⌥⌘3 is reported once as taken, ⌃⌥⌘2 still pins card 2", async ({ scenario }) => {
+    const cards = await stream(scenario);
+    expect(cards.snap.status.card_keys).toMatchObject({ registered: true, conflicts: ["Ctrl+Alt+Super+3"] }); // the legend lists only working keys
 
-      const two = numbered(cards.snap, 2);
-      expect(await scenario.cardKey(W.LIVE_CALL, 2)).toBe("pinned");
-      expect((await resubscribe(scenario)).pinned.map((i) => i.text)).toEqual([two.title]);
+    const two = numbered(cards.snap, 2);
+    expect(await scenario.cardKey(W.LIVE_CALL, 2)).toBe("pinned");
+    expect((await resubscribe(scenario)).pinned.map((i) => i.text)).toEqual([two.title]);
 
-      // Change… › Settings › Hotkeys › Card keys during calls: a new modifier set for Pin a card
-      const settings = ok(await scenario.core("settings").settingsGet({}));
-      const copilot = { ...settings.copilot, card_keys: { enabled: true, modifiers: { control: true, option: true, command: false } } };
-      const saved = ok(await scenario.core("settings").settingsUpdate({ rev: settings.rev, section: { section: "copilot", value: copilot } }));
-      expect(saved.copilot.card_keys.modifiers).toEqual({ control: true, option: true, command: false });
-      expect(refused(await scenario.core("settings").settingsUpdate({ rev: saved.rev, section: { section: "copilot", value: { ...copilot, card_keys: { enabled: true, modifiers: { control: false, option: false, command: false } } } } })).code).toBe("invalid_input"); // at least one modifier
-    } finally {
-      await scenario.dispose();
-    }
+    // Change… › Settings › Hotkeys › Card keys during calls: a new modifier set for Pin a card
+    const settings = ok(await scenario.core("settings").settingsGet({}));
+    const copilot = { ...settings.copilot, card_keys: { enabled: true, modifiers: { control: true, option: true, command: false } } };
+    const saved = ok(await scenario.core("settings").settingsUpdate({ rev: settings.rev, section: { section: "copilot", value: copilot } }));
+    expect(saved.copilot.card_keys.modifiers).toEqual({ control: true, option: true, command: false });
+    expect(refused(await scenario.core("settings").settingsUpdate({ rev: saved.rev, section: { section: "copilot", value: { ...copilot, card_keys: { enabled: true, modifiers: { control: false, option: false, command: false } } } } })).code).toBe("invalid_input"); // at least one modifier
   });
 
   test("empty path — No card with that number: ⌃⌥⌘3 with cards 1 and 2 pins nothing, the numbers stay", async ({ scenario }) => {
@@ -138,6 +134,40 @@ test.describe("cpt-noter-seq-call-screen-catch-up", () => {
 });
 
 test.describe("cpt-noter-seq-call-screen-read-copilot-state", () => {
+  test("holding a card keeps its number and pauses expiry until release", async ({ scenario }) => {
+    const screen = scenario.core("call-screen");
+    const card_id = numbered(await resubscribe(scenario), 1).id;
+    ok(await screen.cardSetHeld({ card_id, held: true }));
+    await scenario.advanceClock(91_000);
+    expect(numbered(await resubscribe(scenario), 1)).toMatchObject({ id: card_id, state: "held" });
+    ok(await screen.cardSetHeld({ card_id, held: false }));
+    expect(numbered(await resubscribe(scenario), 1)).toMatchObject({ id: card_id, state: "shown" });
+  });
+
+  test("rate a card and clear the rating on the same card", async ({ scenario }) => {
+    const screen = scenario.core("call-screen");
+    const card_id = numbered(await resubscribe(scenario), 1).id;
+    for (const rating of ["up", null] as const) {
+      expect(ok(await screen.cardRate({ card_id, rating })).card).toMatchObject({ id: card_id, rating });
+      expect((await resubscribe(scenario)).visible.find((card) => card.id === card_id)).toMatchObject({ rating });
+    }
+  });
+
+  test("mute one council member for this call and restore that member", async ({ scenario }) => {
+    const screen = scenario.core("call-screen");
+    const before = await status(scenario);
+    const agent_id = before.agents.find((row) => !row.muted)!.agent.id;
+    const others = before.agents.filter((row) => row.agent.id !== agent_id);
+    expect(others.length).toBeGreaterThan(0);
+    for (const muted of [true, false]) {
+      const changed = ok(await screen.copilotMuteAgent({ ...live, agent_id, muted }));
+      expect(changed.agents.find((row) => row.agent.id === agent_id)?.muted).toBe(muted);
+      const persisted = await status(scenario);
+      expect(persisted.agents.find((row) => row.agent.id === agent_id)?.muted).toBe(muted);
+      expect(persisted.agents.filter((row) => row.agent.id !== agent_id)).toEqual(others);
+    }
+  });
+
   test("happy path: a card that has had its time leaves the stack for Earlier cards, the copilot still says it is listening", async ({ scenario }) => {
     // its 90 s run out during the test: the fake on the wall clock, the real core when its clock moves on
     if (scenario.target === "fake") await given(scenario, (w) => void (w.cards.find((c) => c.number === 1)!.expires_at = Date.now() + 2_000));

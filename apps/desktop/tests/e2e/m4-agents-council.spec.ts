@@ -2,6 +2,7 @@
 // › Acceptance criteria, docs/TEST-PLAN.md › M4). One test per story path, at the contract, so each
 // passes against the real core (`NOTER_CORE=stdio`). What the Agents page draws is m4-agents-ui.spec.ts;
 // the copilot's use of the council during a call (cards per agent) is m4-copilot-loop.spec.ts.
+import { writeFileSync } from "node:fs";
 import type { AgentsView, AgentView, CallTypeId } from "../../src/core/bindings";
 import { ok, refused, until } from "../support/results";
 import * as W from "../support/world-presets";
@@ -114,7 +115,83 @@ test.describe("cpt-noter-seq-agents-add-agent", () => {
   });
 });
 
+test("cpt-noter-seq-call-page-review-outputs — rate an agent's review, reopen the call, then clear the rating", async ({ scenario }) => {
+  const main = scenario.core("main");
+  let call_id = W.LIVE_CALL;
+  if (scenario.target === "stdio") {
+    ok(await main.captureStop({ call_id }));
+  } else {
+    // The fake has no post-call worker. Give it a written review as the start of the rating flow.
+    call_id = W.PAST_CALL;
+    await given(scenario, (world) => {
+      const output = world.outputs.find((row) => row.call_id === call_id)!;
+      const section = output.sections.find((row) => row.kind === "role_reviews")!;
+      section.state = { type: "ready" };
+      section.reviews = [{
+        agent: world.cards[0]!.agent, summary_id: "sum_arch_review", rev: 1,
+        body_md: "The dependencies are documented.", user_edited: false,
+        writer: output.sections.find((row) => row.writer)!.writer!,
+      }];
+    });
+  }
+  const reviews = async () => ok(await main.outputsGet({ call_id })).sections.find((s) => s.kind === "role_reviews")?.reviews ?? [];
+  const review = await until(async () => (await reviews())[0], "the post-call role review");
+  const summary_id = review.summary_id;
+  expect(ok(await main.roleReviewRate({ summary_id, rating: "up" }))).toMatchObject({ summary_id, rating: "up" });
+  expect((await reviews()).find((r) => r.summary_id === summary_id)?.rating).toBe("up");
+  ok(await main.roleReviewRate({ summary_id, rating: null }));
+  expect((await reviews()).find((r) => r.summary_id === summary_id)).toMatchObject({ rating: null });
+});
+
 test.describe("cpt-noter-seq-agents-tune-council", () => {
+  const architect = { agent_id: "agt_architect" };
+
+  test("skill versions list the latest edit first and keep the previous revision", async ({ scenario }) => {
+    const main = scenario.core("main");
+    const original = ok(await main.agentSkillGet(architect));
+    const saved = ok(await main.agentSkillSave({ ...architect, rev: original.rev, body_md: "Check changes to the deployment plan." }));
+    const { versions } = ok(await main.agentSkillVersions(architect));
+    expect(versions.slice(0, 2)).toMatchObject([
+      { rev: saved.rev, kind: "user_edit", current: true },
+      { rev: original.rev, current: false },
+    ]);
+  });
+
+  test("viewing a previous skill revision reads its own text and preserves the current edit", async ({ scenario }) => {
+    const main = scenario.core("main");
+    const original = ok(await main.agentSkillGet(architect));
+    const saved = ok(await main.agentSkillSave({ ...architect, rev: original.rev, body_md: "Check the rollback procedure." }));
+    const previous = ok(await main.agentSkillVersionGet({ ...architect, rev: original.rev }));
+    expect(previous).toMatchObject({ version: { rev: original.rev, current: false }, body_md: original.body_md });
+    expect(ok(await main.agentSkillGet(architect))).toMatchObject({ rev: saved.rev, body_md: saved.body_md });
+  });
+
+  test.describe("Choose File", () => {
+    const markdown = "# Architect\n\nCheck cross-service rollback dependencies.\n";
+    test.use({
+      scenarioOptions: async ({}, use, testInfo) => {
+        const path = testInfo.outputPath("architect.md");
+        writeFileSync(path, markdown);
+        await use({ openPanels: [path, null] });
+      },
+    });
+
+    test("import Markdown as the current revision and preserve it on cancellation", async ({ scenario }) => {
+      const main = scenario.core("main");
+      const original = ok(await main.agentSkillGet(architect));
+      const imported = ok(await main.agentSkillImport(architect));
+      expect(imported.rev).toBeGreaterThan(original.rev);
+      expect(ok(await main.agentSkillVersionGet({ ...architect, rev: imported.rev }))).toMatchObject({
+        version: { kind: "imported", current: true }, body_md: imported.body_md,
+      });
+      if (scenario.target === "stdio") {
+        expect(imported.body_md).toBe(markdown);
+        expect(refused(await main.agentSkillImport(architect)).code).toBe("cancelled");
+        expect(ok(await main.agentSkillGet(architect))).toMatchObject({ rev: imported.rev, body_md: markdown });
+      }
+    });
+  });
+
   test("happy path: Designer leaves 1:1 calls only; the council keeps its order and per-type modes (fused live, parallel after the call)", async ({ scenario }) => {
     ok(await edit(scenario, "agt_designer", { call_types: ["planning", "cross_team", "one_on_one"] })); // runs on 1:1 today
     const before = await view(scenario);

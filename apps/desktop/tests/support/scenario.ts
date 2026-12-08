@@ -137,6 +137,8 @@ export interface ScenarioOptions {
   target?: Target;
   /** Run the real core on the fixture clock for tests that depend on elapsed time. */
   fixedClock?: boolean;
+  /** Absolute Markdown file selections or cancellations from the real harness panel. */
+  openPanels?: Array<string | null>;
   /** Starting state, applied before any window opens. */
   world?: (world: World) => void;
   /** Also record successful commands here (the conformance suite's per-worker log). */
@@ -334,6 +336,7 @@ class StdioScenario extends BaseScenario {
     if (!command) throw new Error("NOTER_CORE=stdio needs NOTER_CORE_CMD (path to noter-core-harness and its flags)");
     const args = opts.fixedClock ? ["--clock", "fixed"] : [];
     if (opts.hotkeyConflict) args.push("--hotkey-conflict", `${opts.hotkeyConflict.shortcut}=${opts.hotkeyConflict.owner}`);
+    for (const path of opts.openPanels ?? []) args.push("--open-panel", path ?? "null");
     this.process = new StdioCore({ command, args });
     this.ready = opts.world ? this.change(opts.world) : Promise.resolve();
   }
