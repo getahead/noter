@@ -14,7 +14,7 @@ import { Icon } from "../../ui/icons";
 import { Badge } from "../../ui/primitives/badge";
 import { PushButton } from "../../ui/primitives/push-button";
 import { SegmentedControl } from "../../ui/primitives/segmented-control";
-import { ackNotice, applyAgent, applyFix, callTypeLabel, cancelShareSave, edit, editShare, loadAgents, removeAgent, reorder, select, setAgents, setEnabled, setMode, setRunsOn, takeNotices, toggleFilter, turnOn, undoSwitchOff, useAgents } from "./actions";
+import { announceSwitchedOff, applyAgent, applyFix, callTypeLabel, cancelShareSave, edit, editShare, loadAgents, removeAgent, reorder, select, setAgents, setEnabled, setMode, setRunsOn, toggleFilter, turnOn, undoSwitchOff, useAgents } from "./actions";
 import { AgentEditor } from "./AgentEditor";
 import { AgentRow, rowId } from "./AgentRow";
 import { CouncilPane } from "./CouncilPane";
@@ -56,12 +56,7 @@ export function AgentsPage() {
     return () => clearTimeout(timer);
   }, [s.status, s.view]);
   // @cpt-begin:cpt-noter-flow-ui-agents-council:p1:inst-auto-notice
-  useEffect(() => {
-    const fresh = s.view ? takeNotices(s.view.agents) : [];
-    if (!fresh.length) return;
-    setNotices((n) => [...n, ...fresh]);
-    fresh.forEach((a) => void ackNotice(bridge, a));
-  }, [s.view, bridge]);
+  useEffect(() => setNotices((n) => announceSwitchedOff(bridge, s.view?.agents ?? [], n)), [s.view, bridge]);
   // @cpt-end:cpt-noter-flow-ui-agents-council:p1:inst-auto-notice
   const onFocused = useCallback(() => setAgents({ focusName: null }), []);
 

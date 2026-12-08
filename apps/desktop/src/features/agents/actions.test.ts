@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bridge } from "../../app/bridge/bridge";
 import type { AgentView } from "../../core/bindings";
 import { resetUndo, useUndo } from "../history/undo";
-import { agentsState, applyAgent, applyFix, cancelShareSave, createAgent, edit, editShare, SHARE_SETTLE_MS, loadAgents, removeAgent, reorder, resetAgents, select, setAgents, setEnabled, setMode, setRunsOn, takeNotices, toggleFilter, turnOn, ackNotice, undoSwitchOff } from "./actions";
+import { agentsState, applyAgent, applyFix, cancelShareSave, createAgent, edit, editShare, SHARE_SETTLE_MS, loadAgents, removeAgent, reorder, resetAgents, select, setAgents, setEnabled, setMode, setRunsOn, takeNotices, toggleFilter, turnOn, ackNotice, announceSwitchedOff, undoSwitchOff } from "./actions";
 import { agent, view } from "./model.test";
 
 const ok = (data: unknown) => ({ status: "ok", data });
@@ -259,6 +259,14 @@ describe("switch, Turn On and the one-time notice (cpt-noter-algo-ui-agents-auto
     const off = agent({ id: "a", status: { type: "switched_off", call_type: "one_on_one", after_calls: 10, dismissed_pct: 82, change_id: null, acknowledged: false } });
     await ackNotice(m.bridge, off);
     expect(m.core.agentSwitchedOffAck).toHaveBeenCalledWith({ agent_id: "a", call_type: "one_on_one" });
+  });
+  it("announceSwitchedOff keeps the shown notices, adds only new ones and acknowledges each", async () => {
+    const m = make();
+    const off = agent({ id: "a", status: { type: "switched_off", call_type: "one_on_one", after_calls: 10, dismissed_pct: 82, change_id: null, acknowledged: false } });
+    const shown = announceSwitchedOff(m.bridge, [off], []);
+    expect(shown).toEqual([off]);
+    expect(announceSwitchedOff(m.bridge, [off], shown)).toBe(shown);
+    expect(m.core.agentSwitchedOffAck).toHaveBeenCalledTimes(1);
   });
   it("Undo sends the core's change id through History and re-reads; without one it turns the type on", async () => {
     const m = make();
