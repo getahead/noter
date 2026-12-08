@@ -251,17 +251,17 @@ While recording or paused, `capture_set_language { call_id, language }` can over
 
 **Success Scenarios**:
 - Noter quit or crashed during a recording: at the next start the `RecordingInterruptedByQuit` banner offers **Resume Recording**, which continues the same call with an `interrupted` gap.
-- Older interrupted calls and interrupted calls ended by dismissing the banner are finalized through the same post-call/archive pipeline as a normal stop, and their transcript file is refreshed.
+- Older interrupted calls, calls that reach the maximum timeline offset, and interrupted calls ended by dismissing the banner are finalized through the same post-call/archive pipeline as a normal stop. Their transcript file is refreshed.
 - The engine could not be restarted (phase `failed`, "Not recording · engine stopped"): **Try Again** restarts it and continues the same call with an `engine_restart` gap.
 
 **Error Scenarios**:
-- The banner was dismissed or another capture started: `notice_expired`.
+- The banner was dismissed, another capture started, or the timeline reached the maximum offset before Resume Recording was clicked: `notice_expired`.
 - The engine still cannot start: phase stays `failed`, `engine_unavailable`.
 
 **Steps**:
-1. [x] - `p1` - At core start, find calls left with status `recording` or `paused`; mark older calls ended and hand each to post-call finalization, then show the banner (`banners:changed`) for the newest - `inst-find-interrupted`
+1. [x] - `p1` - At core start, find calls left with status `recording` or `paused`; finalize older calls and show the banner (`banners:changed`) for the newest if its timeline has room to resume. Otherwise finalize it at its last saved audio - `inst-find-interrupted`
 2. [x] - `p1` - API: `capture_resume_interrupted { call_id }` - `inst-resume-call`
-3. [x] - `p1` - **IF** the call is interrupted and the banner still shows, start the engine session for the same call with an `interrupted` gap - `inst-resume-interrupted`
+3. [x] - `p1` - **IF** the call is interrupted and the banner still shows, start the engine session for the same call with an `interrupted` gap. If the timeline has reached its limit, finalize the call and expire the banner - `inst-resume-interrupted`
 4. [x] - `p1` - **ELSE IF** the phase is `failed` for this call, restart the engine and resume with an `engine_restart` gap - `inst-try-again`
 5. [x] - `p1` - **ELSE RETURN** `notice_expired` - `inst-else-expired`
 6. [x] - `p1` - **RETURN** `CaptureState` with phase `recording` - `inst-return-resume`

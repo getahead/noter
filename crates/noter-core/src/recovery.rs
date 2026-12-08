@@ -11,6 +11,8 @@ use serde_json::json;
 use crate::notify::{Notification, NotificationKind};
 use crate::Core;
 
+const TIMELINE_LIMIT_MS: i64 = u32::MAX as i64;
+
 fn main_ctx() -> CommandCtx {
     crate::util::main_window_ctx()
 }
@@ -40,6 +42,10 @@ impl Core {
         };
         for call in older {
             self.end_interrupted(&call.id)?;
+        }
+        if self.deps.clock.now().0.saturating_sub(newest.started_at.0) >= TIMELINE_LIMIT_MS {
+            self.end_interrupted(&newest.id)?;
+            return Ok(());
         }
         let mut banners = self.app().banners.banners.clone();
         banners.retain(|b| b.kind() != BannerKind::RecordingInterruptedByQuit);
@@ -104,9 +110,9 @@ impl Core {
                 "SELECT started_at, MAX(
                    COALESCE((SELECT MAX(t1_ms) FROM segments WHERE call_id = ?1), 0),
                    COALESCE((SELECT MAX(at_ms) FROM marks WHERE call_id = ?1), 0),
-                   COALESCE((SELECT MAX(t1_ms) FROM gaps WHERE call_id = ?1), 0))
+                   COALESCE((SELECT MAX(t1_ms) FROM gaps WHERE call_id = ?1 AND t1_ms <= ?2), 0))
                  FROM calls WHERE id = ?1",
-                [id],
+                noter_db::rusqlite::params![id, TIMELINE_LIMIT_MS],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()
@@ -134,7 +140,14 @@ impl Core {
         if let Some((call, (started_at, last))) = cut {
             // @cpt-begin:cpt-noter-flow-core-capture-session-resume:p1:inst-resume-interrupted
             // @cpt-begin:cpt-noter-state-core-capture-session-phase:p1:inst-st-resume-interrupted
-            let t1 = now - started_at;
+            let t1 = now.saturating_sub(started_at);
+            if t1 >= TIMELINE_LIMIT_MS {
+                self.drop_interrupted()?;
+                return Err(CoreError::new(
+                    ErrorCode::NoticeExpired,
+                    "the interrupted recording reached its timeline limit",
+                ));
+            }
             let id = call_id.as_str().to_string();
             let (class, not_stored, capture_bundle_id): (String, bool, Option<String>) =
                 self.store().read(move |c| {

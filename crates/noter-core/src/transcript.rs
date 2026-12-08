@@ -1059,16 +1059,22 @@ pub(crate) fn gaps_of(
     c: &Connection,
     call_id: &CallId,
 ) -> noter_db::rusqlite::Result<Vec<GapView>> {
-    let mut stmt =
-        c.prepare("SELECT t0_ms, t1_ms, reason FROM gaps WHERE call_id = ?1 ORDER BY t0_ms")?;
-    let rows = stmt.query_map([call_id.as_str()], |r| {
-        Ok(GapView {
-            call_id: call_id.clone(),
-            t0_ms: OffsetMs(r.get(0)?),
-            t1_ms: OffsetMs(r.get(1)?),
-            reason: word(&r.get::<_, String>(2)?).unwrap_or(GapReason::Interrupted),
-        })
-    })?;
+    // Older builds could write an interruption beyond the protocol's offset range.
+    let mut stmt = c.prepare(
+        "SELECT t0_ms, t1_ms, reason FROM gaps WHERE call_id = ?1
+         AND t0_ms BETWEEN 0 AND ?2 AND t1_ms BETWEEN t0_ms AND ?2 ORDER BY t0_ms",
+    )?;
+    let rows = stmt.query_map(
+        noter_db::rusqlite::params![call_id.as_str(), u32::MAX],
+        |r| {
+            Ok(GapView {
+                call_id: call_id.clone(),
+                t0_ms: OffsetMs(r.get(0)?),
+                t1_ms: OffsetMs(r.get(1)?),
+                reason: word(&r.get::<_, String>(2)?).unwrap_or(GapReason::Interrupted),
+            })
+        },
+    )?;
     rows.collect()
 }
 

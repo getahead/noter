@@ -255,9 +255,16 @@ describe("capture notices: hold, keep and resume", () => {
   });
 
   it("capture_resume_interrupted continues the call Noter quit during, once, and clears its banner", async () => {
+    await s.dispose();
+    s = openScenario({ alsoRecord: exercised, fixedClock: true });
     await s.change((w) => {
       W.idle(w);
-      w.app.banners.banners = [{ type: "recording_interrupted_by_quit", call: { id: W.LIVE_CALL, title: W.LIVE_TITLE, started_at: w.now, call_type: "planning" } }];
+      const call = w.calls.find((row) => row.id === W.LIVE_CALL)!;
+      // Start early enough for the fixture's recorded offsets and a gap before resume.
+      const started_at = w.now - 60 * W.MIN;
+      call.started_at = started_at;
+      w.call_details.find((detail) => detail.call.id === W.LIVE_CALL)!.call.started_at = started_at;
+      w.app.banners.banners = [{ type: "recording_interrupted_by_quit", call: { id: call.id, title: call.title, started_at, call_type: call.call_type } }];
     });
     const main = s.core("main");
     const resumed = ahead(await main.captureResumeInterrupted({ call_id: W.LIVE_CALL }));
