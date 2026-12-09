@@ -211,7 +211,12 @@ impl Rig {
 
     /// Waits until the source satisfies `done`.
     async fn until(&self, done: impl Fn(&SourceRow) -> bool) -> SourceRow {
-        for _ in 0..1500 {
+        self.until_within(15_000, done).await
+    }
+
+    /// `until` with its own bound in milliseconds.
+    async fn until_within(&self, ms: u64, done: impl Fn(&SourceRow) -> bool) -> SourceRow {
+        for _ in 0..ms / 10 {
             if let Some(row) = self.source().await.filter(|r| done(r)) {
                 return row;
             }
@@ -876,8 +881,11 @@ async fn a_new_file_in_the_watched_folder_is_indexed_on_its_own() {
         "# Later\n\nAdded after the first sync.\n",
     )
     .unwrap();
+    // The bound is FSEvents delivery under load (about 2 s on a healthy machine).
     let row = rig
-        .until(|r| r.documents == 7 && r.status == SourceStatus::Idle)
+        .until_within(90_000, |r| {
+            r.documents == 7 && r.status == SourceStatus::Idle
+        })
         .await;
     assert_eq!(row.documents, 7);
     assert!(chunk_ids(&rig.core).contains_key("later.md"));

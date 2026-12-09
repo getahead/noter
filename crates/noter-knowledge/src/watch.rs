@@ -22,14 +22,17 @@ pub struct Watchers {
 /// Whether an event is about a file the index reads under `root`, outside hidden entries.
 // @cpt-flow:cpt-noter-flow-core-knowledge-folder:p1
 fn relevant(event: &notify::Event, root: &Path) -> bool {
-    !matches!(event.kind, EventKind::Access(_))
-        && event.paths.iter().any(|p| {
-            (Format::of(p).is_some() || !p.is_file())
-                && p.strip_prefix(root).is_ok_and(|rel| {
-                    !rel.iter()
-                        .any(|part| part.to_string_lossy().starts_with('.'))
-                })
-        })
+    // After dropped events the watcher says only "rescan" (FSEvents names `/`), so any change
+    // may have been missed: read the folder again.
+    event.need_rescan()
+        || (!matches!(event.kind, EventKind::Access(_))
+            && event.paths.iter().any(|p| {
+                (Format::of(p).is_some() || !p.is_file())
+                    && p.strip_prefix(root).is_ok_and(|rel| {
+                        !rel.iter()
+                            .any(|part| part.to_string_lossy().starts_with('.'))
+                    })
+            }))
 }
 
 impl Watchers {
@@ -112,6 +115,9 @@ mod tests {
         assert!(!seen(modify, Path::new("/elsewhere/notes.md")));
         let access = EventKind::Access(notify::event::AccessKind::Any);
         assert!(!seen(access, &root.join("notes.md")));
+        // FSEvents' dropped-events notice names `/`, outside the root: the folder is re-read.
+        let rescan = notify::Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan);
+        assert!(relevant(&rescan.add_path(PathBuf::from("/")), root));
     }
 
     #[test]
