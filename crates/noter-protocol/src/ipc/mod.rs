@@ -386,29 +386,29 @@ commands! {
     /// Delete Old Audio… sheet.
     audio_delete_older(DeleteOldAudioArgs) -> DeleteAudioResult [Transcript, Frozen, Main];
 
-    // ── Copilot (draft until the M4 latency gate) ─────────────────────────
+    // ── Copilot (frozen at the M4 freeze, except `context_chip_set`) ─────────────────────────
     /// Visible and earlier cards, pinned items and status, then the card stream.
     /// The main window reads any call's cards with it (Call page, Agent Reviews); a call that is
     /// not live has no stream (`subscription_id` is null).
-    cards_subscribe(CardsSubscribeArgs, channel: CardMsg) -> CardsSnapshot [Copilot, Draft, CallScreen | Main];
-    card_pin(CardArgs) -> CardMutation [Copilot, Draft, CallScreen];
-    card_dismiss(CardArgs) -> CardMutation [Copilot, Draft, CallScreen];
+    cards_subscribe(CardsSubscribeArgs, channel: CardMsg) -> CardsSnapshot [Copilot, Frozen, CallScreen | Main];
+    card_pin(CardArgs) -> CardMutation [Copilot, Frozen, CallScreen];
+    card_dismiss(CardArgs) -> CardMutation [Copilot, Frozen, CallScreen];
     /// Unpin a pinned card; the item the pin created is removed.
-    card_unpin(CardArgs) -> CardMutation [Copilot, Draft, CallScreen];
+    card_unpin(CardArgs) -> CardMutation [Copilot, Frozen, CallScreen];
     /// Undo the last card action (⌃⌥⌘Z equivalent from the panel), within 30 s; then `undo_expired`.
-    card_undo_last(CallIdArgs) -> CardMutation [Copilot, Draft, CallScreen];
+    card_undo_last(CallIdArgs) -> CardMutation [Copilot, Frozen, CallScreen];
     /// Hovered, focused or expanded: the core never expires a held card.
-    card_set_held(CardHeldArgs) -> Ack [Copilot, Draft, CallScreen];
-    card_rate(CardRateArgs) -> CardMutation [Copilot, Draft, CallScreen | Main];
+    card_set_held(CardHeldArgs) -> Ack [Copilot, Frozen, CallScreen];
+    card_rate(CardRateArgs) -> CardMutation [Copilot, Frozen, CallScreen | Main];
     /// The UI reports when a card was painted (completes the latency measurement).
-    card_shown(CardShownArgs) -> Ack [Copilot, Draft, CallScreen];
+    card_shown(CardShownArgs) -> Ack [Copilot, Frozen, CallScreen];
     /// Catch Me Up: a solicited catch-up card arrives on the card stream.
-    copilot_catch_up(CallIdArgs) -> Ack [Copilot, Draft, CallScreen];
+    copilot_catch_up(CallIdArgs) -> Ack [Copilot, Frozen, CallScreen];
     /// Ask About This Call…: the answer arrives as a solicited card.
-    copilot_ask_about_call(AskAboutCallArgs) -> Ack [Copilot, Draft, CallScreen];
-    copilot_mute(MuteArgs) -> CopilotStatus [Copilot, Draft, CallScreen | Main];
-    copilot_mute_agent(AgentMuteArgs) -> CopilotStatus [Copilot, Draft, CallScreen];
-    copilot_raise_budget(RaiseBudgetArgs) -> CopilotStatus [Copilot, Draft, CallScreen];
+    copilot_ask_about_call(AskAboutCallArgs) -> Ack [Copilot, Frozen, CallScreen];
+    copilot_mute(MuteArgs) -> CopilotStatus [Copilot, Frozen, CallScreen | Main];
+    copilot_mute_agent(AgentMuteArgs) -> CopilotStatus [Copilot, Frozen, CallScreen];
+    copilot_raise_budget(RaiseBudgetArgs) -> CopilotStatus [Copilot, Frozen, CallScreen];
     /// v1.x screen context chips: returns `feature_disabled` in v1.
     context_chip_set(ContextChipArgs) -> ContextChipView [Copilot, Draft, CallScreen];
 
@@ -543,9 +543,9 @@ commands! {
     /// Replace one section (wanted state).
     settings_update(SettingsUpdateArgs) -> Settings [SettingsAndCredentials, Frozen, Settings | FirstRun];
     settings_unignore_app(AppIdArgs) -> Settings [SettingsAndCredentials, Frozen, Settings];
-    /// Move the storage folder. Draft: available only if the engine ships unsandboxed (open question Q4);
-    /// with a sandboxed engine audio and models stay in the App Group container.
-    storage_move(StorageMoveArgs) -> JobAccepted [SettingsAndCredentials, Draft, Settings];
+    /// Move the storage folder (frozen at the M4 freeze; Q4: available only if the engine ships
+    /// unsandboxed, with a sandboxed engine audio and models stay in the App Group container).
+    storage_move(StorageMoveArgs) -> JobAccepted [SettingsAndCredentials, Frozen, Settings];
     hotkeys_list(NoArgs) -> HotkeyList [SettingsAndCredentials, Frozen, Settings];
     hotkey_set(HotkeySetArgs) -> HotkeyList [SettingsAndCredentials, Frozen, Settings];
     /// Restore Defaults: every app hotkey back to its default shortcut.
@@ -650,7 +650,7 @@ events! {
     /// The record prompt's detection appeared, changed or went away.
     CAPTURE_DETECTED = "capture:detected" => DetectionChanged [Frozen];
     /// Copilot status for every window (menu bar mirrors are native).
-    COPILOT_STATUS = "copilot:status" => CopilotStatus [Draft];
+    COPILOT_STATUS = "copilot:status" => CopilotStatus [Frozen];
     /// Full current set of degraded states.
     DEGRADED_CHANGED = "degraded:changed" => DegradedSet [Frozen];
     /// Full current set of app banners.

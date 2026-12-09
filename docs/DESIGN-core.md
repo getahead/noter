@@ -294,7 +294,7 @@ Platform, data residency and licensing constraints come from the PRD; this desig
 
 - [x] `p1` - **ID**: `cpt-noter-constraint-core-copilot-flag`
 
-**Type**: Scope. Full v1 kept (owner decision 17 Oct); the copilot ships behind a flag until the M4 latency gate. Its contract surface is therefore **draft** until that gate, and every call surface works with the flag off.
+**Type**: Scope. Full v1 kept (owner decision 17 Oct); the copilot ships behind a flag until the M4 latency gate. Its contract surface was **draft** until the M4 freeze (owner decision of 9 Dec 2026: frozen, except `context_chip_set`; the measured latency decides only whether the flag turns on), and every call surface works with the flag off.
 
 **Source**: PRD › Roadmap and milestones; PRD › Decision log (17 Oct); DESIGN.md `cpt-noter-constraint-copilot-flag`.
 
@@ -1080,7 +1080,7 @@ Four contracts, all defined in `crates/noter-protocol`. The first is the one the
 | Native panels | Commands that need a file choice (`calls_export`, `history_export`, `audit_export`, `perf_brief` when exporting, `source_add_folder`, `repo_upsert` without a path, `repo_folder_pick`) show the system panel from the core; a cancel returns `cancelled` |
 | Clipboard | The core writes rich formats (`share_copy`, `handoff_copy`); the UI may write plain text itself (Copy with Citations, Copy Code, Copy Link, Copy as Prompt) |
 
-**Stability.** **Frozen** surfaces change only additively in a minor version (a new optional field, a new command, a new enum variant the UI can ignore); anything else needs a major version both sides sign off. **Draft** surfaces (Copilot, Agents, Performance, `storage_move`, `copilot:status`) may change in any minor version until their milestone gate (4.1). Every command, event and Channel has its stability in the table and in the manifest.
+**Stability.** **Frozen** surfaces change only additively in a minor version (a new optional field, a new command, a new enum variant the UI can ignore); anything else needs a major version both sides sign off. **Draft** surfaces (Performance and `context_chip_set`) may change in any minor version until their milestone gate (4.1); the Copilot and Agents groups, `storage_move` and `copilot:status` froze at the M4 freeze. Every command, event and Channel has its stability in the table and in the manifest.
 
 **Endpoints Overview** — generated from `contracts/ipc.manifest.json` (172 commands, 20 events). "Path" is the command or event name. Windows: M main, C call screen, R record prompt, S settings, F first run.
 
@@ -1118,19 +1118,19 @@ Four contracts, all defined in `crates/noter-protocol`. The first is the one the
 | Command | `audio_stop` | Transcript corrections, transcript stream and audio. `NoArgs → PlaybackState`. Windows: CM. | frozen |
 | Command | `audio_delete` | Transcript corrections, transcript stream and audio. Delete the audio of calls (irreversible; native alert first). `DeleteAudioArgs → DeleteAudioResult`. Windows: M. | frozen |
 | Command | `audio_delete_older` | Transcript corrections, transcript stream and audio. Delete Old Audio… sheet. `DeleteOldAudioArgs → DeleteAudioResult`. Windows: M. | frozen |
-| Command + Channel | `cards_subscribe` | Copilot. Visible and earlier cards, pinned items and status, then the card stream. The main window reads any call's cards with it (Call page, Agent Reviews); a call that is not live has no stream (`subscription_id` is null). `CardsSubscribeArgs → CardsSnapshot; Channel `CardMsg``. Windows: MC. | draft |
-| Command | `card_pin` | Copilot. `CardArgs → CardMutation`. Windows: C. | draft |
-| Command | `card_unpin` | Copilot. Unpin a pinned card; its item is removed through the change log. `CardArgs → CardMutation`. Windows: C. | draft |
-| Command | `card_dismiss` | Copilot. `CardArgs → CardMutation`. Windows: C. | draft |
-| Command | `card_undo_last` | Copilot. Undo the last card action within 30 s (⌃⌥⌘Z equivalent from the panel); later it is refused with `undo_expired`. `CallIdArgs → CardMutation`. Windows: C. | draft |
-| Command | `card_set_held` | Copilot. Hovered, focused or expanded: the core never expires a held card. `CardHeldArgs → Ack`. Windows: C. | draft |
-| Command | `card_rate` | Copilot. `CardRateArgs → CardMutation`. Windows: CM. | draft |
-| Command | `card_shown` | Copilot. The UI reports when a card was painted (completes the latency measurement). `CardShownArgs → Ack`. Windows: C. | draft |
-| Command | `copilot_catch_up` | Copilot. Catch Me Up: a solicited catch-up card arrives on the card stream. `CallIdArgs → Ack`. Windows: C. | draft |
-| Command | `copilot_ask_about_call` | Copilot. Ask About This Call…: the answer arrives as a solicited card. `AskAboutCallArgs → Ack`. Windows: C. | draft |
-| Command | `copilot_mute` | Copilot. `MuteArgs → CopilotStatus`. Windows: CM. | draft |
-| Command | `copilot_mute_agent` | Copilot. `AgentMuteArgs → CopilotStatus`. Windows: C. | draft |
-| Command | `copilot_raise_budget` | Copilot. `RaiseBudgetArgs → CopilotStatus`. Windows: C. | draft |
+| Command + Channel | `cards_subscribe` | Copilot. Visible and earlier cards, pinned items and status, then the card stream. The main window reads any call's cards with it (Call page, Agent Reviews); a call that is not live has no stream (`subscription_id` is null). `CardsSubscribeArgs → CardsSnapshot; Channel `CardMsg``. Windows: MC. | frozen |
+| Command | `card_pin` | Copilot. `CardArgs → CardMutation`. Windows: C. | frozen |
+| Command | `card_unpin` | Copilot. Unpin a pinned card; its item is removed through the change log. `CardArgs → CardMutation`. Windows: C. | frozen |
+| Command | `card_dismiss` | Copilot. `CardArgs → CardMutation`. Windows: C. | frozen |
+| Command | `card_undo_last` | Copilot. Undo the last card action within 30 s (⌃⌥⌘Z equivalent from the panel); later it is refused with `undo_expired`. `CallIdArgs → CardMutation`. Windows: C. | frozen |
+| Command | `card_set_held` | Copilot. Hovered, focused or expanded: the core never expires a held card. `CardHeldArgs → Ack`. Windows: C. | frozen |
+| Command | `card_rate` | Copilot. `CardRateArgs → CardMutation`. Windows: CM. | frozen |
+| Command | `card_shown` | Copilot. The UI reports when a card was painted (completes the latency measurement). `CardShownArgs → Ack`. Windows: C. | frozen |
+| Command | `copilot_catch_up` | Copilot. Catch Me Up: a solicited catch-up card arrives on the card stream. `CallIdArgs → Ack`. Windows: C. | frozen |
+| Command | `copilot_ask_about_call` | Copilot. Ask About This Call…: the answer arrives as a solicited card. `AskAboutCallArgs → Ack`. Windows: C. | frozen |
+| Command | `copilot_mute` | Copilot. `MuteArgs → CopilotStatus`. Windows: CM. | frozen |
+| Command | `copilot_mute_agent` | Copilot. `AgentMuteArgs → CopilotStatus`. Windows: C. | frozen |
+| Command | `copilot_raise_budget` | Copilot. `RaiseBudgetArgs → CopilotStatus`. Windows: C. | frozen |
 | Command | `context_chip_set` | Copilot. v1.x screen context chips; returns `feature_disabled` in v1. `ContextChipArgs → ContextChipView`. Windows: C. | draft |
 | Command | `items_list` | Items. `ItemsListArgs → Page<ItemView>`. Windows: M. | frozen |
 | Command | `item_get` | Items. Item inspector. `ItemIdArgs → ItemDetail`. Windows: MC. | frozen |
@@ -1192,25 +1192,25 @@ Four contracts, all defined in `crates/noter-protocol`. The first is the one the
 | Command | `voice_profile_create` | People. `VoiceProfileArgs → VoiceProfileView`. Windows: M. | frozen |
 | Command | `voice_profile_delete` | People. `PersonIdArgs → VoiceProfileView`. Windows: M. | frozen |
 | Command | `voice_profile_rematch` | People. Names the person's voice where it is still unnamed in past calls, never over a given name; one change (#1278). `PersonIdArgs → VoiceRematch`. Windows: M. | frozen |
-| Command | `agents_get` | Agents. `NoArgs → AgentsView`. Windows: MSF. | draft |
-| Command | `agent_create` | Agents. `AgentCreateArgs → AgentMutation`. Windows: M. | draft |
-| Command | `agent_update` | Agents. Edit an agent, including its runtime choice (PM-58). Takes effect at the next tick. `AgentUpdateArgs → AgentMutation`. Windows: M. | draft |
-| Command | `agents_reorder` | Agents. `AgentsReorderArgs → AgentsView`. Windows: M. | draft |
-| Command | `agents_set_shares` | Agents. Saves several agents' budget shares, all or nothing: the total after the whole set must stay within 100 %, so lowering one share can make room for raising another. One History batch. `AgentSharesArgs → AgentSharesMutation`. Windows: M. | draft |
-| Command | `agent_remove` | Agents. Only added agents; built-in ones can be disabled, not removed. `AgentIdArgs → DeleteResult`. Windows: M. | draft |
-| Command | `agent_skill_get` | Agents. `AgentIdArgs → AgentSkill`. Windows: M. | draft |
-| Command | `agent_skill_save` | Agents. `AgentSkillSaveArgs → AgentSkill`. Windows: M. | draft |
-| Command | `agent_skill_reset` | Agents. `AgentIdArgs → AgentSkill`. Windows: M. | draft |
-| Command | `agent_skill_versions` | Agents. Newest first; the diff against built-in uses the newest `built_in` version. `AgentIdArgs → AgentSkillVersions`. Windows: M. | draft |
-| Command | `agent_skill_version_get` | Agents. `AgentSkillVersionArgs → AgentSkillVersionBody`. Windows: M. | draft |
-| Command | `agent_skill_import` | Agents. Choose File…: the core opens the native panel and stores the file as the current skill; closing the panel is `cancelled`. `AgentIdArgs → AgentSkill`. Windows: M. | draft |
-| Command | `agent_switched_off_ack` | Agents. The one-time notice was shown. Idempotent, not undoable; publishes the agent. `AgentCallTypeArgs → AgentView`. Windows: M. | draft |
-| Command | `council_set_mode` | Agents. `CouncilModeArgs → AgentsView`. Windows: M. | draft |
-| Command | `role_review_rate` | Agents. The thumbs on an agent's review (Call page, Agent Reviews): a toggle, `null` clears. It counts in the agent's useful share with its card ratings. Not undoable. `RoleReviewRateArgs → RoleReview`. Windows: M. | draft |
+| Command | `agents_get` | Agents. `NoArgs → AgentsView`. Windows: MSF. | frozen |
+| Command | `agent_create` | Agents. `AgentCreateArgs → AgentMutation`. Windows: M. | frozen |
+| Command | `agent_update` | Agents. Edit an agent, including its runtime choice (PM-58). Takes effect at the next tick. `AgentUpdateArgs → AgentMutation`. Windows: M. | frozen |
+| Command | `agents_reorder` | Agents. `AgentsReorderArgs → AgentsView`. Windows: M. | frozen |
+| Command | `agents_set_shares` | Agents. Saves several agents' budget shares, all or nothing: the total after the whole set must stay within 100 %, so lowering one share can make room for raising another. One History batch. `AgentSharesArgs → AgentSharesMutation`. Windows: M. | frozen |
+| Command | `agent_remove` | Agents. Only added agents; built-in ones can be disabled, not removed. `AgentIdArgs → DeleteResult`. Windows: M. | frozen |
+| Command | `agent_skill_get` | Agents. `AgentIdArgs → AgentSkill`. Windows: M. | frozen |
+| Command | `agent_skill_save` | Agents. `AgentSkillSaveArgs → AgentSkill`. Windows: M. | frozen |
+| Command | `agent_skill_reset` | Agents. `AgentIdArgs → AgentSkill`. Windows: M. | frozen |
+| Command | `agent_skill_versions` | Agents. Newest first; the diff against built-in uses the newest `built_in` version. `AgentIdArgs → AgentSkillVersions`. Windows: M. | frozen |
+| Command | `agent_skill_version_get` | Agents. `AgentSkillVersionArgs → AgentSkillVersionBody`. Windows: M. | frozen |
+| Command | `agent_skill_import` | Agents. Choose File…: the core opens the native panel and stores the file as the current skill; closing the panel is `cancelled`. `AgentIdArgs → AgentSkill`. Windows: M. | frozen |
+| Command | `agent_switched_off_ack` | Agents. The one-time notice was shown. Idempotent, not undoable; publishes the agent. `AgentCallTypeArgs → AgentView`. Windows: M. | frozen |
+| Command | `council_set_mode` | Agents. `CouncilModeArgs → AgentsView`. Windows: M. | frozen |
+| Command | `role_review_rate` | Agents. The thumbs on an agent's review (Call page, Agent Reviews): a toggle, `null` clears. It counts in the agent's useful share with its card ratings. Not undoable. `RoleReviewRateArgs → RoleReview`. Windows: M. | frozen |
 | Command | `settings_get` | Settings and credentials. `NoArgs → Settings`. Windows: MSF. | frozen |
 | Command | `settings_update` | Settings and credentials. Replace one section (wanted state). `SettingsUpdateArgs → Settings`. Windows: SF. | frozen |
 | Command | `settings_unignore_app` | Settings and credentials. `AppIdArgs → Settings`. Windows: S. | frozen |
-| Command | `storage_move` | Settings and credentials. The engine ships unsandboxed since ADR-0004, so the move is possible; it stays draft until its milestone. `StorageMoveArgs → JobAccepted`. Windows: S. | draft |
+| Command | `storage_move` | Settings and credentials. The engine ships unsandboxed since ADR-0004, so the move is possible; it froze at the M4 freeze. `StorageMoveArgs → JobAccepted`. Windows: S. | frozen |
 | Command | `hotkeys_list` | Settings and credentials. `NoArgs → HotkeyList`. Windows: S. | frozen |
 | Command | `hotkey_set` | Settings and credentials. `HotkeySetArgs → HotkeyList`. Windows: S. | frozen |
 | Command | `hotkeys_reset` | Settings and credentials. Restore the default hotkeys and card keys. `NoArgs → HotkeyList`. Windows: S. | frozen |
@@ -1271,7 +1271,7 @@ Four contracts, all defined in `crates/noter-protocol`. The first is the one the
 | Command | `open_external` | Windows. Open a URL, a document citation, a System Settings pane or a Finder location. `OpenExternalArgs → Ack`. Windows: MCSF. | frozen |
 | Event | `capture:state` | The capture state machine, whole, on every change. Payload `CaptureState`. | frozen |
 | Event | `capture:detected` | The record prompt's detection appeared, changed or went away. Payload `DetectionChanged`. | frozen |
-| Event | `copilot:status` | Copilot status for every window (menu bar mirrors are native). Payload `CopilotStatus`. | draft |
+| Event | `copilot:status` | Copilot status for every window (menu bar mirrors are native). Payload `CopilotStatus`. | frozen |
 | Event | `degraded:changed` | Full current set of degraded states. Payload `DegradedSet`. | frozen |
 | Event | `banners:changed` | Full current set of app banners. Payload `BannerSet`. | frozen |
 | Event | `entity:changed` | A record changed for any reason; replace it by id. Payload `EntityChanged`. | frozen |
@@ -1298,7 +1298,7 @@ Every whole-state event payload has a `version`. `entity:changed`, `outputs:prog
 | --- | --- | --- | --- |
 | `transcript_subscribe` | `TranscriptMsg` | `hypothesis` (replace the channel's grey line), `confirmed` (append; removes the hypothesis), `segments_updated` (replace by id after a correction), `speakers_updated` (labels changed, `relabelled_by_archive` for the "Transcript upgraded" banner), `gap`, `mark` | `ended { call_stopped · discarded · unsubscribed · lagged · shutdown }` |
 | `levels_subscribe` | `LevelsMsg` | One message at most every 100 ms, with no event union | `stream_unsubscribe` |
-| `cards_subscribe` (draft) | `CardMsg` | `added` (first line), `updated` (body, provenance, number, state), `removed`, `merged`, `dropped_late`, `expired { reason: timeout · topic_changed }`, `key_feedback { key, outcome: pinned · dismissed · no_card, card_id }`, `status` | `ended` |
+| `cards_subscribe` (frozen) | `CardMsg` | `added` (first line), `updated` (body, provenance, number, state), `removed`, `merged`, `dropped_late`, `expired { reason: timeout · topic_changed }`, `key_feedback { key, outcome: pinned · dismissed · no_card, card_id }`, `status` | `ended` |
 | `ask_start` | `AskMsg` | `started`, `delta`…, `citation`…, `done` or `failed` | `ended` |
 | `self_test_run` | `SelfTestMsg` | `stream_arrived` per channel, `levels`, `line`, then `passed` or `failed { reason }` | `ended` |
 
@@ -3007,7 +3007,7 @@ Items of the DESIGN checklist that do not apply, with the reason; everything els
 | DESIGN.md 3.3 group | Contract group | Commands | Stability |
 | --- | --- | --- | --- |
 | Capture control | `capture_control` | 16 | frozen |
-| Copilot | `copilot` | 14, incl. the cards Channel | draft |
+| Copilot | `copilot` | 14, incl. the cards Channel | frozen (except `context_chip_set`) |
 | Transcript corrections | `transcript` | 10, incl. the transcript and levels Channels | frozen |
 | Items | `items`, `today` | 9 + 1 | frozen |
 | Outputs and sharing | `outputs_and_sharing` | 7 | frozen |
@@ -3015,7 +3015,7 @@ Items of the DESIGN checklist that do not apply, with the reason; everything els
 | Library and Ask | `library_and_ask` | 19, incl. the Ask Channel | frozen |
 | History and undo | `history_and_undo` | 8 | frozen |
 | People | `people` | 8 | frozen |
-| Agents | `agents` | 15 | draft |
+| Agents | `agents` | 15 | frozen |
 | Settings and credentials | `settings_and_credentials` | 39 | frozen (except `storage_move`) |
 | Performance | `performance` | 3 | draft |
 | First run and permissions | `first_run_and_permissions` | 7, incl. the self-test Channel | frozen |

@@ -439,7 +439,7 @@
       "group": "copilot",
       "name": "cards_subscribe",
       "result": "CardsSnapshot",
-      "stability": "draft",
+      "stability": "frozen",
       "windows": [
         "call-screen",
         "main"
@@ -452,7 +452,7 @@
       "group": "copilot",
       "name": "card_pin",
       "result": "CardMutation",
-      "stability": "draft",
+      "stability": "frozen",
       "windows": [
         "call-screen"
       ]
@@ -464,7 +464,7 @@
       "group": "copilot",
       "name": "card_dismiss",
       "result": "CardMutation",
-      "stability": "draft",
+      "stability": "frozen",
       "windows": [
         "call-screen"
       ]
@@ -476,7 +476,7 @@
       "group": "copilot",
       "name": "card_unpin",
       "result": "CardMutation",
-      "stability": "draft",
+      "stability": "frozen",
       "windows": [
         "call-screen"
       ]
@@ -488,7 +488,7 @@
       "group": "copilot",
       "name": "card_undo_last",
       "result": "CardMutation",
-      "stability": "draft",
+      "stability": "frozen",
       "windows": [
         "call-screen"
       ]
@@ -500,7 +500,7 @@
       "group": "copilot",
       "name": "card_set_held",
       "result": "Ack",
-      "stability": "draft",
+      "stability": "frozen",
       "windows": [
         "call-screen"
       ]
@@ -512,7 +512,7 @@
       "group": "copilot",
       "name": "card_rate",
       "result": "CardMutation",
-      "stability": "draft",
+      "stability": "frozen",
       "windows": [
         "call-screen",
         "main"
@@ -525,7 +525,7 @@
       "group": "copilot",
       "name": "card_shown",
       "result": "Ack",
-      "stability": "draft",
+      "stability": "frozen",
       "windows": [
         "call-screen"
       ]
@@ -537,7 +537,7 @@
       "group": "copilot",
       "name": "copilot_catch_up",
       "result": "Ack",
-      "stability": "draft",
+      "stability": "frozen",
       "windows": [
         "call-screen"
       ]
@@ -549,7 +549,7 @@
       "group": "copilot",
       "name": "copilot_ask_about_call",
       "result": "Ack",
-      "stability": "draft",
+      "stability": "frozen",
       "windows": [
         "call-screen"
       ]
@@ -561,7 +561,7 @@
       "group": "copilot",
       "name": "copilot_mute",
       "result": "CopilotStatus",
-      "stability": "draft",
+      "stability": "frozen",
       "windows": [
         "call-screen",
         "main"
@@ -574,7 +574,7 @@
       "group": "copilot",
       "name": "copilot_mute_agent",
       "result": "CopilotStatus",
-      "stability": "draft",
+      "stability": "frozen",
       "windows": [
         "call-screen"
       ]
@@ -586,7 +586,7 @@
       "group": "copilot",
       "name": "copilot_raise_budget",
       "result": "CopilotStatus",
-      "stability": "draft",
+      "stability": "frozen",
       "windows": [
         "call-screen"
       ]
@@ -1585,11 +1585,11 @@
     {
       "args": "StorageMoveArgs",
       "channel": null,
-      "doc": "Move the storage folder. Draft: available only if the engine ships unsandboxed (open question Q4);\n with a sandboxed engine audio and models stay in the App Group container.",
+      "doc": "Move the storage folder (frozen at the M4 freeze; Q4: available only if the engine ships\n unsandboxed, with a sandboxed engine audio and models stay in the App Group container).",
       "group": "settings_and_credentials",
       "name": "storage_move",
       "result": "JobAccepted",
-      "stability": "draft",
+      "stability": "frozen",
       "windows": [
         "settings"
       ]
@@ -2486,7 +2486,7 @@
       "doc": "Copilot status for every window (menu bar mirrors are native).",
       "name": "copilot:status",
       "payload": "CopilotStatus",
-      "stability": "draft"
+      "stability": "frozen"
     },
     {
       "doc": "Full current set of degraded states.",

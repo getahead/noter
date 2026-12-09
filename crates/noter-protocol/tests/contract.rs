@@ -299,10 +299,12 @@ fn whole_state_events_carry_a_version() {
 fn stability_per_name() {
     // Draft until their milestone gate or v1.x; everything else named here is frozen.
     for (name, stability) in [
-        ("storage_move", Stability::Draft),
+        ("storage_move", Stability::Frozen),
         ("context_chip_set", Stability::Draft),
-        ("card_unpin", Stability::Draft),
-        ("cards_subscribe", Stability::Draft),
+        ("card_unpin", Stability::Frozen),
+        ("cards_subscribe", Stability::Frozen),
+        ("copilot_raise_budget", Stability::Frozen),
+        ("perf_overview", Stability::Draft),
         ("capture_start", Stability::Frozen),
         ("capture_hold_notice", Stability::Frozen),
         ("capture_keep_recording", Stability::Frozen),
@@ -340,7 +342,7 @@ fn stability_per_name() {
         );
     }
     let event = |n: &str| EVENTS.iter().find(|e| e.name == n).unwrap().stability;
-    assert_eq!(event("copilot:status"), Stability::Draft);
+    assert_eq!(event("copilot:status"), Stability::Frozen);
     assert_eq!(event("capture:state"), Stability::Frozen);
     assert_eq!(event("degraded:changed"), Stability::Frozen);
 }
@@ -445,12 +447,12 @@ fn channel_message_types_are_unique() {
 
 // @cpt-begin:cpt-noter-algo-core-contract-tests:p1:inst-check-stability
 #[test]
-fn draft_surfaces_are_exactly_copilot_performance_and_storage_move() {
-    // Everything not named draft by DESIGN-core 4.1 is frozen; the Agents group froze at the M4
-    // freeze review (_team/m4/freeze-review-agents.md), the Copilot group waits for the latency gate.
+fn draft_surfaces_are_exactly_context_chip_set_and_performance() {
+    // Everything not named draft by DESIGN-core 4.1 is frozen. The M4 freeze (G-21, owner decision
+    // of 9 Dec 2026) froze the Agents and Copilot groups, `storage_move` and `copilot:status`;
+    // `context_chip_set` stays draft (G-20) and Performance waits for M5.
     for c in COMMANDS {
-        let draft = matches!(c.group, CommandGroup::Copilot | CommandGroup::Performance)
-            || c.name == "storage_move";
+        let draft = c.group == CommandGroup::Performance || c.name == "context_chip_set";
         let want = if draft {
             Stability::Draft
         } else {
@@ -459,12 +461,7 @@ fn draft_surfaces_are_exactly_copilot_performance_and_storage_move() {
         assert_eq!(c.stability, want, "{}", c.name);
     }
     for e in EVENTS {
-        let want = if e.name == "copilot:status" {
-            Stability::Draft
-        } else {
-            Stability::Frozen
-        };
-        assert_eq!(e.stability, want, "{}", e.name);
+        assert_eq!(e.stability, Stability::Frozen, "{}", e.name);
     }
 }
 // @cpt-end:cpt-noter-algo-core-contract-tests:p1:inst-check-stability
