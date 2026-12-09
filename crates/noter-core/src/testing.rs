@@ -76,6 +76,11 @@ pub async fn engine_ready(core: &Core) {
     let _ = core.engine.ensure_ready().await;
 }
 
+/// Moves the media root, as the storage move's switch does.
+pub async fn set_media_root(core: &Core, root: std::path::PathBuf) -> Result<(), crate::CoreError> {
+    core.set_media_root(root).await
+}
+
 /// The session's event to its listeners, as capture sends it after a commit.
 pub fn capture_event(core: &Core, event: crate::capture::CaptureEvent) {
     core.capture_event(event);

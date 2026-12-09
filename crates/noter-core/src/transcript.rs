@@ -505,7 +505,7 @@ impl Core {
     }
     /// The call's folder beside the configured models directory, shared with the engine.
     pub(crate) fn call_dir(&self, call_id: &CallId) -> PathBuf {
-        self.audio_dir.join(call_id.as_str())
+        self.audio_dir().join(call_id.as_str())
     }
 
     fn log_error(&self, what: &str, e: &CoreError) {

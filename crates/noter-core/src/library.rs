@@ -648,7 +648,7 @@ impl Core {
         self.ready()?;
         let now = self.deps.clock.now().0;
         let id = args.call_id.0;
-        let folder = self.audio_dir.join(&id).display().to_string();
+        let folder = self.audio_dir().join(&id).display().to_string();
         // @cpt-end:cpt-noter-flow-core-library-calls-get:p1:inst-get-call
         let found = self.store().read(|c| {
             // @cpt-begin:cpt-noter-flow-core-library-calls-get:p1:inst-get-select
@@ -945,7 +945,7 @@ impl Core {
         for (id, _) in &deleted {
             // @cpt-begin:cpt-noter-algo-core-library-calls-delete:p1:inst-del-files
             // @cpt-begin:cpt-noter-algo-core-library-calls-delete:p1:inst-del-catch
-            if !remove_call_files(&self.audio_dir, id) {
+            if !remove_call_files(&self.audio_dir(), id) {
                 self.log(object(
                     json!({ "level": "warn", "module": "library", "code": "audio_not_removed", "id": id }),
                 ));
@@ -981,7 +981,7 @@ impl Core {
         };
         let left: Vec<&str> = text
             .lines()
-            .filter(|id| !id.is_empty() && !remove_call_files(&self.audio_dir, id))
+            .filter(|id| !id.is_empty() && !remove_call_files(&self.audio_dir(), id))
             .collect();
         let _ = if left.is_empty() {
             std::fs::remove_file(&file)

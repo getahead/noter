@@ -719,7 +719,7 @@ impl Core {
             if args.scope.is_none() && want.audio {
                 for track in ["mic", "sys"] {
                     let from = self
-                        .audio_dir
+                        .audio_dir()
                         .join(id.as_str())
                         .join(format!("{track}.m4a"));
                     if from.is_file() {
