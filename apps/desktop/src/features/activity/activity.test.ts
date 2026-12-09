@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { ActivityView, ChangeRow, JobRunRow, ProposalRow } from "../../core/bindings";
 import { activityState, actorOf, sectionsOf } from "./activity";
+import { createBridge } from "../../app/bridge/bridge";
+import { FakeCore } from "../../core/fake/fake-core";
+import { loadActivity } from "./actions";
 
 const run = { id: "run_1" } as JobRunRow;
 const prop = { id: "chg_p" } as ProposalRow;
@@ -34,5 +37,23 @@ describe("activityState", () => {
     expect(activityState({ loaded: true, failed: false, sections: empty, filtered: false })).toBe("EMPTY");
     expect(activityState({ loaded: true, failed: false, sections: empty, filtered: true })).toBe("FILTERED_EMPTY");
     expect(activityState({ loaded: true, failed: false, sections: { ...empty, proposals: [prop] }, filtered: false })).toBe("READY");
+  });
+});
+
+
+describe("loadActivity", () => {
+  const open = async () => {
+    const fake = new FakeCore({ window: "main" });
+    const bridge = createBridge("main", fake);
+    await bridge.open();
+    return { fake, bridge };
+  };
+  it("returns the day's view, a failure, or nothing once superseded", async () => {
+    const { fake, bridge } = await open();
+    expect(await loadActivity(bridge, "all", () => true)).toMatchObject({ view: { proposals: expect.any(Array) } });
+    expect(await loadActivity(bridge, "proposals", () => false)).toBeNull();
+    fake.failNext("activity_get", "change_log_unreadable");
+    expect(await loadActivity(bridge, "jobs", () => true)).toEqual({ failed: true });
+    bridge.close();
   });
 });

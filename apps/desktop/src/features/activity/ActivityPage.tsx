@@ -18,7 +18,7 @@ import { groupByDay, sameTarget, undoTarget } from "../history/history";
 import { holdUndo, runUndo, undoWorking, useUndo } from "../history/undo";
 import "../history/history.css";
 import { activityState, sectionsOf, type ActivityFilter, type ActivityState } from "./activity";
-import { readActivity } from "./actions";
+import { loadActivity } from "./actions";
 
 const FILTERS: { value: ActivityFilter; label: "history.all" | "activity.proposals" | "history.jobs" | "history.models" | "history.you" }[] = [
   { value: "all", label: "history.all" },
@@ -28,7 +28,6 @@ const FILTERS: { value: ActivityFilter; label: "history.all" | "activity.proposa
   { value: "you", label: "history.you" },
 ];
 
-// @cpt-dod:cpt-noter-dod-ui-activity-proposals:p6
 // @cpt-component:cpt-noter-component-screen-activity:p6
 export function ActivityPage({ filter, setFilter }: { filter: ActivityFilter; setFilter: (f: ActivityFilter) => void }) {
   const bridge = useBridge();
@@ -43,11 +42,9 @@ export function ActivityPage({ filter, setFilter }: { filter: ActivityFilter; se
 
   const load = useCallback(async () => {
     const mine = ++token.current;
-    const res = await readActivity(bridge, filter);
-    // @cpt-begin:cpt-noter-flow-ui-activity-browse:p6:inst-preserve
-    if (mine !== token.current) return; // a newer filter's read supersedes this one
-    // @cpt-end:cpt-noter-flow-ui-activity-browse:p6:inst-preserve
-    if (res.status === "ok") (setFailedFor(null), setData({ filter, view: res.data }));
+    const res = await loadActivity(bridge, filter, () => mine === token.current);
+    if (!res) return;
+    if ("view" in res) (setFailedFor(null), setData({ filter, view: res.view }));
     else setFailedFor(filter);
   }, [bridge, filter]);
   const reload = useRef(load);
