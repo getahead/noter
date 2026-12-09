@@ -587,6 +587,20 @@ struct Generated {
     items: Vec<ExtractedItem>,
 }
 
+/// The log line of a run that failed: its error code, with the table a refused write meant when
+/// the error names one (`invalid_input:<table>`). The scheduler keeps only the code on the run row,
+/// so without this a duplicate-row refusal cannot be told from any other `invalid_input`.
+fn failed_run_record(job: &str, call: &CallId, e: &CoreError) -> serde_json::Map<String, Value> {
+    let name = json!(e.code).as_str().unwrap_or_default().to_owned();
+    let code = match &e.detail {
+        Some(ErrorDetail::Validation { field, .. }) => format!("{name}:{field}"),
+        _ => name,
+    };
+    object(json!({
+        "level": "warn", "module": "postcall", "command": job, "id": call.as_str(), "code": code
+    }))
+}
+
 /// What a regeneration asked for beyond the call's defaults.
 #[derive(Debug, Clone, Default)]
 struct Options {
@@ -607,6 +621,9 @@ impl JobHandler for PostCallJob {
             };
             let result = core.write_outputs(ctx, &call).await;
             core.postcall.settle(&call);
+            if let Err(Stop::Failed(e)) = &result {
+                core.log(failed_run_record("post_call", &call, e));
+            }
             result
         })
     }
@@ -624,6 +641,9 @@ impl JobHandler for RegenerationJob {
             };
             let result = core.regenerate(ctx, &call).await;
             core.postcall.settle(&call);
+            if let Err(Stop::Failed(e)) = &result {
+                core.log(failed_run_record("regeneration", &call, e));
+            }
             result
         })
     }
@@ -1771,6 +1791,24 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // #1355: a failed run's log line names the table a refused write meant (an identifier, never
+    // content), so an intermittent `invalid_input` can be traced to the write that raised it.
+    #[test]
+    fn a_failed_run_is_logged_with_its_code_and_the_refused_table() {
+        let duplicate = invalid(
+            "call_summaries",
+            noter_protocol::error::ValidationRule::Duplicate,
+        );
+        let record = failed_run_record("regeneration", &CallId::new("call_1"), &duplicate);
+        assert_eq!(record["level"], "warn");
+        assert_eq!(record["command"], "regeneration");
+        assert_eq!(record["id"], "call_1");
+        assert_eq!(record["code"], "invalid_input:call_summaries");
+        let plain = CoreError::new(ErrorCode::BudgetPaused, "paused");
+        let record = failed_run_record("post_call", &CallId::new("call_1"), &plain);
+        assert_eq!(record["code"], "budget_paused");
+    }
 
     fn failed() -> SectionState {
         SectionState::Failed {
