@@ -203,7 +203,7 @@ describe("agent row (cpt-noter-component-ui-agent-list-row)", () => {
 });
 
 describe("agent editor (cpt-noter-component-ui-agent-editor)", () => {
-  const props = (o: Partial<AgentEditorProps>): AgentEditorProps => ({ agent: agent({ tools: ["mcp__noter__search_calls", "jira"] }), view: view([agent({ tools: ["mcp__noter__search_calls", "jira"] })]), types, draft: {}, error: null, focusName: false, onFocused: vi.fn(), onEdit: vi.fn(), onRunsOn: vi.fn(), ...o });
+  const props = (o: Partial<AgentEditorProps>): AgentEditorProps => ({ agent: agent({ tools: ["mcp__noter__search_calls", "jira"] }), view: view([agent({ tools: ["mcp__noter__search_calls", "jira"] })]), types, draft: {}, error: null, focusName: false, onFocused: vi.fn(), onEdit: vi.fn(), onRunsOn: vi.fn(), onOpenSettings: vi.fn(), onFix: vi.fn(), ...o });
   it("renders the fields from the draft over the record, with the over-budget error on the share", () => {
     const h = renderToString(<AgentEditor {...props({ draft: { budget_share: 30 }, error: { field: "budget_share", text: "Shares add up to 112 %. Lower one to save." } })} />);
     expect(h).toContain('data-state="validation-error"');
@@ -247,6 +247,17 @@ describe("agent editor (cpt-noter-component-ui-agent-editor)", () => {
     expect(h).toContain("the per-call budget share doesn’t apply");
     expect(h).toContain("ChatGPT signed you out");
     expect(h).toContain('data-state="runtime-unavailable"');
+  });
+  it("a paused runtime offers Open Settings under Runtime, or the core's one-click fix", () => {
+    const stuck = props({ agent: agent({ runtime: "codex_api_key", status: { type: "paused", reason: "no_key", fix: null } }) });
+    const openSettings = find(rendered(AgentEditor, stuck), (x) => x.label === "Open Settings");
+    (openSettings.props.onAction as () => void)();
+    expect(stuck.onOpenSettings).toHaveBeenCalledTimes(1);
+    const fixable = props({ agent: agent({ runtime: "codex_api_key", status: { type: "paused", reason: "no_key", fix: "claude_api_key" } }) });
+    const tree = rendered(AgentEditor, fixable);
+    (find(tree, (x) => x.label === "Use Your Anthropic Key").props.onAction as () => void)();
+    expect(fixable.onFix).toHaveBeenCalledWith("claude_api_key");
+    expect(() => find(tree, (x) => x.label === "Open Settings")).toThrow();
   });
 });
 

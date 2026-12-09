@@ -78,6 +78,7 @@ test.describe("agents ui: registry and editor", () => {
     await expect(designer).toContainText("Codex key not set");
     await expect(designer.getByRole("link", { name: "Open Settings" })).toBeVisible();
     await designer.getByText("Designer", { exact: true }).click();
+    await expect(page.locator(".e-form__warn").getByRole("link", { name: "Open Settings" })).toBeVisible(); // the same reason and way out under Runtime in the editor
     const runtime = page.getByRole("combobox", { name: "Runtime" });
     await expect(runtime.locator("optgroup")).toHaveCount(3);
     await expect(runtime.locator("option", { hasText: "Codex · Codex key — not connected" })).toBeDisabled();

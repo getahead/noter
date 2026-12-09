@@ -185,6 +185,8 @@ export function AgentsPage({ agentId = null }: { agentId?: string | null } = {})
                   onFocused={onFocused}
                   onEdit={(patch, commit) => void (patch.budget_share != null ? editShare(bridge, sel.id, patch.budget_share, say) : edit(bridge, sel.id, patch, commit, say))}
                   onRunsOn={(type, on) => void setRunsOn(bridge, sel, type, on)}
+                  onOpenSettings={openSettings}
+                  onFix={(r) => void applyFix(bridge, sel, r)}
                 />
               ) : (
                 <SkillView key={sel.id} bridge={bridge} agent={sel} />
