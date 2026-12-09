@@ -17,10 +17,11 @@ describe("runExport outcomes (named states, not one generic failure)", () => {
     const bridge = { act: vi.fn().mockResolvedValue(error ? { status: "error", error: { code: error } } : { status: "ok", data: { path: "/x", files: 1 } }), core: {} };
     return runExport(bridge as never, ["a", "b"], { summary_and_items: true, transcript: false, audio: false }, null);
   };
-  it("done, cancelled, nothing-to-export-yet (never retryable) and a plain failure", async () => {
+  it("distinguishes success, cancellation, unavailable content and retryable failure", async () => {
     expect(await run(null)).toEqual({ kind: "done", path: "/x" });
     expect(await run("cancelled")).toEqual({ kind: "cancelled" });
     expect(await run("outputs_not_ready")).toEqual({ kind: "not_ready" });
+    expect(await run("audio_deleted")).toEqual({ kind: "audio_unavailable" });
     expect(await run("internal")).toEqual({ kind: "failed" });
   });
 });

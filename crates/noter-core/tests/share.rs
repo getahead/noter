@@ -20,6 +20,7 @@ struct Native {
     clipboard: Mutex<Vec<ClipboardText>>,
     folder_asked: Mutex<Vec<SaveKind>>,
     suggested: Mutex<Vec<String>>,
+    unlink_on_panel: Mutex<Option<PathBuf>>,
     clipboard_fails: bool,
 }
 
@@ -31,7 +32,12 @@ impl NativeOps for Native {
     ) -> noter_core::BoxFuture<'a, Option<PathBuf>> {
         self.folder_asked.lock().unwrap().push(kind);
         self.suggested.lock().unwrap().push(name.to_owned());
-        Box::pin(async move { self.answer.clone() })
+        Box::pin(async move {
+            if let Some(path) = self.unlink_on_panel.lock().unwrap().take() {
+                std::fs::remove_file(path).unwrap();
+            }
+            self.answer.clone()
+        })
     }
 
     fn clipboard_write<'a>(
@@ -64,6 +70,7 @@ fn open_with(dir: &Path, answer: Option<PathBuf>, clipboard_fails: bool) -> (Cor
         clipboard: Mutex::default(),
         folder_asked: Mutex::default(),
         suggested: Mutex::default(),
+        unlink_on_panel: Mutex::default(),
         clipboard_fails,
     });
     let deps = CoreDeps {
@@ -587,6 +594,50 @@ async fn calls_with_the_same_name_get_numbered_folders() {
 }
 
 #[tokio::test]
+async fn reexport_keeps_the_edited_previous_export_and_writes_a_fresh_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("Noter export");
+    let (core, _) = open(dir.path(), Some(out.clone()));
+    world(&core);
+    let ids = ["call_a", "call_sens"];
+    export(&core, &ids, (true, true, false)).await.unwrap();
+    let edited = out.join("Call call_a 14 Oct").join("call.json");
+    std::fs::write(&edited, b"my edits").unwrap();
+
+    let second = export(&core, &ids, (false, true, false)).await.unwrap();
+    assert_eq!(std::fs::read(edited).unwrap(), b"my edits");
+    let fresh = Path::new(&second.path);
+    assert_eq!(fresh.parent(), Some(out.as_path()));
+    assert_eq!(second.files, 8);
+    assert_eq!(
+        names(fresh),
+        ["Call call_a 14 Oct", "Call call_sens 14 Oct"]
+    );
+    assert!(!fresh.join("Call call_a 14 Oct/summary.md").exists());
+}
+
+#[tokio::test]
+async fn concurrent_exports_into_the_same_empty_folder_stay_separate() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out");
+    std::fs::create_dir(&out).unwrap();
+    let (core, _) = open(dir.path(), Some(out.clone()));
+    world(&core);
+    let (first, second) = tokio::join!(
+        export(&core, &["call_a"], (false, true, false)),
+        export(&core, &["call_sens"], (false, true, false))
+    );
+    let first = first.unwrap();
+    let second = second.unwrap();
+    assert_ne!(first.path, second.path);
+    for (result, id) in [(first, "call_a"), (second, "call_sens")] {
+        let contents = std::fs::read(Path::new(&result.path).join("call.json")).unwrap();
+        let metadata: Value = serde_json::from_slice(&contents).unwrap();
+        assert_eq!(metadata["call"]["id"], id);
+    }
+}
+
+#[tokio::test]
 async fn export_scope_keeps_every_format_inside_the_selection() {
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("out");
@@ -637,6 +688,45 @@ async fn export_of_deleted_audio_is_audio_deleted_with_nothing_written() {
 }
 
 #[tokio::test]
+async fn export_of_missing_audio_is_refused_before_the_folder_picker() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out");
+    let (core, native) = open(dir.path(), Some(out.clone()));
+    world(&core);
+    let error = export(&core, &["call_a"], (false, false, true))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::AudioDeleted);
+    assert!(native.folder_asked.lock().unwrap().is_empty());
+    assert!(!out.exists());
+}
+
+#[tokio::test]
+async fn audio_removed_during_the_picker_rolls_back_the_new_export() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out");
+    std::fs::create_dir(&out).unwrap();
+    std::fs::write(out.join("call.json"), b"previous export").unwrap();
+    let (core, native) = open(dir.path(), Some(out.clone()));
+    world(&core);
+    let audio = dir.path().join("audio/call_a");
+    std::fs::create_dir_all(&audio).unwrap();
+    let mic = audio.join("mic.m4a");
+    std::fs::write(&mic, b"mic").unwrap();
+    *native.unlink_on_panel.lock().unwrap() = Some(mic);
+
+    let error = export(&core, &["call_a"], (true, false, true))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::AudioDeleted);
+    assert_eq!(names(&out), ["call.json"]);
+    assert_eq!(
+        std::fs::read(out.join("call.json")).unwrap(),
+        b"previous export"
+    );
+}
+
+#[tokio::test]
 async fn export_copies_the_audio_files_that_are_kept() {
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("out");
@@ -654,6 +744,16 @@ async fn export_copies_the_audio_files_that_are_kept() {
     assert_eq!(r.files, 3);
     // the audio as recorded, beside call.json; never the private transcript.jsonl
     assert_eq!(names(&out), ["call.json", "mic.m4a", "sys.m4a"]);
+
+    std::fs::remove_file(audio.join("sys.m4a")).unwrap();
+    let single_track = export(&core, &["call_a"], (false, false, true))
+        .await
+        .unwrap();
+    assert_eq!(single_track.files, 2);
+    assert_eq!(
+        names(Path::new(&single_track.path)),
+        ["call.json", "mic.m4a"]
+    );
 }
 
 #[tokio::test]

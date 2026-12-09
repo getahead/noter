@@ -506,6 +506,27 @@ test.describe("cpt-noter-seq-call-page-share-outputs", () => {
     await expect(page.getByRole("button", { name: "Show in Finder" })).toHaveCount(0);
   });
 
+  test("UI — #1339: unavailable audio keeps the export sheet open and lets the user export other content", async ({ page }) => {
+    const { steer, call } = await O.openOutputs(page, "written");
+    await openReady(page, call);
+    await shortcutsReady(page);
+    await page.keyboard.press("Meta+KeyE");
+    const sheet = page.getByRole("dialog", { name: /Export/ });
+    const audio = sheet.getByText("Audio", { exact: true });
+    const exportButton = sheet.getByRole("button", { name: "Export…" });
+    await audio.click();
+    await steer.failNext("calls_export", "audio_deleted");
+    await exportButton.click();
+
+    await expect(sheet).toContainText("Audio is unavailable for this call.");
+    await expect(sheet.getByRole("checkbox", { name: "Audio" })).toBeChecked();
+    await expect(toolbar(page)).not.toContainText("Exported to");
+    await audio.click();
+    await exportButton.click();
+    await expect(toolbar(page)).toContainText("Exported to");
+    await expect(sheet).toHaveCount(0);
+  });
+
 });
 
 

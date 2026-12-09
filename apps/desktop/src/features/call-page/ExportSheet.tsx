@@ -18,20 +18,22 @@ import { scopeLine, scopeOf, type ShareOrigin } from "./share-logic";
 export function ExportSheet({ close, bridge, callId, scopeLabel, scope, audioKept, onExported }: SheetProps & { bridge: Bridge; callId: string | string[]; scopeLabel: string; scope: ShareScope | null; audioKept: boolean; onExported: (path: string) => void }) {
   const [on, setOn] = useState({ summary_and_items: true, transcript: false, audio: false });
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [notReady, setNotReady] = useState(false);
+  const [error, setError] = useState<"failed" | "not_ready" | "audio_unavailable" | null>(null);
   const none = !on.summary_and_items && !on.transcript && !(audioKept && on.audio);
   const flip = (k: keyof typeof on) => (v: boolean) => setOn((p) => ({ ...p, [k]: v }));
 
   const run = async () => {
     if (busy || none) return;
     setBusy(true);
+    setError(null);
     const r = await runExport(bridge, callId, { ...on, audio: audioKept && on.audio }, scope);
     setBusy(false);
-    if (r.kind === "not_ready") return (setFailed(false), setNotReady(true)); // no Try Again: it would be refused the same way
-    if (r.kind === "failed") return (setNotReady(false), setFailed(true)); // options stay for another try
-    if (r.kind === "done") onExported(r.path);
-    close();
+    if (r.kind === "done" || r.kind === "cancelled") {
+      if (r.kind === "done") onExported(r.path);
+      close();
+    } else {
+      setError(r.kind);
+    }
   };
 
   return (
@@ -46,8 +48,9 @@ export function ExportSheet({ close, bridge, callId, scopeLabel, scope, audioKep
         {audioKept && <Checkbox label={t("export.audio")} checked={on.audio} onAction={flip("audio")} />}
         <p className="np-dim">{t("export.note")}</p>
         {none && <p className="np-dim" role="status">{t("export.none")}</p>}
-        {notReady && <InlineBanner banner={{ id: "export-not-ready", severity: "warning", text: t("export.not_ready") }} />}
-        {failed && <InlineBanner banner={{ id: "export-error", severity: "error", text: t("export.failed"), actions: [{ label: t("action.try_again"), onAction: () => void run() }] }} />}
+        {error === "not_ready" && <InlineBanner banner={{ id: "export-not-ready", severity: "warning", text: t("export.not_ready") }} />}
+        {error === "audio_unavailable" && <InlineBanner banner={{ id: "export-audio-unavailable", severity: "warning", text: t("export.audio_unavailable") }} />}
+        {error === "failed" && <InlineBanner banner={{ id: "export-error", severity: "error", text: t("export.failed"), actions: [{ label: t("action.try_again"), onAction: () => void run() }] }} />}
       </div>
       <SheetFooter defaultButton={<PushButton label={t("export.confirm")} variant="primary" submit loading={busy} disabled={none} onAction={() => void run()} />}>
         <PushButton label={t("outputs.cancel")} onAction={close} />

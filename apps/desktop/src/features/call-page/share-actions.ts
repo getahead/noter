@@ -24,11 +24,17 @@ export function exportCall(bridge: Bridge, callId: string | string[], include: E
 }
 
 /** The sheet's button: what the save panel and the core made of it. A cancelled panel is no error and no status. */
-export async function runExport(bridge: Bridge, callId: string | string[], include: ExportInclude, scope: ShareScope | null): Promise<{ kind: "done"; path: string } | { kind: "cancelled" | "failed" | "not_ready" }> {
+export async function runExport(bridge: Bridge, callId: string | string[], include: ExportInclude, scope: ShareScope | null): Promise<{ kind: "done"; path: string } | { kind: "cancelled" | "failed" | "not_ready" | "audio_unavailable" }> {
   const r = await exportCall(bridge, callId, include, scope);
   // @cpt-begin:cpt-noter-flow-ui-call-page-outputs-share:p1:inst-cancel
-  // `outputs_not_ready`: a selected call has nothing to export yet; asking again cannot change that
-  if (r.status === "error") return { kind: r.error.code === "cancelled" ? "cancelled" : r.error.code === "outputs_not_ready" ? "not_ready" : "failed" };
+  if (r.status === "error") {
+    switch (r.error.code) {
+      case "cancelled": return { kind: "cancelled" };
+      case "outputs_not_ready": return { kind: "not_ready" };
+      case "audio_deleted": return { kind: "audio_unavailable" };
+      default: return { kind: "failed" };
+    }
+  }
   // @cpt-end:cpt-noter-flow-ui-call-page-outputs-share:p1:inst-cancel
   return { kind: "done", path: r.data.path };
 }

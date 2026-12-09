@@ -1488,6 +1488,7 @@ export const en = {
   "export.confirm": "Export…",
   "export.none": "Choose at least one thing to export",
   "export.not_ready": "Some of the selected calls have nothing to export yet. Choose only calls with finished outputs.",
+  "export.audio_unavailable": "Audio is unavailable for this call. Turn off Audio and select another export option.",
   "export.failed": "Couldn't export. Try again.",
   "export.done": "Exported to {path}",
   "export.show": "Show in Finder",

@@ -144,7 +144,7 @@ It implements `cpt-noter-component-ui-output-section`, `cpt-noter-component-ui-o
 
 **Success Scenarios**:
 - Share → Copy for Slack, Copy for Jira or Copy as Markdown uses the visible Whole call, section, selected-items or row scope.
-- Export offers Summary and items checked, Transcript unchecked, Audio only while kept; the core save panel writes the chosen folder.
+- Export offers Summary and items checked, Transcript unchecked, and Audio only while kept. If the chosen folder contains files, the export goes into a fresh subfolder.
 
 **Error Scenarios**:
 - Nothing ready: **Nothing to share yet: outputs are being written**, copy actions disabled.
@@ -158,7 +158,7 @@ It implements `cpt-noter-component-ui-output-section`, `cpt-noter-component-ui-o
 4. [x] - `p1` - **IF** `unreviewed_in_scope`: keep the scope, show its notice beside the invoking control and in the menu, and offer Start Review through Items; never silently change the requested inclusion - `inst-review`
 5. [x] - `p1` - **IF** copy succeeds: core writes rich and plain clipboard formats; show **Copied for Slack**, **Copied for Jira** or **Copied as Markdown** on the invoking control for 2 s, announced politely - `inst-copied`
 6. [x] - `p1` - User exports; open Export with its scope, require at least one content checkbox; call `calls_export` with call_ids, include options and scope, or null scope for whole call - `inst-export`
-7. [x] - `p1` - **IF** save panel is cancelled: **RETURN** no exported status; **IF** export fails: retain options and show retry - `inst-cancel`
+7. [x] - `p1` - **IF** save panel is cancelled: **RETURN** no exported status. If requested audio is unavailable, keep the sheet open and tell the user to turn off Audio and select another export option. For a retryable failure, retain options and show retry - `inst-cancel`
 8. [x] - `p1` - **RETURN** **Exported to** the returned Finder-style path with **Show in Finder** for 8 s; `open_external` reveals that path - `inst-return`
 
 ### Maintain tags and stored audio
