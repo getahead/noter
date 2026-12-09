@@ -9,17 +9,42 @@ impl noter_core::PowerSource for OnBattery {
     }
 }
 
-/// The harness host accepts shortcuts unless the test starts it with one held chord.
-pub(super) struct ScriptedShortcuts(pub(super) Option<(String, String)>);
+/// The harness host accepts shortcuts unless the test starts it with one held chord or
+/// `harness.world_set` holds some for another app (`copilot.card_keys.conflicts`).
+pub(super) struct ScriptedShortcuts {
+    launch: Option<(String, String)>,
+    held: Mutex<Vec<String>>,
+}
+
+impl ScriptedShortcuts {
+    pub(super) fn new(launch: Option<(String, String)>) -> Self {
+        Self {
+            launch,
+            held: Mutex::new(vec![]),
+        }
+    }
+
+    /// The chords another app holds from now on; the core meets them at its next registration.
+    pub(super) fn hold(&self, chords: &[String]) {
+        *lock(&self.held) = chords.to_vec();
+    }
+}
 
 impl ShortcutRegistrar for ScriptedShortcuts {
     fn register(&self, chord: &str) -> Result<(), ShortcutTaken> {
-        match &self.0 {
-            Some((taken, owner)) if taken == chord => Err(ShortcutTaken {
-                owner: Some(owner.clone()),
-            }),
-            _ => Ok(()),
+        if let Some((taken, owner)) = &self.launch {
+            if taken == chord {
+                return Err(ShortcutTaken {
+                    owner: Some(owner.clone()),
+                });
+            }
         }
+        if lock(&self.held).iter().any(|c| c == chord) {
+            return Err(ShortcutTaken {
+                owner: Some("Another app".into()),
+            });
+        }
+        Ok(())
     }
 
     fn unregister(&self, _chord: &str) {}

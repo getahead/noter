@@ -1687,6 +1687,15 @@ impl Core {
         }
     }
 
+    /// Harness: the card keys are registered again (the shortcut host's held chords changed).
+    #[cfg(feature = "harness")]
+    pub(crate) fn copilot_rekey(&self) {
+        lock(&self.copilot.keys).wanted.clear();
+        if let Some(live) = lock(&self.copilot.live).as_mut() {
+            self.copilot_refresh(live);
+        }
+    }
+
     /// Harness: an unsolicited tick starts now, as a signal in a confirmed line would start it.
     #[cfg(feature = "harness")]
     pub(crate) fn copilot_signal(&self) -> Result<(), CoreError> {

@@ -402,6 +402,8 @@ pub struct Harness {
     clock: Arc<dyn Clock>,
     skew: Arc<AtomicI64>,
     panel: Arc<ScriptedPanel>,
+    /// The shortcut host, for the chords `world_set` holds for another app.
+    shortcuts: Arc<ScriptedShortcuts>,
     /// The last world `world_set` accepted, for the slices no M0 service owns.
     world: Mutex<FakeWorld>,
     dir: PathBuf,
@@ -496,8 +498,9 @@ impl Harness {
             log: Mutex::new(json!({ "launches": [], "clipboard": [] })),
             probe_fails: Mutex::new(None),
         });
+        let shortcuts = Arc::new(ScriptedShortcuts::new(options.hotkey_conflict.clone()));
         let deps = CoreDeps {
-            shortcuts: Arc::new(ScriptedShortcuts(options.hotkey_conflict.clone())),
+            shortcuts: shortcuts.clone(),
             native: native.clone(),
             models: models.clone(),
             engine: Arc::new(engine.clone()),
@@ -543,6 +546,7 @@ impl Harness {
             clock: clock.clone(),
             skew,
             panel,
+            shortcuts,
             world: Mutex::new(w.clone()),
             dir,
             keep_dir: options.data_dir.is_some(),
@@ -861,13 +865,14 @@ impl Harness {
             .flatten()
             .all(|(key, value)| key == "topics" || current.get(key) == Some(value));
         let mut refused = vec![];
-        // Of the copilot status the harness sets the flag, budget, mute and listening (M4);
-        // the rest is the copilot's own.
+        // Of the copilot status the harness sets the flag, budget, mute and listening (M4) and
+        // the card keys another app holds; the rest is the copilot's own.
         let unflagged = |w: &Value| {
             let mut c = w["copilot"].clone();
             for field in COPILOT_FIELDS {
                 c[field] = Value::Null;
             }
+            c["card_keys"]["conflicts"] = Value::Null;
             c
         };
         if unflagged(&wanted) != unflagged(&current) {
@@ -919,6 +924,14 @@ impl Harness {
         }
         if wanted["copilot"] != current["copilot"] {
             noter_core::testing::seed_copilot_status(&self.core, &parsed.copilot)?;
+        }
+        // The chords another app holds: the core registers the card keys again and meets them, so
+        // the conflicts come from its own registration path, not from the status seed.
+        if wanted["copilot"]["card_keys"]["conflicts"]
+            != current["copilot"]["card_keys"]["conflicts"]
+        {
+            self.shortcuts.hold(&parsed.copilot.card_keys.conflicts);
+            noter_core::testing::reregister_card_keys(&self.core);
         }
         // New cards (an id the current world lacks) are admitted, which is how a scenario adds
         // one; the card half numbers them.
