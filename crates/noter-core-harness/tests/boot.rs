@@ -536,8 +536,7 @@ async fn world_set_holds_card_keys_for_another_app_and_lets_them_go() {
     let status = |events: &[Value]| {
         events
             .iter()
-            .filter(|e| e["event"] == "copilot:status")
-            .last()
+            .rfind(|e| e["event"] == "copilot:status")
             .map(|e| e["payload"]["card_keys"]["conflicts"].clone())
     };
     assert_eq!(status(&events), Some(json!(["Ctrl+Alt+Super+3"])));
