@@ -1,5 +1,5 @@
 // Agents (⌘7): AG-R2 list with the pinned Council row and AG-R3 editor or council pane (prototype screen('agents')).
-import { useCallback, useEffect, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import type { Bridge } from "../../app/bridge/bridge";
 import { useBridge } from "../../app/bridge/context";
@@ -14,7 +14,7 @@ import { Icon } from "../../ui/icons";
 import { Badge } from "../../ui/primitives/badge";
 import { PushButton } from "../../ui/primitives/push-button";
 import { SegmentedControl } from "../../ui/primitives/segmented-control";
-import { announceSwitchedOff, applyAgent, applyFix, callTypeLabel, cancelShareSave, edit, editShare, loadAgents, removeAgent, reorder, select, setAgents, setEnabled, setMode, setRunsOn, toggleFilter, turnOn, undoSwitchOff, useAgents } from "./actions";
+import { announceSwitchedOff, openAgent, applyAgent, applyFix, callTypeLabel, cancelShareSave, edit, editShare, loadAgents, removeAgent, reorder, select, setAgents, setEnabled, setMode, setRunsOn, toggleFilter, turnOn, undoSwitchOff, useAgents } from "./actions";
 import { AgentEditor } from "./AgentEditor";
 import { AgentRow, rowId } from "./AgentRow";
 import { CouncilPane } from "./CouncilPane";
@@ -39,7 +39,7 @@ function useRefresh(bridge: Bridge) {
 }
 
 // @cpt-component:cpt-noter-component-screen-agents:p1
-export function AgentsPage() {
+export function AgentsPage({ agentId = null }: { agentId?: string | null } = {}) {
   const bridge = useBridge();
   const s = useAgents();
   const announce = useAnnounce(bridge);
@@ -58,6 +58,8 @@ export function AgentsPage() {
   // @cpt-begin:cpt-noter-flow-ui-agents-council:p1:inst-auto-notice
   useEffect(() => { const f = announceSwitchedOff(bridge, s.view?.agents ?? []); if (f.length) setNotices((n) => [...n, ...f]); }, [s.view, bridge]); // pure updater: StrictMode runs it twice
   // @cpt-end:cpt-noter-flow-ui-agents-council:p1:inst-auto-notice
+  const linked = useRef<string | null>(null); // a link applies once; later refreshes must not pull the selection back
+  useEffect(() => { if (s.view && linked.current !== agentId) openAgent((linked.current = agentId)); }, [agentId, s.view]);
   const onFocused = useCallback(() => setAgents({ focusName: null }), []);
 
   if (!s.view) {

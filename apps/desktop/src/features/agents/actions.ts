@@ -89,6 +89,16 @@ export const select = (id: string) => setAgents((s) => ({ selected: id, pane: id
 // @cpt-end:cpt-noter-state-ui-agents-editor:p1:inst-select-council
 // @cpt-end:cpt-noter-state-ui-agents-editor:p1:inst-select
 
+// @cpt-begin:cpt-noter-state-ui-agents-editor:p1:inst-deep-link
+/** The agent id of an `agent:<id>` route key, or null for the page itself. */
+export const agentIdOf = (key: string) => (key.startsWith("agent:") ? key.slice("agent:".length) : null);
+
+/** A deep link: open that agent's settings once the registry has it, else stay on Council. */
+export function openAgent(id: string | null) {
+  if (id && state.view?.agents.some((a) => a.id === id)) select(id);
+}
+// @cpt-end:cpt-noter-state-ui-agents-editor:p1:inst-deep-link
+
 export async function createAgent(bridge: Bridge, template: AgentTemplate): Promise<void> {
   // @cpt-begin:cpt-noter-flow-ui-agents-add-edit:p1:inst-create
   const res = await act(bridge, "agent_create", () => bridge.core.agentCreate({ template }));
@@ -141,10 +151,12 @@ async function saveOne(bridge: Bridge, id: string): Promise<boolean> {
       return { drafts: Object.keys(left).length ? { ...drafts, [id]: left } : drafts, errors };
     });
     // @cpt-begin:cpt-noter-flow-ui-agents-runtime:p1:inst-return-runtime
+    // @cpt-begin:cpt-noter-flow-ui-agents-runtime:p1:inst-runtime-undo
     // @cpt-begin:cpt-noter-flow-ui-agents-runtime:p1:inst-runtime-feedback
     if (draft.runtime && draft.runtime !== agent.runtime)
       holdUndo({ target: { type: "change", change_id: res.data.change_id }, message: t("agents.now_runs_on", { name: a.name, runtime: runtimeLabel(a.runtime) }), refresh: () => loadAgents(bridge) });
     // @cpt-end:cpt-noter-flow-ui-agents-runtime:p1:inst-runtime-feedback
+    // @cpt-end:cpt-noter-flow-ui-agents-runtime:p1:inst-runtime-undo
     // @cpt-end:cpt-noter-flow-ui-agents-runtime:p1:inst-return-runtime
     return true;
   }

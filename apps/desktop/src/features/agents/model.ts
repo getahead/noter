@@ -15,14 +15,19 @@ export type RowState = "enabled" | "disabled" | "runtime-unavailable" | "switche
 // @cpt-state:cpt-noter-state-ui-agents-availability:p1
 /** The displayed availability: the core's status wins over the enabled switch. */
 export function rowState(a: AgentView): RowState {
+  // The status is read fresh from every core answer: an enable that comes back paused shows the reason, and a restored runtime clears it.
   // @cpt-begin:cpt-noter-state-ui-agents-availability:p1:inst-paused
+  // @cpt-begin:cpt-noter-state-ui-agents-availability:p1:inst-enable-unavailable
   if (a.status.type === "paused") return "runtime-unavailable";
+  // @cpt-end:cpt-noter-state-ui-agents-availability:p1:inst-enable-unavailable
   // @cpt-end:cpt-noter-state-ui-agents-availability:p1:inst-paused
   // @cpt-begin:cpt-noter-state-ui-agents-availability:p1:inst-auto-off
   if (a.status.type === "switched_off") return "switched-itself-off";
   // @cpt-end:cpt-noter-state-ui-agents-availability:p1:inst-auto-off
   // @cpt-begin:cpt-noter-state-ui-agents-availability:p1:inst-disabled
+  // @cpt-begin:cpt-noter-state-ui-agents-availability:p1:inst-runtime-restored
   return a.enabled && a.status.type !== "disabled" ? "enabled" : "disabled";
+  // @cpt-end:cpt-noter-state-ui-agents-availability:p1:inst-runtime-restored
   // @cpt-end:cpt-noter-state-ui-agents-availability:p1:inst-disabled
 }
 

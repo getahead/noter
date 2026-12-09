@@ -23,6 +23,8 @@ describe("sections", () => {
     expect(navRoute({ type: "topic", topic_id: "t1" })).toEqual({ section: "topics", key: "topic:t1" });
     expect(navRoute({ type: "item", item_id: "i1" })).toEqual({ section: "activity", key: "item:i1" });
     expect(["today", "ask", "agents", "performance"].map((type) => navRoute({ type } as never)?.section)).toEqual(["today", "ask", "agents", "performance"]);
+    expect(navRoute({ type: "agents", agent_id: "agt_a" })).toEqual({ section: "agents", key: "agent:agt_a" });
+    expect(navRoute({ type: "agents" })).toEqual({ section: "agents", key: "root" });
     expect(navRoute({ type: "settings", pane: "privacy" })).toBeNull();
     expect(navRoute({ type: "delete_old_audio" })).toBeNull();
     expect(navRoute({ type: "first_run" })).toBeNull();
