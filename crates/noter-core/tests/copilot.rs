@@ -1087,6 +1087,36 @@ async fn the_first_topic_vector_is_not_a_shift_and_keeps_the_shown_cards() {
     assert!(r.cards().is_empty(), "a real shift still expires it");
 }
 
+/// The tick was asked before a topic shift and answers after it: an unsolicited question
+/// about the old topic is dropped, never shown.
+#[tokio::test(start_paused = true)]
+async fn an_unsolicited_question_answered_after_a_topic_shift_is_dropped() {
+    // The first scan's own tick answers the first line; the question's tick the second.
+    let script = format!(
+        "{}\n{}",
+        tick_line(&[], json!({})),
+        tick_line(
+            &[card("agt_pm", "Who signs off the scope?")],
+            json!({"after_ms": 7_000})
+        )
+    );
+    let engine_dir = tempfile::tempdir().unwrap();
+    let engine = ScriptedEngine::new().with_container(engine_dir.path());
+    let r = rig_with_engine(&script, true, engine);
+    r.live(CouncilMode::Fused, &[PM]).await;
+    r.confirmed(0, "The build is green.");
+    // The first scan (25 s) only sets the topic; the next (50 s) finds the shift.
+    settle(45_000).await;
+    r.confirmed(
+        45_000,
+        "Totally different subject now. What is the deadline?",
+    );
+    settle(500).await;
+    assert_eq!(r.ticks().len(), 2, "the question started its own tick");
+    settle(20_000).await;
+    assert!(r.cards().is_empty(), "the card of the old topic is dropped");
+}
+
 // cpt-noter-seq-call-screen-catch-up (Other path — Ask about this call): Ask About This Call…
 // and ⌃⌥⌘A bring the call window up with its Ask field focused, only while the copilot runs.
 #[tokio::test(start_paused = true)]
