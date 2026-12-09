@@ -88,6 +88,8 @@ export interface EventLog<E extends EventName> {
 }
 
 export interface Scenario {
+  /** Apply a named database fixture on the real core. Fake scenarios use change() instead. */
+  realFixture?(name: string): Promise<void>;
   readonly target: Target;
   /** Commands that succeeded in this scenario. */
   readonly exercised: ReadonlySet<CommandName>;
@@ -343,6 +345,11 @@ class StdioScenario extends BaseScenario {
 
   private control(name: string, args: unknown): Promise<unknown> {
     return this.process.invoke("main", name as CommandName, args);
+  }
+
+  async realFixture(name: string): Promise<void> {
+    await this.ready;
+    await this.control("harness.scenario", { name });
   }
 
   protected transport(window: WindowLabel): Transport {
