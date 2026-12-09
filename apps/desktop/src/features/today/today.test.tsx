@@ -135,7 +135,7 @@ describe("TodayPage (cpt-noter-component-screen-today)", () => {
     expect(finished).toContain("Calendar access is still off.");
     expect(finished).toContain("Open System Settings");
   });
-  it("names the denied and failed states", async () => {
+  it("names the denied state", async () => {
     await open();
     setCalendar("denied")();
     await loadToday(bridge);
@@ -144,9 +144,17 @@ describe("TodayPage (cpt-noter-component-screen-today)", () => {
     const combined = renderToString(<TodayBanners route={{ section: "today", key: "root" }} bridge={bridge} appBanners={1} appBannerList={[{ id: "app-error", severity: "error", text: "Engine stopped" }]} />);
     expect(combined).toContain("Engine stopped");
     expect(combined).toContain("+1 More");
-    setCalendar("read_failed")();
+  });
+  it("shows due items alongside a failed first Calendar read", async () => {
+    await open();
+    const item = fake.world.items[0]!;
+    Object.assign(item, { status: "open", review: "accepted", due: fake.world.today.date });
+    Object.assign(fake.world.today, { calendar: "read_failed", today: [], this_week: [] });
     await loadToday(bridge);
-    expect(renderToString(<TodayPage bridge={bridge} />)).toContain("Couldn&#x27;t read today&#x27;s calendar.");
+    const html = renderToString(<TodayPage bridge={bridge} />);
+    expect(html).toContain("Couldn&#x27;t read today&#x27;s calendar.");
+    expect(html).toContain("Try Again");
+    expect(html).toContain(`data-item-id="${item.id}"`);
   });
   it("keeps the Today section heading in not-asked and no-calls states", async () => {
     await open();

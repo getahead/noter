@@ -728,7 +728,7 @@ Items, their review and evidence, and the output sections are the records the us
 
 ##### Responsibility scope
 
-Item lifecycle and review (the status × review table in 3.1), edits with `rev`, creation from pins and by hand, removal on unpin. The carry-forward query, shared by Today and the copilot's initial context: open accepted items from the last two calls with the same people, suggested ones marked "Not reviewed"; items offered in a live call are `carried` until it ends. The "did the handoff land?" answer (`landed`, `done_another_way`, `keep_open`, with the item's `rev`), questions answered in a call (`answered_in_call`), evidence views and reopen, from the main window or the call screen. Output sections and versions, edits, share formatting for Slack, Jira and Markdown: the core writes these rich formats to the clipboard and reports unreviewed items in scope; the UI may write plain text itself (Copy with Citations, Copy Code, Copy Link, Copy as Prompt). Export of a call, a section or a selection to a folder through the save panel. The Today read model: calendar events from EventKit (only after the user allowed access; a failed read is `calendar_unavailable`), items ranked by `TodaySettings.ranking` (default `owed_to_todays_people`: owed to people on today's calls, then due date, then age; alternative `due_then_owed_to_you`; owner decision D3), review counts and waiting proposals. Emits `entity:changed` for items and calls.
+Item lifecycle and review (the status × review table in 3.1), edits with `rev`, creation from pins and by hand, removal on unpin. The carry-forward query, shared by Today and the copilot's initial context: open accepted items from the last two calls with the same people, suggested ones marked "Not reviewed"; items offered in a live call are `carried` until it ends. The "did the handoff land?" answer (`landed`, `done_another_way`, `keep_open`, with the item's `rev`), questions answered in a call (`answered_in_call`), evidence views and reopen, from the main window or the call screen. Output sections and versions, edits, share formatting for Slack, Jira and Markdown: the core writes these rich formats to the clipboard and reports unreviewed items in scope; the UI may write plain text itself (Copy with Citations, Copy Code, Copy Link, Copy as Prompt). Export of a call, a section or a selection to a folder through the save panel. The Today read model: calendar events from EventKit (only after the user allowed access; a failed read sets `TodayView.calendar` to `read_failed` while the local sections remain available), items ranked by `TodaySettings.ranking` (default `owed_to_todays_people`: owed to people on today's calls, then due date, then age; alternative `due_then_owed_to_you`; owner decision D3), review counts and waiting proposals. Emits `entity:changed` for items and calls.
 
 ##### Responsibility boundaries
 
@@ -1141,7 +1141,7 @@ Four contracts, all defined in `crates/noter-protocol`. The first is the one the
 | Command | `item_reopen` | Items. `ItemReopenArgs → ItemMutation`. Windows: MC. | frozen |
 | Command | `item_create` | Items. `ItemCreateArgs → ItemMutation`. Windows: MC. | frozen |
 | Command | `item_answer_handoff_landed` | Items. Answer the carry-forward "did the handoff land?": **Yes, Landed**, **Done Another Way** or **Keep Open**, with the item's `rev`. `HandoffLandedArgs → ItemMutation`. Windows: MC. | frozen |
-| Command | `today_get` | Today. Items ranked by `TodaySettings.ranking`; a failed calendar read is `calendar_unavailable`. `NoArgs → TodayView`. Windows: M. | frozen |
+| Command | `today_get` | Today. Items ranked by `TodaySettings.ranking`; a failed calendar read sets `TodayView.calendar` to `read_failed` and keeps the local sections. `NoArgs → TodayView`. Windows: M. | frozen |
 | Command | `outputs_get` | Outputs and sharing. `CallIdArgs → CallOutputs`. Windows: M. | frozen |
 | Command | `output_edit` | Outputs and sharing. `OutputEditArgs → OutputMutation`. Windows: M. | frozen |
 | Command | `outputs_regenerate` | Outputs and sharing. Regenerate sections with another runtime, model or skill; edits are kept and diffed; refused with `job_blocked` during capture. `RegenerateArgs → JobAccepted`. Windows: M. | frozen |
@@ -1343,7 +1343,7 @@ Every whole-state event payload has a `version`. `entity:changed`, `outputs:prog
 | `no_link_handler` | "No link handler" | `handoff_open` |
 | `automation_denied` | "Automation denied" | `handoff_open`, `perf_brief` |
 | `prompt_not_ready` | "Handoff prompt being written or failed" | `handoff_open`, `handoff_copy` |
-| `calendar_unavailable` | Today "Couldn't read today's calendar" with **Try Again** | `today_get` |
+| `calendar_unavailable` | Today "Couldn't read today's calendar" with **Try Again** | Legacy `today_get` command error. Current Calendar read failures use `TodayView.calendar = read_failed`. |
 | `index_rebuilding` | "Keyword-only search", "Keyword-only index" | `search`, `ask_start` |
 | `search_failed` | "Search failed" | `search` |
 | `answer_stopped` | Ask keeps the partial answer as stopped | `ask_start` stream |
