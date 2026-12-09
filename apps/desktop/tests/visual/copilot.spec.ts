@@ -49,8 +49,11 @@ test.describe("cpt-noter-dod-ui-copilot-status mute, budget and flag layouts", (
 });
 
 test.describe("cpt-noter-dod-ui-copilot-status local fallback and flag-off layouts", () => {
-  test("local fallback: switched to the local model", async ({ page }) =>
-    shot(page, "local-fallback", (w) => void Object.assign(w.copilot, { mode: "switched_to_local" })));
+  test("local fallback: switched to the local model, trying Claude again in 10 min", async ({ page }) =>
+    shot(page, "local-fallback", (w) => {
+      Object.assign(w.copilot, { mode: "switched_to_local" });
+      w.app.degraded.states = [{ type: "switched_to_local", call_id: W.LIVE_CALL, reason: "rate_limited", retry_at: NOW + 10 * 60_000 }]; // flips the mode indicator and the footer too
+    }));
   test("flag off: the copilot is off", async ({ page }) => shot(page, "flag-off", W.copilotOff));
 });
 

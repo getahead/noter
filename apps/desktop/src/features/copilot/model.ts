@@ -7,6 +7,12 @@ import { modifierCaps } from "../settings/accelerator";
 
 export type Surface = "FLAG_OFF" | "LISTENING" | "ACTIVE" | "MUTED" | "BUDGET_PAUSED" | "SENSITIVE_OFF" | "NO_RUNTIME";
 
+/** When the core tries the cloud runtime again after a local fallback for this call (or for no call in particular), from `degraded:changed`. */
+export const retryAt = (degraded: readonly DegradedState[], callId: string | null): number | null => {
+  const d = degraded.find((s) => s.type === "switched_to_local" && (s.call_id === callId || s.call_id === null));
+  return d?.type === "switched_to_local" ? d.retry_at : null;
+};
+
 /** The core's `copilot_off` reason for this call, from `degraded:changed`. */
 export const offReason = (degraded: readonly DegradedState[], callId: string | null): CopilotOffReason | null => {
   const d = degraded.find((s) => s.type === "copilot_off" && s.call_id === callId);
@@ -79,7 +85,7 @@ export interface CopilotBanner {
 }
 
 /** CS-R4d / FP-R3: the one copilot banner for this status, if any. */
-export function copilotBanner(surface: Surface, s: CopilotStatus | null, now: number): CopilotBanner | null {
+export function copilotBanner(surface: Surface, s: CopilotStatus | null, now: number, retry: number | null = null): CopilotBanner | null {
   if (!s) return null;
   if (surface === "MUTED" && s.muted) {
     const m = s.muted;
@@ -96,7 +102,7 @@ export function copilotBanner(surface: Surface, s: CopilotStatus | null, now: nu
   // @cpt-end:cpt-noter-flow-ui-copilot-mute-status:p1:inst-cap
   if (surface === "SENSITIVE_OFF") return { id: "copilot-sensitive", severity: "warning", text: t("copilot.sensitive_off") };
   if (surface === "NO_RUNTIME") return { id: "copilot-runtime", severity: "warning", text: t("copilot.no_runtime") };
-  if (s.mode === "switched_to_local") return { id: "copilot-local", severity: "degraded", text: t("copilot.switched_local") };
+  if (s.mode === "switched_to_local") return { id: "copilot-local", severity: "degraded", text: retry === null ? t("copilot.switched_local") : t("copilot.switched_local_retry", { count: Math.max(1, Math.ceil((retry - now) / 60_000)) }) };
   return null;
 }
 

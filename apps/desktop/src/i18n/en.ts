@@ -1984,6 +1984,7 @@ export const en = {
   "copilot.sensitive_off": "Copilot off for this sensitive call (no local model)",
   "copilot.no_runtime": "Copilot off: no model is available. Fix it in Settings › Models & Runtimes.",
   "copilot.switched_local": "Switched to local",
+  "copilot.switched_local_retry": "Switched to local · trying Claude again in {count} min",
   "copilot.legend_pin": "Pin",
   "copilot.legend_dismiss": "Dismiss",
   "copilot.legend_number": "number",
