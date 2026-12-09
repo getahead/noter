@@ -48,7 +48,7 @@ describe("MainToolbar (cpt-noter-dod-ui-main-window-shell-frame)", () => {
     expect(html).toContain("data-tauri-drag-region");
     expect(html).toContain('<span class="np-toolbar__nav">');
     expect(html).toContain('<h1 class="np-toolbar__title" title="Calls">Calls</h1>');
-    expect(html).toContain("212 calls");
+    expect(html).toContain('<span class="np-toolbar__sub" title="212 calls">212 calls</span>'); // truncated with an ellipsis: the full text is in its help tag
     expect(html).toContain('type="search"');
     expect(html.match(/disabled=""/g)).toHaveLength(1); // Forward at the end of the history
     expect(html).not.toContain("Show Sidebar");

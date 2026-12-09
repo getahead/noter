@@ -87,7 +87,7 @@ export function MainToolbar(p: ToolbarProps) {
         <h1 className="np-toolbar__title" title={p.title}>
           {p.titleNode ?? p.title}
         </h1>
-        {p.subtitle && <span className="np-toolbar__sub">{p.subtitle}</span>}
+        {p.subtitle && <span className="np-toolbar__sub" title={p.subtitle}>{p.subtitle}</span>}
       </div>
       <ToolbarSpacer />
       {p.center && (
