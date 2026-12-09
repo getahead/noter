@@ -47,6 +47,7 @@ milestones: harness/milestones.toml
   - [2.30 Evidence, proposals and Activity - LOW](#230-evidence-proposals-and-activity---low)
   - [2.31 Metrics and Performance - LOW](#231-metrics-and-performance---low)
   - [2.32 Developer workflow skills - MEDIUM](#232-developer-workflow-skills---medium)
+  - [2.33 Copilot measured gate - LOW](#233-copilot-measured-gate---low)
 - [3. Feature Dependencies](#3-feature-dependencies)
 
 <!-- /toc -->
@@ -1762,6 +1763,19 @@ This decomposition breaks `docs/DESIGN-core.md` (v0.4) into backend features: th
 - **Data**: None.
 
 ---
+
+### 2.33 [Copilot measured gate](features/core/core-copilot-measures.md) - LOW
+
+- [ ] `p5` - **ID**: `cpt-noter-feature-core-copilot-measures`
+
+- **Milestone**: M4 gate, owner-gated · **Lane**: core · **Status**: NOT_STARTED. FEATURE spec: [features/core/core-copilot-measures.md](features/core/core-copilot-measures.md). Split out of 2.28 on 9 Dec 2026 (issue #1418).
+
+- **Purpose**: Measure recorded-call latency, the 60-minute council cost and the PRD usefulness targets with a real Claude before the copilot flag is enabled.
+
+- **Depends On**: `cpt-noter-feature-core-copilot`
+
+- **Scope**:
+  - Latency, cost and usefulness measurements
 
 ## 3. Feature Dependencies
 
