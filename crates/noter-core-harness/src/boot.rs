@@ -27,8 +27,9 @@ use noter_protocol::fixtures::{world, FakeWorld};
 use noter_protocol::ipc::{dispatch_json, Caller, CommandCtx};
 use noter_protocol::model::*;
 use noter_protocol::{
-    AudioChannel, CallId, CoreError, DetectionId, DurationMs, EffectiveMode, ErrorCode,
-    PermissionKind, PermissionState, TimestampMs,
+    AudioChannel, BatchId, CallId, ChangeId, ConfidenceLevel, CoreError, DetectionId, DurationMs,
+    EffectiveMode, ErrorCode, JobId, OffsetMs, PermissionKind, PermissionState, SegmentId,
+    TimestampMs,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -199,6 +200,92 @@ impl Options {
             options.data_dir = Some(dir);
         }
         Ok(Some(options))
+    }
+}
+
+/// The 37 spans of the “shaman” batch: each says “shuman” before the reconciliation and “shaman”
+/// after it; with `edited`, spans 5 and 17 were edited by the user afterwards.
+fn shaman_batch(w: &mut FakeWorld, edited: bool) -> Result<(), String> {
+    let transcript = (w.transcripts.iter_mut())
+        .find(|t| !t.live && !t.segments.is_empty())
+        .ok_or("shaman batch scenario: no saved transcript to put the spans in")?;
+    let template = transcript.segments[0].clone();
+    let call = transcript.call_id.clone();
+    let at = TimestampMs(w.now.0 - 5 * 3_600_000);
+    let mut rows = vec![];
+    for n in 0..37u32 {
+        let before = format!("Then the shuman service restarts, span {n}.");
+        let mut after = format!("Then the shaman service restarts, span {n}.");
+        let seg = format!("seg_shaman_{n:02}");
+        if edited && (n == 5 || n == 17) {
+            let user = format!("{after} Owner: Dmitri.");
+            rows.push(shaman_change(
+                &format!("chg_shaman_edit_{n:02}"),
+                &seg,
+                (&after, &user),
+                (Actor::You, None),
+                TimestampMs(at.0 + 2 * 3_600_000),
+            ));
+            after = user;
+        }
+        let mut s = template.clone();
+        s.id = SegmentId(seg.clone());
+        s.call_id = call.clone();
+        s.t0_ms = OffsetMs(600_000 + n * 10_000);
+        s.t1_ms = OffsetMs(600_000 + n * 10_000 + 8_000);
+        s.text = after.clone();
+        transcript.segments.push(s);
+        let applied = (
+            before,
+            format!("Then the shaman service restarts, span {n}."),
+        );
+        let job = Actor::Job {
+            job_id: JobId("job_reconcile".into()),
+            name: "Reconcile terms and references".into(),
+        };
+        let mut row = shaman_change(
+            &format!("chg_shaman_{n:02}"),
+            &seg,
+            (&applied.0, &applied.1),
+            (job, Some(BatchId("bat_shaman".into()))),
+            at,
+        );
+        row.batch_size = 37;
+        rows.push(row);
+    }
+    w.changes.retain(|c| c.id.as_str() != "chg_2");
+    w.changes.extend(rows);
+    Ok(())
+}
+
+fn shaman_change(
+    id: &str,
+    segment: &str,
+    (before, after): (&str, &str),
+    (actor, batch): (Actor, Option<BatchId>),
+    at: TimestampMs,
+) -> ChangeRow {
+    ChangeRow {
+        id: ChangeId(id.into()),
+        batch_id: batch,
+        batch_size: 1,
+        at,
+        actor,
+        entity: EntityRef {
+            kind: EntityKind::Segment,
+            id: segment.into(),
+            label: after.into(),
+        },
+        field: Some("text".into()),
+        before: Some(before.into()),
+        after: Some(after.into()),
+        summary: "Applied term “shaman”".into(),
+        reason: Some("Always for this term".into()),
+        evidence: vec![],
+        confidence: Some(ConfidenceLevel::High),
+        status: ChangeStatus::Applied,
+        undoable: true,
+        redoable: false,
     }
 }
 
@@ -373,9 +460,13 @@ pub fn scenario(name: &str, now: TimestampMs, w: &mut FakeWorld) -> Result<(), S
             w.call_details.retain(|d| first(&d.call.id));
             w.transcripts.retain(|t| first(&t.call_id));
         }
+        // X-4, `cpt-noter-seq-activity-undo-batch`: last night's “shaman” reconciliation as 37 real
+        // changes on 37 transcript spans; the variant has two spans the user edited later.
+        "activity-batch-37" => shaman_batch(w, false)?,
+        "activity-batch-37-edited" => shaman_batch(w, true)?,
         _ => {
             return Err(format!(
-                "unknown scenario {name}; known: idle, paused-5-min, handoff, menu-review, low-disk, detected, new-meeting, call-seems-ended, switched-to-local, first-call"
+                "unknown scenario {name}; known: idle, paused-5-min, handoff, menu-review, low-disk, detected, new-meeting, call-seems-ended, switched-to-local, first-call, activity-batch-37, activity-batch-37-edited"
             ));
         }
     }
@@ -845,6 +936,15 @@ impl Harness {
         Ok(w)
     }
 
+    /// `harness.scenario { name }`: puts the running core in a named state of [`scenario`].
+    async fn apply_scenario(&self, args: &Value) -> Result<Value, CoreError> {
+        let name = args["name"].as_str().unwrap_or_default();
+        let mut w: FakeWorld =
+            serde_json::from_value(self.world_get().await?).map_err(crate::internal)?;
+        scenario(name, w.now, &mut w).map_err(|e| CoreError::new(ErrorCode::InvalidInput, e))?;
+        self.world_set(json!({ "world": w })).await
+    }
+
     /// Applies the slices that changed, or refuses the whole world with `not_implemented`
     /// naming every changed slice no M0 service owns; nothing is applied then.
     async fn world_set(&self, args: Value) -> Result<Value, CoreError> {
@@ -1243,6 +1343,7 @@ impl Controls for Harness {
         Box::pin(async move {
             match name {
                 "world_get" => self.world_get().await,
+                "scenario" => self.apply_scenario(&args).await,
                 "world_set" => self.world_set(args).await,
                 "topic_centroids" => self.seed_topic_centroids(args),
                 // `{ speaker_id, as_call }`: the speaker's stored voice becomes the one the scripted
