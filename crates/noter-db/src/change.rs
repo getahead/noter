@@ -450,6 +450,15 @@ impl Insert {
     }
 }
 
+/// Logs a change a caller applied itself inside a writer transaction (`apply_mutation`).
+pub fn log_change(
+    tx: &Transaction,
+    meta: &ChangeMeta,
+    change: &Logged,
+) -> Result<ChangeId, CoreError> {
+    insert_change(tx, meta, change, None)
+}
+
 fn insert_change(
     tx: &Transaction,
     meta: &ChangeMeta,

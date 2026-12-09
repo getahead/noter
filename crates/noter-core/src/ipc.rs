@@ -416,6 +416,22 @@ impl CoreApi for Core {
         self.proposals_page(args)
     }
 
+    async fn proposal_decide(
+        &self,
+        ctx: &CommandCtx,
+        args: ProposalDecideArgs,
+    ) -> Result<ProposalOutcome, CoreError> {
+        self.decide_proposal(ctx, args)
+    }
+
+    async fn proposal_always_for_term(
+        &self,
+        ctx: &CommandCtx,
+        args: AlwaysForTermArgs,
+    ) -> Result<GlossaryTerm, CoreError> {
+        self.always_for_term(ctx, args)
+    }
+
     async fn history_export(
         &self,
         _ctx: &CommandCtx,

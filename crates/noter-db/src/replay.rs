@@ -17,6 +17,8 @@ use crate::{internal, Store};
 pub enum Direction {
     Undo,
     Redo,
+    /// A proposed batch is applied: every row or none, and the rows become `applied`.
+    Accept,
 }
 
 /// What `change_undo` / `change_redo` name: one change, or every change of a batch.
@@ -76,6 +78,26 @@ impl Store {
     // @cpt-state:cpt-noter-state-core-history-undo-change:p1
     pub fn reverse(&self, dir: Direction, handle: Handle, now: i64) -> Result<Reversed, CoreError> {
         self.reverse_with(dir, handle, now, |_, _| Ok(()))
+    }
+
+    /// Records a decision not to apply: the waiting rows of the handle become `rejected` and no
+    /// target moves. Returns how many rows moved.
+    pub fn reject_proposed(&self, handle: Handle) -> Result<u32, CoreError> {
+        self.on_writer(move |conn| {
+            let (filter, id) = match &handle {
+                Handle::Change(id) => ("id = ?1", id.as_str().to_string()),
+                Handle::Batch(id) => ("batch_id = ?1", id.as_str().to_string()),
+            };
+            conn.execute(
+                &format!(
+                    "UPDATE changes SET status = 'rejected'
+                     WHERE {filter} AND status = 'proposed' AND redo_of IS NULL"
+                ),
+                [id],
+            )
+            .map(|n| n as u32)
+            .map_err(internal)
+        })
     }
 
     /// Reverse changes and update dependent data within the same writer transaction.
@@ -224,8 +246,10 @@ fn reverse_tx(
         match (dir, latest.status.as_str()) {
             (Direction::Undo, "applied") if replay => chosen.push(latest),
             (Direction::Redo, "undone") if replay => chosen.push(latest),
+            (Direction::Accept, "proposed") if replay => chosen.push(latest),
             (Direction::Undo, "undone") => undone = true,
             (Direction::Redo, "applied" | "proposed" | "rejected") => applied = true,
+            (Direction::Accept, _) => irreversible = true,
             // Irreversible, proposed or rejected: these commands never touch them.
             _ => irreversible = true,
         }
@@ -257,6 +281,13 @@ fn reverse_tx(
     for latest in &chosen {
         // @cpt-begin:cpt-noter-algo-core-history-undo-replay:p1:inst-replay-check-later
         let Some(act) = plan(tx, latest, dir)? else {
+            // A proposal applies whole: a target edited since it was proposed refuses it.
+            if dir == Direction::Accept {
+                return Err(CoreError::new(
+                    ErrorCode::Conflict,
+                    "a target changed since the proposal",
+                ));
+            }
             // @cpt-begin:cpt-noter-state-core-history-undo-change:p1:inst-st-ineligible
             // @cpt-begin:cpt-noter-state-core-history-undo-change:p1:inst-st-redo-blocked
             skipped += 1;
@@ -308,6 +339,13 @@ fn reverse_tx(
                 )
                 .map_err(internal)?;
                 // @cpt-end:cpt-noter-state-core-history-undo-change:p1:inst-st-undo
+            }
+            Direction::Accept => {
+                tx.execute(
+                    "UPDATE changes SET status = 'applied' WHERE id = ?1",
+                    [&latest.id],
+                )
+                .map_err(internal)?;
             }
             Direction::Redo => {
                 // @cpt-begin:cpt-noter-state-core-history-undo-change:p1:inst-st-redo
@@ -615,7 +653,9 @@ fn plan(conn: &Connection, row: &Row, dir: Direction) -> Result<Option<Act>, Cor
         .into_iter()
         .map(|op| match dir {
             Direction::Undo => ((op.column.clone(), op.after), (op.column, op.before)),
-            Direction::Redo => ((op.column.clone(), op.before), (op.column, op.after)),
+            Direction::Redo | Direction::Accept => {
+                ((op.column.clone(), op.before), (op.column, op.after))
+            }
         })
         .unzip();
     if row.entity_type == "setting" {
