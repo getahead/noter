@@ -5,6 +5,7 @@
 // presses them (`scenario.cardKey`). What the call screen draws is m4-copilot-ui.spec.ts; that the call
 // app keeps focus and the Mute Copilot menu are XCUITest's (test_cpt_noter_seq_call_screen_pin_card…,
 // test_cpt_noter_seq_menu_bar_mute_copilot…).
+import { mock } from "node:test";
 import type { CardMsg, CardsSnapshot, CardView, CopilotStatus } from "../../src/core/bindings";
 import { ok, refused, until } from "../support/results";
 import * as W from "../support/world-presets";
@@ -235,11 +236,21 @@ test.describe("cpt-noter-seq-call-screen-read-copilot-state", () => {
   });
 
   test("happy path: a card that has had its time leaves the stack for Earlier cards, the copilot still says it is listening", async ({ scenario }) => {
-    // its 90 s run out during the test: the fake on the wall clock, the real core when its clock moves on
-    if (scenario.target === "fake") await given(scenario, (w) => void (w.cards.find((c) => c.number === 1)!.expires_at = Date.now() + 2_000));
-    const cards = await stream(scenario);
-    const first = numbered(cards.snap, 1); // age now, its agent badge and source
-    await scenario.advanceClock(91_000);
+    const fakeClock = scenario.target === "fake" ? mock.timers : undefined;
+    let cards: Awaited<ReturnType<typeof stream>>;
+    try {
+      // #1375: freeze the fake's time before setting its deadline. Its subscription only watches future deadlines.
+      if (fakeClock) {
+        fakeClock.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
+        await given(scenario, (w) => void (w.cards.find((c) => c.number === 1)!.expires_at = Date.now() + 90_000));
+      }
+      cards = await stream(scenario);
+      if (fakeClock) fakeClock.tick(90_000);
+      else await scenario.advanceClock(91_000);
+    } finally {
+      fakeClock?.reset();
+    }
+    const first = numbered(cards.snap, 1);
     await cards.next((e) => e.type === "expired" && e.card_id === first.id && e.reason === "timeout", "card 1 expired");
     const after = await resubscribe(scenario);
     expect(after.visible.map((c) => c.id)).not.toContain(first.id);
