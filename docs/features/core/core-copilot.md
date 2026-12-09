@@ -276,7 +276,7 @@ Backend presentation tests use scripted engine and runtime seams; native focus, 
 
 ### Maintain the stack and feedback
 
-- [ ] `p5` - **ID**: `cpt-noter-algo-core-copilot-stack`
+- [x] `p5` - **ID**: `cpt-noter-algo-core-copilot-stack`
 
 **Input**: Card actions, hold changes, timer, topic change, paint reports and microphone transcript.
 
