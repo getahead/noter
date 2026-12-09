@@ -25,6 +25,15 @@ describe("agent rows (cpt-noter-component-ui-agent-list-row)", () => {
     expect(rowState(agent({ status: { type: "switched_off", call_type: "one_on_one", after_calls: 10, dismissed_pct: 82, change_id: null, acknowledged: false } }))).toBe("switched-itself-off");
     expect(rowState(agent({ status: { type: "disabled" } }))).toBe("disabled");
   });
+  it("an ended account session pauses only the agents on that account", () => {
+    const registry = [
+      agent({ id: "arch", runtime: "claude_account", status: { type: "paused", reason: "account_signed_out", fix: "claude_api_key" } }),
+      agent({ id: "pm", runtime: "claude_account", status: { type: "paused", reason: "account_signed_out", fix: null } }),
+      agent({ id: "des", runtime: "codex_api_key" }),
+      agent({ id: "fe", runtime: "chatgpt_account" }),
+    ];
+    expect(registry.map((a) => [a.id, rowState(a)])).toEqual([["arch", "runtime-unavailable"], ["pm", "runtime-unavailable"], ["des", "enabled"], ["fe", "enabled"]]);
+  });
   it("hit rate is a locale percent, or No data yet without cards", () => {
     expect(hitText(agent())).toMatch(/^31\s?%$/);
     expect(hitText(agent({ stats: { cards_7d: 0, useful_share: null } }))).toBe("No data yet");

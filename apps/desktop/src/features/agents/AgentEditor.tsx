@@ -7,13 +7,14 @@ import type { MsgKey } from "../../i18n/en";
 import { t } from "../../i18n/format";
 import { Icon } from "../../ui/icons";
 import { Checkbox } from "../../ui/primitives/checkbox";
+import { Link } from "../../ui/primitives/link";
 import { PushButton } from "../../ui/primitives/push-button";
 import { PopupButton } from "../../ui/primitives/popup-button";
 import { SegmentedControl } from "../../ui/primitives/segmented-control";
 import { Slider } from "../../ui/primitives/slider";
 import { TextField } from "../../ui/primitives/text-field";
 import type { Draft, FieldError } from "./model";
-import { isAccount, reasonText, runtimeOptions } from "./model";
+import { fixLabel, isAccount, reasonText, runtimeOptions } from "./model";
 
 const EFFORTS: [Effort, MsgKey][] = [["low", "agents.effort.low"], ["medium", "agents.effort.medium"], ["high", "agents.effort.high"], ["max", "agents.effort.max"]];
 
@@ -28,6 +29,10 @@ export interface AgentEditorProps {
   /** A field changed; `commit` false while Name is being typed. */
   onEdit: (patch: Draft, commit?: boolean) => void;
   onRunsOn: (type: string, on: boolean) => void;
+  /** Open Settings › Models & Runtimes, where keys and accounts are connected. */
+  onOpenSettings: () => void;
+  /** The core's one-click switch for a paused runtime. */
+  onFix: (runtime: AgentView["runtime"]) => void;
 }
 
 const Row = ({ label, children }: { label: string; children: ReactNode }) => (
@@ -40,7 +45,7 @@ const Row = ({ label, children }: { label: string; children: ReactNode }) => (
 export const nameId = (id: string) => elementId("ag-name", id);
 
 // @cpt-component:cpt-noter-component-ui-agent-editor:p1
-export function AgentEditor({ agent: a, view, types, draft, error, focusName, onFocused, onEdit, onRunsOn }: AgentEditorProps) {
+export function AgentEditor({ agent: a, view, types, draft, error, focusName, onFocused, onEdit, onRunsOn, onOpenSettings, onFix }: AgentEditorProps) {
   const errId = useId();
   const f = { ...a, ...Object.fromEntries(Object.entries(draft).filter(([, v]) => v != null)) } as AgentView;
   const rt = view.runtimes.find((r) => r.runtime === f.runtime);
@@ -55,6 +60,7 @@ export function AgentEditor({ agent: a, view, types, draft, error, focusName, on
   const tools = [...new Set(view.agents.flatMap((x) => x.tools))];
   const toolLabel = (id: string) => (id === "mcp__noter__search_calls" ? t("agents.tool.mcp__noter__search_calls") : id);
   const paused = a.status.type === "paused" ? reasonText(a.runtime, a.status.reason) : null;
+  const fix = a.status.type === "paused" ? a.status.fix : null;
   // @cpt-begin:cpt-noter-state-ui-agents-editor:p1:inst-invalid
   const invalid = error != null && error.field !== "form"; // a failed field or the share total; a conflict or write error is a form error
   // @cpt-end:cpt-noter-state-ui-agents-editor:p1:inst-invalid
@@ -92,6 +98,9 @@ export function AgentEditor({ agent: a, view, types, draft, error, focusName, on
           <div className="e-form__warn">
             <Icon name="warning" size={12} />
             {paused}
+            {/* @cpt-begin:cpt-noter-flow-ui-agents-runtime:p1:inst-open-accounts */}
+            {fix ? <Link label={fixLabel(fix)} onAction={() => onFix(fix)} /> : <Link label={t("agents.open_settings")} onAction={onOpenSettings} />}
+            {/* @cpt-end:cpt-noter-flow-ui-agents-runtime:p1:inst-open-accounts */}
           </div>
         )}
         {isAccount(f.runtime) && <div className="e-form__note">{t("agents.account_note")}</div>}

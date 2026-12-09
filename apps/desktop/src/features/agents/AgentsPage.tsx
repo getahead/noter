@@ -38,6 +38,7 @@ function useRefresh(bridge: Bridge) {
   useEffect(() => Object.values(agents).forEach(applyAgent), [agents]);
 }
 
+// @cpt-dod:cpt-noter-dod-ui-agents-registry:p1
 // @cpt-component:cpt-noter-component-screen-agents:p1
 export function AgentsPage({ agentId = null }: { agentId?: string | null } = {}) {
   const bridge = useBridge();
@@ -185,6 +186,8 @@ export function AgentsPage({ agentId = null }: { agentId?: string | null } = {})
                   onFocused={onFocused}
                   onEdit={(patch, commit) => void (patch.budget_share != null ? editShare(bridge, sel.id, patch.budget_share, say) : edit(bridge, sel.id, patch, commit, say))}
                   onRunsOn={(type, on) => void setRunsOn(bridge, sel, type, on)}
+                  onOpenSettings={openSettings}
+                  onFix={(r) => void applyFix(bridge, sel, r)}
                 />
               ) : (
                 <SkillView key={sel.id} bridge={bridge} agent={sel} />
