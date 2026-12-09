@@ -68,6 +68,20 @@ test.describe("cpt-noter-component-screen-agents Agents states at wide", () => {
     await shot(page, "switched-off", "wide");
   });
 
+  test("council filtered by a call type", async ({ page }) => {
+    await agents(page, WIDTHS.wide);
+    await page.getByRole("row", { name: /^1:1/ }).getByRole("link").click();
+    await expect(page.getByText("Agents on 1:1 calls")).toBeVisible();
+    await shot(page, "council-filtered", "wide");
+  });
+
+  test("council with live Parallel (Opt-in)", async ({ page }) => {
+    await agents(page, WIDTHS.wide);
+    await page.getByRole("combobox", { name: "Live mode for Planning" }).selectOption("parallel");
+    await expect(page.getByText("Opt-in", { exact: true })).toBeVisible();
+    await shot(page, "council-live-parallel", "wide");
+  });
+
   test("skill", async ({ page }) => {
     await agents(page, WIDTHS.wide, W.idle, { fixedClock: true }); // the version picker shows the revision's date: freeze the clock
     await pick(page, "Architect");

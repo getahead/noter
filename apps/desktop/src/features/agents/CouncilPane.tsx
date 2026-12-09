@@ -19,6 +19,7 @@ export interface CouncilPaneProps {
   onFilter: (type: string) => void;
 }
 
+// @cpt-dod:cpt-noter-dod-ui-agents-council:p1
 // @cpt-component:cpt-noter-component-ui-council-mode-table:p1
 export function CouncilPane({ view, types, capUsd, onMode, onFilter }: CouncilPaneProps) {
   const rows = councilRows(view, types);
