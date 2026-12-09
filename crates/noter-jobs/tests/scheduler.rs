@@ -860,6 +860,36 @@ async fn restart_fails_unfinished_runs_and_queues_a_retry() {
     );
 }
 
+// @cpt-algo:cpt-noter-algo-core-maintenance-execute:p1
+#[tokio::test(start_paused = true)]
+async fn a_nightly_job_without_its_own_schedule_runs_in_the_default_window_of_local_time() {
+    let r = rig().await;
+    r.set_job("regeneration", "trigger", json!("nightly_window"));
+    let nightly = Request::new(JobKind::Regeneration, Trigger::NightlyWindow);
+    let at = |h: i64, m: i64| (h * 60 + m) * 60_000;
+    // Local time is UTC+2: the default window 02:00-05:00 is 00:00-03:00 UTC.
+    r.sched.set_window(2, 5, Arc::new(|_| 120));
+    for (utc, due) in [
+        (at(23, 59), false),
+        (at(0, 0), true),
+        (at(2, 59), true),
+        // 05:00 local is the end: outside.
+        (at(3, 0), false),
+        (at(12, 0), false),
+    ] {
+        r.clock.0.store(utc, Ordering::SeqCst);
+        assert_eq!(
+            r.sched.trigger(nightly.clone()).unwrap().is_some(),
+            due,
+            "{utc}"
+        );
+    }
+    // A later window applies to the next trigger.
+    r.sched.set_window(22, 23, Arc::new(|_| 0));
+    r.clock.0.store(at(22, 30), Ordering::SeqCst);
+    assert!(r.sched.trigger(nightly).unwrap().is_some());
+}
+
 #[tokio::test(start_paused = true)]
 async fn hourly_work_runs_when_due_and_not_twice() {
     let r = rig().await;

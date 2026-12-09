@@ -115,3 +115,42 @@ async fn the_integrity_check_job_succeeds_on_a_healthy_database() {
         JobRunStatus::Succeeded
     );
 }
+
+fn kinds_run(core: &Core) -> Vec<JobKind> {
+    let mut kinds: Vec<_> = core
+        .scheduler()
+        .runs()
+        .unwrap()
+        .into_iter()
+        .map(|r| r.kind)
+        .collect();
+    kinds.sort_by_key(|k| format!("{k:?}"));
+    kinds.dedup();
+    kinds
+}
+
+// @cpt-algo:cpt-noter-algo-core-maintenance-execute:p1
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_nightly_jobs_start_by_default_inside_the_window_only() {
+    const HOUR: i64 = 3_600_000;
+    let inside = tempfile::tempdir().unwrap();
+    let core = open(inside.path(), 100 * 24 * HOUR + 3 * HOUR).await;
+    core.scheduler().tick();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(
+        kinds_run(&core),
+        [
+            JobKind::AppUpdate,
+            JobKind::Backup,
+            JobKind::IntegrityCheck,
+            JobKind::MetricsRollUp,
+            JobKind::ModelUpdate,
+            JobKind::Retention
+        ]
+    );
+    let outside = tempfile::tempdir().unwrap();
+    let core = open(outside.path(), 100 * 24 * HOUR + 12 * HOUR).await;
+    core.scheduler().tick();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(kinds_run(&core).is_empty());
+}

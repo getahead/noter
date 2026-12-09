@@ -111,6 +111,14 @@ pub(crate) fn default_def(kind: JobKind) -> (Trigger, bool) {
         JobKind::ModelDownload | JobKind::CliInstall => (Trigger::OnDemand, true),
         // Hourly: the pass that queues each indexed MCP source its own schedule makes due.
         JobKind::SourceSync => (Trigger::Hourly, false),
+        // The nightly window (default 02:00-05:00, off battery): update checks, the full
+        // integrity check, backup, retention and the metrics roll-up.
+        JobKind::AppUpdate
+        | JobKind::ModelUpdate
+        | JobKind::IntegrityCheck
+        | JobKind::Backup
+        | JobKind::Retention
+        | JobKind::MetricsRollUp => (Trigger::NightlyWindow, false),
         _ => (Trigger::OnDemand, false),
     }
 }
