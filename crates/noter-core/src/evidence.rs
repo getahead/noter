@@ -1,0 +1,288 @@
+//! FEATURE cpt-noter-feature-core-evidence-proposals (E-3): the close rule. A collected fact
+//! closes an accepted item only when it is a linked Jira Done or a linked default-branch merged
+//! pull request dated strictly after the item; anything weaker is a proposal. The evidence row, the
+//! item and its change row commit in one transaction.
+
+use noter_db::rusqlite::{params, OptionalExtension, Transaction};
+use noter_db::{apply_mutation, ChangeMeta, Insert, Logged, Mutation};
+use noter_protocol::model::*;
+use noter_protocol::*;
+use serde_json::json;
+
+use crate::Core;
+
+/// What a tool or an analysis found, and how strong it is.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Completion {
+    /// A Jira issue whose status category is Done.
+    JiraDone,
+    /// A merged pull request; only one into the default branch can close.
+    MergedPr {
+        default_branch: bool,
+    },
+    Commit,
+    Keyword,
+    /// The owner said it in a later call.
+    Speech,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fact {
+    pub source: EvidenceSource,
+    /// The issue key, the pull request URL or a span.
+    pub reference: String,
+    pub summary: String,
+    pub dated_at: TimestampMs,
+    pub confidence: ConfidenceLevel,
+    pub completion: Completion,
+    /// The issue key the issue, title, branch or description carries.
+    pub key: Option<String>,
+}
+
+/// The run the fact came from: who is logged and the batch the run's changes share.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RunMeta {
+    pub actor: Actor,
+    pub batch_id: Option<BatchId>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Skip {
+    /// The item is gone.
+    Missing,
+    /// Rejected, or already done, closed or answered.
+    NotEligible,
+    /// This evidence is already stored for the item.
+    Duplicate,
+    /// The item changed since the collector read it.
+    Stale,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum CloseOutcome {
+    Closed {
+        change_id: ChangeId,
+        evidence_id: EvidenceId,
+    },
+    Proposed {
+        change_id: ChangeId,
+        evidence_id: EvidenceId,
+    },
+    Skipped(Skip),
+}
+
+/// The item as the rule reads it.
+struct Seen {
+    rev: u32,
+    status: String,
+    review: String,
+    linked_key: Option<String>,
+    /// The call's end: an item is no older than the call it came from.
+    created: i64,
+    /// This evidence is already stored for the item.
+    known: bool,
+}
+
+fn seen(tx: &Transaction<'_>, id: &str, fact: &Fact) -> noter_db::rusqlite::Result<Option<Seen>> {
+    tx.query_row(
+        "SELECT i.rev, i.status, i.review_state, i.linked_issue_key, COALESCE(c.ended_at, c.started_at),
+                EXISTS (SELECT 1 FROM evidence e WHERE e.item_id = i.id AND e.source = ?2 AND e.ref = ?3)
+         FROM items i JOIN calls c ON c.id = i.call_id WHERE i.id = ?1",
+        params![id, source_text(fact.source), fact.reference],
+        |r| {
+            Ok(Seen {
+                rev: r.get(0)?,
+                status: r.get(1)?,
+                review: r.get(2)?,
+                linked_key: r.get(3)?,
+                created: r.get(4)?,
+                known: r.get(5)?,
+            })
+        },
+    )
+    .optional()
+}
+
+/// Whether the fact may close the item by itself.
+fn closes(fact: &Fact, item: &Seen) -> bool {
+    let completed = matches!(
+        (&fact.completion, fact.source),
+        (Completion::JiraDone, EvidenceSource::Jira)
+            | (
+                Completion::MergedPr {
+                    default_branch: true
+                },
+                EvidenceSource::Bitbucket | EvidenceSource::Github
+            )
+    );
+    let linked = item
+        .linked_key
+        .as_deref()
+        .zip(fact.key.as_deref())
+        .is_some_and(|(wanted, found)| wanted.eq_ignore_ascii_case(found));
+    item.review == "accepted" && completed && linked && fact.dated_at.0 > item.created
+}
+
+fn source_text(source: EvidenceSource) -> &'static str {
+    match source {
+        EvidenceSource::Jira => "jira",
+        EvidenceSource::Bitbucket => "bitbucket",
+        EvidenceSource::Github => "github",
+        EvidenceSource::Call => "call",
+    }
+}
+
+fn confidence_text(level: ConfidenceLevel) -> &'static str {
+    match level {
+        ConfidenceLevel::High => "high",
+        ConfidenceLevel::Medium => "medium",
+        ConfidenceLevel::Low => "low",
+    }
+}
+
+/// The item may take evidence: not rejected, and still open or handed off.
+fn eligible(item: &Seen) -> bool {
+    item.review != "rejected" && matches!(item.status.as_str(), "open" | "handed_off")
+}
+
+impl Core {
+    /// Applies the close rule to one collected fact for the item at revision `rev`.
+    // @cpt-algo:cpt-noter-algo-core-evidence-proposals-close:p1
+    pub fn close_on_evidence(
+        &self,
+        item_id: &str,
+        rev: Rev,
+        fact: Fact,
+        run: RunMeta,
+    ) -> Result<CloseOutcome, CoreError> {
+        self.ready()?;
+        let id = item_id.to_string();
+        // The first look picks the way to write and the skips; the writer looks again.
+        let first = self.store().read({
+            let (id, fact) = (id.clone(), fact.clone());
+            move |c| seen(&c.unchecked_transaction()?, &id, &fact)
+        })?;
+        let Some(first) = first else {
+            return Ok(CloseOutcome::Skipped(Skip::Missing));
+        };
+        if first.rev != rev.0 {
+            return Ok(CloseOutcome::Skipped(Skip::Stale));
+        }
+        if !eligible(&first) {
+            return Ok(CloseOutcome::Skipped(Skip::NotEligible));
+        }
+        if first.known {
+            return Ok(CloseOutcome::Skipped(Skip::Duplicate));
+        }
+        let auto = closes(&fact, &first);
+        let evidence_id = EvidenceId::new(format!("evd_{}", ulid::Ulid::generate()));
+        let collected = self.deps.clock.now().0;
+        let meta = ChangeMeta {
+            actor: run.actor,
+            summary: if auto {
+                "Closed by evidence"
+            } else {
+                "Proposed closing the item"
+            }
+            .into(),
+            reason: format!("{} ({})", fact.summary, fact.reference),
+            evidence_ids: vec![evidence_id.clone()],
+            batch_id: run.batch_id,
+            undoable: true,
+            surface: None,
+        };
+        let work = {
+            let (id, evidence_id) = (id.clone(), evidence_id.clone());
+            move |tx: &Transaction<'_>| -> Result<((), Vec<Logged>), CoreError> {
+                // @cpt-begin:cpt-noter-algo-core-evidence-proposals-close:p1:inst-close-recheck
+                // The item moved or the evidence arrived since the first look: write nothing.
+                let again = seen(tx, &id, &fact).map_err(crate::internal)?;
+                let Some(item) = again.filter(|i| i.rev == rev.0 && eligible(i) && !i.known) else {
+                    return Err(CoreError::new(ErrorCode::Conflict, "the item changed"));
+                };
+                // @cpt-end:cpt-noter-algo-core-evidence-proposals-close:p1:inst-close-recheck
+                // @cpt-begin:cpt-noter-algo-core-evidence-proposals-close:p1:inst-close-transaction
+                // @cpt-begin:cpt-noter-algo-core-evidence-proposals-close:p1:inst-close-proposal-write
+                Insert {
+                    table: "evidence",
+                    values: vec![
+                        ("id", json!(evidence_id.as_str())),
+                        ("item_id", json!(id)),
+                        ("source", json!(source_text(fact.source))),
+                        ("ref", json!(fact.reference)),
+                        ("summary", json!(fact.summary)),
+                        ("confidence", json!(confidence_text(fact.confidence))),
+                        ("dated_at", json!(fact.dated_at.0)),
+                        ("collected_at", json!(collected)),
+                        ("closed_item", json!(auto)),
+                    ],
+                }
+                .execute(tx)?;
+                let logged = if auto {
+                    apply_mutation(
+                        tx,
+                        &Mutation {
+                            entity_type: "item",
+                            table: "items",
+                            id: id.clone(),
+                            base_rev: Some(rev),
+                            bump_rev: true,
+                            values: vec![
+                                ("status", json!("closed_by_evidence")),
+                                ("closed_by_evidence_id", json!(evidence_id.as_str())),
+                            ],
+                        },
+                    )?
+                    .2
+                } else {
+                    // The item stays as it is: the proposal records what accepting would do.
+                    Logged {
+                        entity_type: "item",
+                        entity_id: id.clone(),
+                        field: Some("status".into()),
+                        before: Some(item.status),
+                        after: Some("closed_by_evidence".into()),
+                        delta: None,
+                    }
+                };
+                // @cpt-end:cpt-noter-algo-core-evidence-proposals-close:p1:inst-close-proposal-write
+                // @cpt-end:cpt-noter-algo-core-evidence-proposals-close:p1:inst-close-transaction
+                Ok(((), vec![logged]))
+            }
+        };
+        let written = if auto {
+            self.store().write_with(meta, work)
+        } else {
+            self.store().write_proposed(meta, "close_item", work)
+        };
+        let written = match written {
+            Ok(w) => w,
+            Err(e) if e.code == ErrorCode::Conflict => {
+                return Ok(CloseOutcome::Skipped(Skip::Stale))
+            }
+            Err(e) => return Err(e),
+        };
+        let change_id = written
+            .change_ids
+            .first()
+            .cloned()
+            .ok_or_else(|| crate::internal("a write must log what it changed"))?;
+        if auto {
+            // @cpt-begin:cpt-noter-algo-core-evidence-proposals-close:p1:inst-close-publish
+            if let Ok(Some(item)) = self.item_view(&id) {
+                self.items_published(std::slice::from_ref(&item));
+            }
+            // @cpt-end:cpt-noter-algo-core-evidence-proposals-close:p1:inst-close-publish
+            Ok(CloseOutcome::Closed {
+                change_id,
+                evidence_id,
+            })
+        } else {
+            self.proposals_changed();
+            Ok(CloseOutcome::Proposed {
+                change_id,
+                evidence_id,
+            })
+        }
+    }
+}

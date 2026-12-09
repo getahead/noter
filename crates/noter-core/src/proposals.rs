@@ -197,16 +197,23 @@ fn waiting(
             .as_ref()
             .map_or(id, |b| b.as_str().to_string());
         let proposal = kind_of(&kind).and_then(|kind| {
+            let evidence = evidence_of(c, &group).map_err(unreadable)?;
+            // The change row carries no confidence: a proposal is as sure as its best evidence.
+            let confidence = head.confidence.or_else(|| {
+                [ConfidenceLevel::High, ConfidenceLevel::Medium]
+                    .into_iter()
+                    .find(|l| evidence.iter().any(|e| e.confidence == *l))
+            });
             Ok(ProposalRow {
                 rev: rev_of(c, &head.entity).map_err(unreadable)?,
-                evidence: evidence_of(c, &group).map_err(unreadable)?,
+                evidence,
                 term: (kind == ProposalKind::ApplyTerm).then(|| head.entity.label.clone()),
                 id: head.id,
                 batch_id: head.batch_id,
                 kind,
                 title: head.summary,
                 reason: head.reason.unwrap_or_default(),
-                confidence: head.confidence.unwrap_or(ConfidenceLevel::Low),
+                confidence: confidence.unwrap_or(ConfidenceLevel::Low),
                 count: head.batch_size,
                 created_at: head.at,
                 target: head.entity,

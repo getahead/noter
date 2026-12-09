@@ -17,6 +17,8 @@ mod carry;
 mod chunks;
 mod copilot;
 mod credentials;
+mod evidence;
+mod evidence_job;
 mod first_run;
 mod glossary;
 mod handoff;
@@ -76,6 +78,8 @@ pub use cards::{
     Admission, CardOutcomeRow, CardShownHook, DropReason, OutcomeScope, TickCandidate, TickInfo,
     USED_MATCH,
 };
+pub use evidence::{CloseOutcome, Completion, Fact, RunMeta, Skip};
+pub use evidence_job::{CliTools, EvidenceTool, EvidenceTools, ToolError, ToolFuture};
 pub use first_run::{
     detection, BoxFuture, BundleFile, BundleSpec, CalendarAttendee, CalendarEvent, ChunkSink,
     EnvironmentReading, FetchError, ModelSource, NativeServices, Updater,
@@ -249,6 +253,8 @@ pub struct Core {
     /// Pipeline jobs; `capture_guard` is the session manager's input to it.
     jobs: noter_jobs::Scheduler,
     capture_guard: tokio::sync::watch::Sender<noter_jobs::CaptureGuardState>,
+    /// The tools the evidence job runs: the user's own `acli` and `gh`, scripted in tests.
+    evidence_tools: Mutex<Arc<dyn EvidenceTools>>,
     /// `noter.db`, `logs/`, `audio/` and the user's `skills/` live here.
     data_dir: std::path::PathBuf,
     /// Orders skill-file writes and recovery against History and agent removal.
@@ -627,6 +633,7 @@ impl Core {
             accounts,
             jobs,
             capture_guard,
+            evidence_tools: Mutex::new(Arc::new(CliTools)),
             data_dir: data_dir.to_path_buf(),
             agent_skill_files: Mutex::new(()),
             log,
