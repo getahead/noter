@@ -94,8 +94,8 @@ export const select = (id: string) => setAgents((s) => ({ selected: id, pane: id
 export const agentIdOf = (key: string) => (key.startsWith("agent:") ? key.slice("agent:".length) : null);
 
 /** A deep link: open that agent's settings once the registry has it, else stay on Council. */
-export function openAgent(id: string) {
-  if (state.view?.agents.some((a) => a.id === id)) select(id);
+export function openAgent(id: string | null) {
+  if (id && state.view?.agents.some((a) => a.id === id)) select(id);
 }
 // @cpt-end:cpt-noter-state-ui-agents-editor:p1:inst-deep-link
 

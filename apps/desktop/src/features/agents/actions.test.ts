@@ -237,6 +237,8 @@ describe("save fields (cpt-noter-algo-ui-agents-save-fields)", () => {
     openAgent("b");
     expect(agentsState()).toMatchObject({ selected: "b", pane: "settings" });
     select("council");
+    openAgent(null);
+    expect(agentsState().selected).toBe("council");
     openAgent("gone");
     expect(agentsState().selected).toBe("council");
   });
