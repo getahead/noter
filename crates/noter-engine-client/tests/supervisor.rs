@@ -1,5 +1,7 @@
 //! The supervisor against a scripted engine (the S12 seam) and against a real process.
 
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use noter_engine_client::scripted::{Behaviour, ScriptedEngine};
@@ -339,6 +341,47 @@ async fn the_process_launcher_spawns_a_real_engine_over_stdio() {
     assert_eq!(info.engine_version, "/tmp/noter-data");
     c.shutdown().await;
     assert_eq!(c.state(), EngineState::Stopped);
+}
+
+#[tokio::test]
+async fn a_new_container_reaches_the_next_engine_the_launcher_starts() {
+    // The stand-in reports the container it was started with as its version.
+    let script = r#"printf '{"seq":1,"at":0,"event":{"type":"ready","protocol_version":"2.0","engine_version":"%s","models":[],"sandboxed":false}}\n' "$NOTER_DATA_DIR"; cat > /dev/null"#;
+    let launcher: Arc<dyn EngineLauncher> = Arc::new(
+        ProcessLauncher::new("/bin/sh")
+            .args(["-c", script])
+            .data_dir("/tmp/noter-first"),
+    );
+    let c = EngineClient::new(
+        launcher.clone(),
+        Config {
+            grace: Duration::from_millis(100),
+            ..Config::default()
+        },
+    );
+    assert_eq!(
+        c.ensure_ready().await.unwrap().engine_version,
+        "/tmp/noter-first"
+    );
+    launcher.set_container(PathBuf::from("/tmp/noter-second"));
+    assert_eq!(
+        launcher.container(),
+        Some(PathBuf::from("/tmp/noter-second"))
+    );
+    c.shutdown().await;
+    assert_eq!(
+        c.ensure_ready().await.unwrap().engine_version,
+        "/tmp/noter-second"
+    );
+    c.shutdown().await;
+}
+
+#[test]
+fn the_scripted_engine_takes_a_new_container_too() {
+    let engine = ScriptedEngine::new().with_container("/tmp/a");
+    let launcher: Arc<dyn EngineLauncher> = Arc::new(engine.clone());
+    launcher.set_container(PathBuf::from("/tmp/b"));
+    assert_eq!(engine.container(), Some(PathBuf::from("/tmp/b")));
 }
 
 #[tokio::test]
