@@ -210,6 +210,11 @@ fn waiting(
                 count: head.batch_size,
                 created_at: head.at,
                 target: head.entity,
+                // The actor, editor and span preview are filled by the decide flow (E-4).
+                actor: None,
+                editor: None,
+                spans: vec![],
+                spans_total: 0,
             })
         });
         found.push((rowid, proposal));
