@@ -326,7 +326,7 @@ The system **MUST** render the list and editor from `AgentsView`, create off age
 
 ### Council modes and switched-off notices
 
-- [ ] `p5` - **ID**: `cpt-noter-dod-ui-agents-council`
+- [x] `p5` - **ID**: `cpt-noter-dod-ui-agents-council`
 
 The system **MUST** provide live and post-call mode pop-ups per call type, the **Opt-in** tag for live parallel, list filtering, a locale currency cap and the live-call notice. It must show the core's auto-disable reason once, preserve its History identity for Undo and restore only the affected call type with **Turn On**. Existing live cards stay when a role is disabled.
 
