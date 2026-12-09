@@ -35,7 +35,6 @@ describe("settings pane labels", () => {
     expect(paneLabel("models_and_runtimes")).toBe("Models & Runtimes");
     expect(paneLabel("repositories")).toBe("Repositories");
     expect(laterNote("knowledge_sources")).toBeTruthy();
-    expect(laterNote("maintenance")).toBeTruthy();
     expectTypeOf<"models_and_runtimes" extends Parameters<typeof laterNote>[0] ? true : false>().toEqualTypeOf<false>();
   });
 });

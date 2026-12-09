@@ -4,7 +4,6 @@ import type { Bridge } from "../../app/bridge/bridge";
 import { useWindow } from "../../app/use-window";
 import type { SettingsPane } from "../../core/bindings";
 import { t } from "../../i18n/format";
-import { EmptyState } from "../../ui/feedback/empty-state";
 import { Icon, type IconName } from "../../ui/icons";
 import { PushButton } from "../../ui/primitives/push-button";
 import { SearchField } from "../../ui/primitives/search-field";
@@ -16,10 +15,11 @@ import { GeneralPane } from "./GeneralPane";
 import { HotkeysPane } from "./HotkeysPane";
 import { ModelsRuntimesPane } from "./ModelsRuntimesPane";
 import type { PaneProps } from "./pane-props";
+import { MaintenancePane } from "../maintenance/MaintenancePane";
 import { PerformancePane } from "./PerformancePane";
 import { KnowledgeSourcesPane } from "./KnowledgeSourcesPane";
 import { PrivacyPane } from "./PrivacyPane";
-import { laterNote, paneLabel, searchPanes } from "./search";
+import { paneLabel, searchPanes } from "./search";
 import { UpdatesPane } from "./UpdatesPane";
 import { INITIAL_WINDOW, listKeyAction, windowKind, windowReduce } from "./window";
 
@@ -37,12 +37,10 @@ export const PANES: Partial<Record<SettingsPane, (p: PaneProps) => React.ReactNo
   call_screen_and_menu_bar: (p) => <CallScreenPane {...p} />,
   hotkeys: (p) => <HotkeysPane bridge={p.bridge} />,
   performance: (p) => <PerformancePane {...p} />,
+  maintenance: (p) => <MaintenancePane {...p} />,
   knowledge_sources: (p) => <KnowledgeSourcesPane {...p} />,
   updates: (p) => <UpdatesPane {...p} />,
 };
-
-/** The panes a later feature fills show their frame and the milestone, never a blank area. */
-const LATER = new Set<SettingsPane>(["maintenance"]);
 
 // @cpt-component:cpt-noter-component-screen-settings:p1
 // @cpt-dod:cpt-noter-dod-ui-settings-window:p1
@@ -121,11 +119,7 @@ export function SettingsWindow({ bridge }: { bridge: Bridge }) {
           )}
           <section className="st-pane" data-region="ST-R2" aria-label={paneLabel(win.pane)}>
             <h2 className="t-title3 st-pane__title">{paneLabel(win.pane)}</h2>
-            {!settings ? null : LATER.has(win.pane) ? (
-              <EmptyState variant="section" title={laterNote(win.pane as Parameters<typeof laterNote>[0])} />
-            ) : (
-              pane?.({ bridge, settings })
-            )}
+            {settings && pane?.({ bridge, settings })}
           </section>
         </div>
       </div>
