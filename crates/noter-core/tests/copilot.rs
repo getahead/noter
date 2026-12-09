@@ -489,6 +489,69 @@ async fn cpt_noter_seq_call_screen_catch_up_catch_up_and_ask_run_solicited_ticks
     assert_eq!(err.unwrap_err().code, ErrorCode::NotRecording);
 }
 
+/// The id of the packet item whose text holds `needle`.
+fn packet_id(r: &noter_llm::Received, needle: &str) -> String {
+    fn find(v: &Value, needle: &str) -> Option<String> {
+        match v {
+            Value::Object(o) => {
+                let hit = o
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .is_some_and(|t| t.contains(needle));
+                match (hit, o.get("id").and_then(Value::as_str)) {
+                    (true, Some(id)) => Some(id.to_string()),
+                    _ => o.values().find_map(|c| find(c, needle)),
+                }
+            }
+            Value::Array(a) => a.iter().find_map(|c| find(c, needle)),
+            _ => None,
+        }
+    }
+    find(&serde_json::from_slice(&r.bytes).unwrap(), needle).expect("the line is in the packet")
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_ask_after_a_catch_up_keeps_an_answer_citing_a_line_from_before_the_catch_up() {
+    let r = rig(&tick_line(
+        &[card("agt_pm", "Summary of the last minute")],
+        json!({}),
+    ));
+    r.live(CouncilMode::Fused, &[PM]).await;
+    r.confirmed(0, "The beta slips a week.");
+    settle(400).await;
+    r.core
+        .copilot_catch_up(&call_screen(), CallIdArgs { call_id: call_id() })
+        .await
+        .unwrap();
+    settle(400).await;
+    let early = packet_id(&r.ticks()[0], "The beta slips a week.");
+    r.confirmed(20_000, "Anna owns the acceptance criteria.");
+    settle(400).await;
+    let mut answer = card("agt_pm", "The beta slips a week");
+    answer["kind"] = json!("answer");
+    answer["body"] = json!("Said earlier in this call.");
+    answer["evidence_segment_ids"] = json!([early]);
+    r.llm
+        .answer_next(serde_json::from_str(&tick_line(&[answer], json!({}))).unwrap())
+        .unwrap();
+    let ask = AskAboutCallArgs {
+        call_id: call_id(),
+        question: "What slipped?".into(),
+    };
+    r.core
+        .copilot_ask_about_call(&call_screen(), ask)
+        .await
+        .unwrap();
+    settle(400).await;
+    let shown = r.cards();
+    let kept = shown.iter().find(|c| c.title == "The beta slips a week");
+    let kept = kept.expect("the Answer citing the earlier line is kept");
+    assert!(matches!(
+        kept.provenance,
+        Some(noter_protocol::Provenance::ThisCall { .. })
+    ));
+}
+
 #[tokio::test(start_paused = true)]
 async fn cpt_noter_seq_menu_bar_mute_copilot_mutes_for_ten_minutes_this_call_or_its_type() {
     let r = rig("");
