@@ -410,6 +410,20 @@ fn a_chosen_path_comes_back_and_an_empty_name_gets_a_default() {
     assert_eq!(chosen, Some(PathBuf::from("/Users/me/Exports")));
 }
 
+#[test]
+fn the_open_panel_hands_its_request_over_and_a_cancel_answers_none() {
+    let req = OpenRequest {
+        extensions: vec!["md".into()],
+        parent: None,
+    };
+    let chosen = open_panel_with(&req, |asked| {
+        assert_eq!(asked, &req);
+        Some(Path::new("/Users/me/skill.md").to_path_buf())
+    });
+    assert_eq!(chosen, Some(PathBuf::from("/Users/me/skill.md")));
+    assert_eq!(open_panel_with(&req, |_| None), None);
+}
+
 // ── share test ─────────────────────────────────────────────────────────────
 
 fn row(

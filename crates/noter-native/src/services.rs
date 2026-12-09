@@ -367,6 +367,14 @@ pub struct PanelRequest {
     pub parent: Option<ParentWindow>,
 }
 
+/// One existing file to choose (a skill import): a sheet on `parent` when given.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OpenRequest {
+    /// File extensions the panel allows (`md`, `json`); empty allows any.
+    pub extensions: Vec<String>,
+    pub parent: Option<ParentWindow>,
+}
+
 /// The name the panel offers: slashes and colons become dashes (the panel reads them as
 /// folders), blank becomes `Untitled`.
 fn panel_name(name: &str) -> String {
@@ -407,6 +415,24 @@ pub fn save_panel(req: &PanelRequest) -> Option<PathBuf> {
     return save_panel_with(req, crate::mac_services::present_panel);
     #[cfg(not(target_os = "macos"))]
     save_panel_with(req, |_| None)
+}
+
+/// Shows the open panel through `present`; `None` when cancelled, which the caller answers
+/// with `cancelled` and no import.
+pub fn open_panel_with(
+    req: &OpenRequest,
+    present: impl FnOnce(&OpenRequest) -> Option<PathBuf>,
+) -> Option<PathBuf> {
+    present(req)
+}
+
+/// The macOS open panel for one file, on the main thread. Blocks like [`save_panel`]; `None`
+/// when cancelled, and always on other systems.
+pub fn open_panel(req: &OpenRequest) -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    return open_panel_with(req, crate::mac_services::present_open_panel);
+    #[cfg(not(target_os = "macos"))]
+    open_panel_with(req, |_| None)
 }
 
 // ── screen share test ──────────────────────────────────────────────────────
