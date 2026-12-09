@@ -396,6 +396,7 @@ pub fn seed_cards(
             tick_id: format!("tick_seed_{}", card.id.as_str()),
             solicited: card.solicited,
             trigger_at: core.deps.clock.now(),
+            topic_moved: false,
         };
         let candidate = crate::TickCandidate {
             kind: card.kind,
@@ -407,6 +408,7 @@ pub fn seed_cards(
             lang: card.lang.clone(),
             embedding: None,
             llm_run_id: None,
+            raw_decision: None,
         };
         core.admit_cards(call_id, &tick, vec![candidate])?;
     }

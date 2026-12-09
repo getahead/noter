@@ -82,6 +82,8 @@ struct Live {
     facts: Vec<Fact>,
     carried: bool,
     topic: Option<Vec<f32>>,
+    /// Counts topic shifts, so a tick can tell the topic moved while it ran.
+    topic_gen: u64,
     session: Option<SessionId>,
     turns: u32,
     last_tick_ms: i64,
@@ -156,6 +158,21 @@ fn source_of(c: &CardCandidate, live: &Live) -> Option<noter_protocol::Provenanc
     provenance_of(c, &live.lines, &live.facts, &live.call_id)
 }
 
+/// The stored text of the past decision a Context candidate cites, for the late-phrasing rule.
+fn raw_decision_of(c: &CardCandidate, facts: &[Fact]) -> Option<String> {
+    if !matches!(c.kind, CandidateKind::Context) {
+        return None;
+    }
+    let cites = |f: &&Fact| {
+        let ids = (c.evidence_chunk_ids.iter().map(|i| i.as_str()))
+            .chain(c.evidence_segment_ids.iter().map(|i| i.as_str()));
+        ids.into_iter().any(|i| i == f.id)
+            && matches!(f.source, Some(noter_protocol::Provenance::PastCall { .. }))
+    };
+    facts.iter().find(cites).map(|f| f.text.clone())
+}
+
+// @cpt-begin:cpt-noter-algo-core-copilot-rank:p1:inst-rank-provenance
 fn provenance_of(
     c: &CardCandidate,
     lines: &[SegmentView],
@@ -196,6 +213,7 @@ fn provenance_of(
         }
     }
 }
+// @cpt-end:cpt-noter-algo-core-copilot-rank:p1:inst-rank-provenance
 // @cpt-end:cpt-noter-algo-core-copilot-tick:p1:inst-tick-schema
 
 fn off_council() -> EffectiveCouncil {
@@ -568,6 +586,7 @@ impl Core {
             facts: Vec::new(),
             carried: false,
             topic: None,
+            topic_gen: 0,
             session: None,
             turns: 0,
             last_tick_ms: 0,
@@ -752,6 +771,9 @@ impl Core {
                 (None, Some(_)) => true,
                 _ => false,
             };
+            if shifted && live.topic.is_some() {
+                live.topic_gen += 1;
+            }
             if vector.is_some() {
                 live.topic = vector.clone();
             }
@@ -1179,6 +1201,7 @@ impl Core {
             upto: live.lines.last().map(|l| l.t1_ms),
             session: live.session.clone(),
             epoch: live.epoch,
+            topic_gen: live.topic_gen,
             cancel: live.cancel.clone(),
             eligible: Self::eligible(council),
             runtime,
@@ -1310,6 +1333,7 @@ impl Core {
                         badge: view.badge.clone(),
                     },
                     provenance: source_of(&c, live),
+                    raw_decision: raw_decision_of(&c, &live.facts),
                     title: c.title,
                     body: c.body,
                     confidence: c.confidence,
@@ -1323,6 +1347,7 @@ impl Core {
             tick_id,
             solicited,
             trigger_at: TimestampMs(trigger_at_ms),
+            topic_moved: live.topic_gen != prep.topic_gen,
         };
         Some((live.call_id.clone(), tick, resolved, cloud))
         // @cpt-end:cpt-noter-algo-core-copilot-tick:p1:inst-tick-candidates
@@ -1668,6 +1693,7 @@ struct Prep {
     upto: Option<OffsetMs>,
     session: Option<SessionId>,
     epoch: u64,
+    topic_gen: u64,
     cancel: Cancel,
     eligible: Vec<CouncilAgent>,
     runtime: RuntimeChoice,
@@ -1768,6 +1794,17 @@ mod provenance_tests {
                 t1_ms: OffsetMs(t1),
             },
         })
+    }
+
+    #[test]
+    fn the_raw_decision_is_the_cited_past_call_fact_of_a_context_candidate_only() {
+        let facts = [fact("f1", Some(past())), fact("f2", None)];
+        let context = candidate(CandidateKind::Context, SourceKindHint::PastCall, &["f1"]);
+        assert_eq!(raw_decision_of(&context, &facts), Some("fact".into()));
+        let carried = candidate(CandidateKind::Context, SourceKindHint::PastCall, &["f2"]);
+        assert_eq!(raw_decision_of(&carried, &facts), None);
+        let ask = candidate(CandidateKind::Ask, SourceKindHint::PastCall, &["f1"]);
+        assert_eq!(raw_decision_of(&ask, &facts), None);
     }
 
     #[test]

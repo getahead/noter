@@ -58,6 +58,7 @@ impl World {
             tick_id: "tick_1".into(),
             solicited,
             trigger_at: TimestampMs(self.now() - trigger_ago),
+            topic_moved: false,
         }
     }
     fn admit(&self, candidates: Vec<TickCandidate>) -> Admission {
@@ -146,6 +147,7 @@ fn cand(agent_id: &str, title: &str) -> TickCandidate {
         lang: Lang::En,
         embedding: None,
         llm_run_id: Some(LlmRunId::new("run_1")),
+        raw_decision: None,
     }
 }
 
@@ -829,6 +831,70 @@ async fn unsolicited_cards_obey_the_45_second_rate_and_the_12_second_answer_wind
 }
 
 #[tokio::test]
+async fn a_late_context_card_shows_the_raw_past_decision_and_an_on_time_one_keeps_its_phrasing() {
+    let w = world(true);
+    let context = |title: &str| {
+        let mut c = cand("agt_a", title);
+        c.kind = CardKind::Context;
+        c.raw_decision = Some("We decided to ship on Friday".into());
+        c
+    };
+    let on_time = w
+        .core
+        .admit_cards(
+            &w.call(),
+            &w.tick(false, 12_000),
+            vec![context("Phrased well")],
+        )
+        .unwrap();
+    assert_eq!(on_time.admitted[0].title, "Phrased well");
+    w.advance(45_000);
+    let late = w
+        .core
+        .admit_cards(
+            &w.call(),
+            &w.tick(false, 12_001),
+            vec![context("Phrased late")],
+        )
+        .unwrap();
+    assert_eq!(
+        late.admitted.len(),
+        1,
+        "a Context card is never dropped for lateness"
+    );
+    assert_eq!(late.admitted[0].title, "We decided to ship on Friday");
+    assert_eq!(late.admitted[0].body, None);
+}
+
+#[tokio::test]
+async fn an_unsolicited_ask_whose_topic_moved_is_skipped_and_a_solicited_one_is_not() {
+    let w = world(true);
+    let mut moved = w.tick(false, 0);
+    moved.topic_moved = true;
+    let skipped = w
+        .core
+        .admit_cards(&w.call(), &moved, vec![cand("agt_a", "Obsolete question")])
+        .unwrap();
+    assert!(skipped.admitted.is_empty());
+    assert_eq!(
+        skipped.dropped,
+        vec![(AgentId::new("agt_a"), DropReason::TopicMoved)]
+    );
+    assert_eq!(
+        w.text("SELECT title FROM cards WHERE title = 'Obsolete question'"),
+        None,
+        "a skipped Ask leaves no card behind"
+    );
+    let mut asked = w.tick(true, 0);
+    asked.topic_moved = true;
+    let kept = w
+        .core
+        .admit_cards(&w.call(), &asked, vec![cand("agt_a", "Asked anyway")])
+        .unwrap();
+    assert_eq!(kept.admitted.len(), 1);
+}
+
+#[tokio::test]
 async fn three_stable_numbers_hold_queue_release_and_expiry() {
     let w = world(true);
     let shown: Arc<Mutex<Vec<(CardId, i64)>>> = Arc::default();
@@ -1032,6 +1098,32 @@ async fn a_late_queued_answer_is_dropped_on_release() {
         w.text("SELECT outcome FROM cards WHERE title = 'Waiting answer'"),
         Some("dropped_late".into())
     );
+}
+
+#[tokio::test]
+async fn a_queued_context_card_that_waits_past_12_seconds_shows_the_raw_decision_on_release() {
+    let w = world(true);
+    let card = w.admit(vec![cand("agt_a", "Held")]).admitted[0].clone();
+    let held = CardHeldArgs {
+        card_id: card.id.clone(),
+        held: true,
+    };
+    w.core.card_set_held(&ctx(), held).await.unwrap();
+    let mut context = cand("agt_b", "Phrased while waiting");
+    context.kind = CardKind::Context;
+    context.raw_decision = Some("We decided to ship on Friday".into());
+    let queued = w
+        .core
+        .admit_cards(&w.call(), &w.tick(false, 0), vec![context])
+        .unwrap();
+    assert_eq!(queued.admitted[0].state, CardState::Queued);
+    w.advance(13_000);
+    w.core
+        .card_pin(&ctx(), CardArgs { card_id: card.id })
+        .await
+        .unwrap();
+    let shown = w.core.visible_cards(&w.call()).unwrap();
+    assert_eq!(shown[0].title, "We decided to ship on Friday");
 }
 
 #[tokio::test]
