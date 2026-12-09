@@ -122,7 +122,11 @@ test.describe("cpt-noter-seq-call-screen-catch-up", () => {
     expect(answer.provenance).toMatchObject({ type: "this_call", span: live });
     if (scripted) {
       expect(answer.title).toBe(ANSWER.title);
-      expect(answer.provenance).toMatchObject({ span: { channel: cited.channel, t0_ms: cited.t0_ms, t1_ms: cited.t1_ms } });
+      if (answer.provenance?.type !== "this_call") throw new Error("expected evidence from this call");
+      const { span } = answer.provenance;
+      expect(span).toMatchObject({ t0_ms: cited.t0_ms, t1_ms: cited.t1_ms });
+      const preview = ok(await screen.transcriptSpan({ span }));
+      expect(preview.segments).toContainEqual(expect.objectContaining({ id: cited.id, channel: cited.channel, text: cited.text }));
     }
   });
 
