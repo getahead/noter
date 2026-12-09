@@ -18,10 +18,11 @@ use noter_db::Insert;
 use noter_jobs::{CaptureGuardState, Request, Trigger};
 use noter_protocol::ipc::{Caller, CommandCtx, CoreApi};
 use noter_protocol::model::{
-    ActorFilter, CallIdArgs, CallOutputs, EntityKind, HistoryListArgs, HistoryTarget, ItemFilter,
-    ItemKind, ItemReviewArgs, ItemsListArgs, JobKind, JobRunStatus, OutputEditArgs, OutputMutation,
-    OutputsProgress, OutputsStatus, RegenerateArgs, ReviewDecision, ReviewState, SectionKind,
-    SectionState, SummaryIdArgs, UndoArgs, UndoTarget, VersionGetArgs, VersionKind, WindowLabel,
+    ActorFilter, AgentStatus, CallIdArgs, CallOutputs, EntityKind, HistoryListArgs, HistoryTarget,
+    ItemFilter, ItemKind, ItemReviewArgs, ItemsListArgs, JobKind, JobRunStatus, OutputEditArgs,
+    OutputMutation, OutputsProgress, OutputsStatus, RegenerateArgs, ReviewDecision, ReviewState,
+    SectionKind, SectionState, SummaryIdArgs, UndoArgs, UndoTarget, VersionGetArgs, VersionKind,
+    WindowLabel,
 };
 use noter_protocol::{
     CallId, CoreError, ErrorCode, ErrorDetail, JobRunId, PageRequest, Rev, RuntimeChoice,
@@ -353,6 +354,84 @@ async fn sections_land_in_order_within_two_minutes_and_the_call_is_ready_after_t
         first_ready < call_ready && call_ready < decisions,
         "{all:?}"
     );
+}
+
+/// One shown card of `agent` in `call`, dismissed or not.
+fn seed_card(core: &Core, n: usize, call: &str, agent: &str, dismissed: bool) {
+    let state = if dismissed { "dismissed" } else { "pinned" };
+    let badge = json!({ "id": agent, "name": "Agent", "badge": "A" }).to_string();
+    core.store()
+        .insert_batch(vec![ins(
+            "cards",
+            vec![
+                ("id", json!(format!("{call}_card_{n}"))),
+                ("call_id", json!(call)),
+                ("agent_id", json!(agent)),
+                ("agent", json!(badge)),
+                ("kind", json!("ask")),
+                ("title", json!("Who owns this?")),
+                ("state", json!(state)),
+                ("lang", json!("en")),
+                ("created_at", json!(NOW - 3_000_000)),
+                ("shown_at", json!(NOW - 3_000_000)),
+                ("outcome", json!(state)),
+            ],
+        )])
+        .unwrap();
+}
+
+// cpt-noter-algo-core-postcall-notify (inst-notify-no-backfill) with the D4 rule of
+// cpt-noter-algo-core-agents-effective: an agent whose cards were mostly dismissed over the last
+// ten calls of a type is switched off for that type after the call's outputs are written.
+#[tokio::test(start_paused = true)]
+async fn an_agent_with_mostly_dismissed_cards_over_ten_calls_switches_off_after_the_call() {
+    let line = r#"{"on": "post-call", "after_ms": 10}"#;
+    let (core, _events, _dir) = open(&[line; 7].join("\n")).await;
+    let agents = core
+        .agents_get(&main_window(), noter_protocol::NoArgs {})
+        .await
+        .unwrap();
+    let planning = noter_protocol::CallTypeId("planning".into());
+    let agent = agents
+        .agents
+        .iter()
+        .find(|a| a.enabled && a.call_types.contains(&planning))
+        .expect("an agent runs on planning")
+        .id
+        .as_str()
+        .to_owned();
+    // Ten calls of the type, each with five shown cards of the agent, four dismissed.
+    let calls: Vec<String> = (0..9).map(|n| format!("call_old_{n}")).collect();
+    for call in calls.iter().map(String::as_str).chain([CALL]) {
+        seed_call(&core, call, 1);
+        for n in 0..5 {
+            seed_card(&core, n, call, &agent, n < 4);
+        }
+    }
+    let run = post_call(&core, CALL);
+    while run_status(&core, &run).0 != JobRunStatus::Succeeded {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    let agents = core
+        .agents_get(&main_window(), noter_protocol::NoArgs {})
+        .await
+        .unwrap();
+    let status = agents
+        .agents
+        .into_iter()
+        .find(|a| a.id.as_str() == agent)
+        .unwrap()
+        .status;
+    let AgentStatus::SwitchedOff {
+        call_type,
+        after_calls,
+        dismissed_pct,
+        ..
+    } = status
+    else {
+        panic!("{status:?}")
+    };
+    assert_eq!((call_type, after_calls, dismissed_pct), (planning, 10, 80));
 }
 
 #[tokio::test(start_paused = true)]
