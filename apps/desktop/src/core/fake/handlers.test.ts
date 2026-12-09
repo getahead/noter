@@ -397,6 +397,11 @@ describe("fake core copilot parity", () => {
     fake.world.copilot.card_keys.registered = true;
     expect(fake.cardKey("call_live", 1, false)).toBe("pinned");
     expect(fake.world.cards.find((c) => c.id === "card_1")?.state).toBe("pinned");
+    expect(fake.cardKey("call_live", 3, true)).toBeNull();
+    fake.world.copilot.card_keys.dismiss_keys = true;
+    fake.world.copilot.card_keys.conflicts = ["Ctrl+Alt+Shift+Super+3"];
+    expect(fake.cardKey("call_live", 3, true)).toBeNull();
+    fake.world.copilot.card_keys.conflicts = [];
     expect(fake.cardKey("call_live", 3, true)).toBe("dismissed");
     expect(fake.cardKey("call_live", 3, true)).toBe("no_card");
     expect(events.filter((e) => e.type === "key_feedback")).toEqual([

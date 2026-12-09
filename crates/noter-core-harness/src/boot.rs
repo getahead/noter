@@ -1051,22 +1051,42 @@ impl Harness {
         // Compared with the last accepted world: the rows the core serves differ from the
         // fixture in the fields later features own (people, items).
         let accepted = to_json(&*lock(&self.world));
-        // A call's folder is the core's own data dir, not the world's to say.
-        let sans_folder = |v: &Value| -> Value {
-            let mut v = v.clone();
-            for d in v.as_array_mut().into_iter().flatten() {
-                d["folder"] = Value::Null;
+        // The live duration advances between world_get and world_set. It belongs to capture.
+        let capture = &current["app"]["capture"];
+        let strip_live_duration = |row: &mut Value| {
+            if row["id"] == capture["call_id"]
+                && matches!(capture["phase"].as_str(), Some("recording" | "paused"))
+            {
+                row["duration_ms"] = Value::Null;
             }
-            v
+        };
+        let call_rows = |world: &Value| {
+            let mut rows = world["calls"].clone();
+            for row in rows.as_array_mut().into_iter().flatten() {
+                strip_live_duration(row);
+            }
+            rows
+        };
+        let call_details = |world: &Value| {
+            let mut details = world["call_details"].clone();
+            for detail in details.as_array_mut().into_iter().flatten() {
+                // A call's folder comes from the core's data dir.
+                detail["folder"] = Value::Null;
+                strip_live_duration(&mut detail["call"]);
+            }
+            details
         };
         if !topics_only && accepted["people"] != wanted["people"] {
             self.seed_people(&wanted)?;
         }
-        if !topics_only
-            && (["calls", "transcripts", "items", "outputs"]
-                .iter()
-                .any(|k| accepted[k] != wanted[k])
-                || sans_folder(&accepted["call_details"]) != sans_folder(&wanted["call_details"]))
+        // A world read echoes the core's current projections. Reseeding on an unrelated
+        // change, such as a display update, would delete the live call's cards.
+        let changed = |key| wanted[key] != current[key] && wanted[key] != accepted[key];
+        let calls = call_rows(&wanted);
+        let details = call_details(&wanted);
+        if (calls != call_rows(&current) && calls != call_rows(&accepted))
+            || (details != call_details(&current) && details != call_details(&accepted))
+            || ["transcripts", "items", "outputs"].into_iter().any(changed)
         {
             self.clear_calls()?;
             self.seed_calls(&wanted)?;
@@ -1521,7 +1541,7 @@ impl Controls for Harness {
                 }
                 // `{ window?, call_id, key, dismiss? }`: a card key (1–3) pressed as `window`
                 // (call-screen when unset): `{ outcome: pinned | dismissed | no_card, mutation }`,
-                // or null while the card keys are not registered (muted, hidden, copilot off).
+                // or null when the requested chord is not registered.
                 "card_key" => {
                     let usage = || {
                         CoreError::new(
@@ -1534,17 +1554,18 @@ impl Controls for Harness {
                         None => WindowLabel::CallScreen,
                     };
                     let call = CallId::new(args["call_id"].as_str().ok_or_else(usage)?);
-                    let key = (args["key"].as_u64())
+                    let key = args["key"]
+                        .as_u64()
                         .filter(|k| (1..=3).contains(k))
-                        .ok_or_else(usage)?;
+                        .ok_or_else(usage)? as u8;
                     let dismiss = args["dismiss"].as_bool().unwrap_or(false);
-                    if !noter_core::testing::card_keys_registered(&self.core, &call) {
+                    if !noter_core::testing::card_key_registered(&self.core, &call, key, dismiss) {
                         return Ok(Value::Null);
                     }
                     let ctx = CommandCtx {
                         caller: Caller::Window { label: window },
                     };
-                    let done = self.core.card_key(&ctx, &call, key as u8, dismiss)?;
+                    let done = self.core.card_key(&ctx, &call, key, dismiss)?;
                     let outcome = match (&done, dismiss) {
                         (None, _) => "no_card",
                         (Some(_), false) => "pinned",

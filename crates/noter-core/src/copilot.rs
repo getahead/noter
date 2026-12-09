@@ -1614,6 +1614,21 @@ impl Core {
         keys.call.clone().filter(|_| !keys.registered.is_empty())
     }
 
+    #[cfg(feature = "harness")]
+    pub(crate) fn copilot_card_key_registered(
+        &self,
+        call: &CallId,
+        key: u8,
+        dismiss: bool,
+    ) -> bool {
+        let chord = crate::hotkeys::card_key_chords(&lock(&self.settings))
+            .into_iter()
+            .find(|(_, number, action)| *number == key && *action == dismiss);
+        let keys = lock(&self.copilot.keys);
+        keys.call.as_ref() == Some(call)
+            && chord.is_some_and(|(chord, ..)| keys.registered.contains(&chord))
+    }
+
     /// A card's first shown time: the stack is no longer quiet, and the shown stage closes the
     /// tick's timeline.
     fn copilot_card_shown(&self, call_id: &CallId, card: &CardId, at: TimestampMs) {
