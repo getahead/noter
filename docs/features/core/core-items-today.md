@@ -175,7 +175,7 @@ The user can review what a call produced, check the words behind an item, tick w
 **Actor**: Primary user (main window)
 
 **Success Scenarios**:
-- Whole call, one section or selected items copy in the chosen format with owners, dates and review labels; export writes a folder containing the requested content.
+- Whole call, one section or selected items copy in the chosen format with owners, dates and review labels. Export writes the requested content and preserves any files already in the selected folder.
 - A sensitive call may be explicitly copied, with `sensitive` reported to the UI.
 
 For multi-call export, retain only each call id, output name and requested content kind until the save panel is accepted. Render and write one call at a time on a blocking worker so the async runtime and memory use do not scale with all selected transcripts.
@@ -187,9 +187,9 @@ For multi-call export, retain only each call id, output name and requested conte
 1. [x] - `p1` - API: `share_copy { call_id, scope, format }` or `calls_export { call_ids, include, scope }`; resolve the scope with `cpt-noter-algo-core-items-today-format` - `inst-share-request`
 2. [x] - `p1` - For copy, write rich and plain clipboard representations through native services and return `ShareResult` with text, section count, item count, unreviewed count and sensitivity - `inst-share-copy`
 3. [x] - `p1` - For export, show the native save panel; **IF** cancelled **RETURN** `cancelled` without writing a completed export - `inst-share-panel`
-4. [x] - `p1` - Write selected summary/items as Markdown, transcript as SRT and JSON, and audio only while stored and requested; keep scope restrictions in every format - `inst-share-export`
-5. [x] - `p1` - **IF** requested audio has been deleted, return `audio_deleted` rather than inventing files; an I/O failure returns the typed error and no success count for incomplete output - `inst-share-fail`
-6. [x] - `p1` - **RETURN** `ExportResult` after completion; reveal-in-Finder uses the existing external-open command - `inst-share-return`
+4. [x] - `p1` - If the selected folder already contains files or another export is using it, create a fresh subfolder. Write selected summary/items as Markdown, transcript as SRT and JSON, and audio only while stored and requested. Keep scope restrictions in every format - `inst-share-export`
+5. [x] - `p1` - **IF** requested audio is unavailable, return `audio_deleted`. On write failure, remove the incomplete export's files and return the typed error - `inst-share-fail`
+6. [x] - `p1` - **RETURN** `ExportResult` with the actual output folder after completion. Reveal in Finder uses the existing external-open command - `inst-share-return`
 
 ### Set and list call tags
 

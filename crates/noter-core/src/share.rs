@@ -1,7 +1,9 @@
 //! Share content: the scope of a call's outputs rendered for Slack, Jira or Markdown
 //! (`cpt-noter-algo-core-items-today-format`), as plain text plus the rich forms for the clipboard.
 
-use std::path::{Path, PathBuf};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
+use std::path::PathBuf;
 
 use noter_db::rusqlite::OptionalExtension;
 use noter_protocol::error::ValidationRule;
@@ -360,23 +362,25 @@ struct Facts {
     audio_kept: bool,
 }
 
-/// One call of an export: its folder (empty when the chosen folder is the call's own) and what
-/// goes in it (PRD › Export and portability).
+/// A proposed folder name and the content to export for one call.
 struct ExportCall {
     id: CallId,
-    dir: String,
+    name: String,
     markdown: bool,
     transcript: bool,
     audio: Vec<(String, PathBuf)>,
 }
 
-/// A file of an export, written into `dir` under the chosen folder.
+/// Content for a reserved call directory, followed by `Finish` on success.
 enum ExportPayload {
     /// `call.json`: the call as the Library shows it (metadata, participants) and its items.
-    CallJson { dir: String, json: Vec<u8> },
+    CallJson {
+        dir: usize,
+        json: Vec<u8>,
+    },
     /// `summary.md`.
     Markdown {
-        dir: String,
+        dir: usize,
         /// Title, date and participants: a pasted export says which call it is (issue 1053).
         header: String,
         outputs: CallOutputs,
@@ -384,15 +388,16 @@ enum ExportPayload {
     },
     /// `transcript.md`, `transcript.srt` and `transcript.json`.
     Transcript {
-        dir: String,
+        dir: usize,
         header: String,
         segments: Vec<SegmentView>,
     },
     Audio {
-        dir: String,
+        dir: usize,
         name: String,
         from: PathBuf,
     },
+    Finish,
 }
 
 fn not_found() -> CoreError {
@@ -404,6 +409,124 @@ fn export_io_error(error: std::io::Error) -> CoreError {
         ErrorCode::Internal,
         format!("cannot write the export: {error}"),
     )
+}
+
+fn audio_unavailable() -> CoreError {
+    CoreError::new(
+        ErrorCode::AudioDeleted,
+        "the requested audio is unavailable",
+    )
+}
+
+const EXPORT_MARKER: &str = ".noter-export-in-progress";
+
+/// Owns the paths created by one export, so a failed or dropped request can clean up its work.
+struct ExportFolder {
+    path: PathBuf,
+    marker: Option<PathBuf>,
+    directories: Vec<PathBuf>,
+    files: Vec<PathBuf>,
+}
+
+impl ExportFolder {
+    fn open(path: PathBuf, suggested: &str) -> io::Result<Self> {
+        let mut export = Self {
+            path,
+            marker: None,
+            directories: vec![],
+            files: vec![],
+        };
+        if let Some(parent) = export.path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        match fs::create_dir(&export.path) {
+            Ok(()) => export.directories.push(export.path.clone()),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+
+        // Claim the selected folder before checking that it is empty, so concurrent exports
+        // cannot both write directly to it.
+        let marker = export.path.join(EXPORT_MARKER);
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&marker)
+        {
+            Ok(_) => export.marker = Some(marker),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                export.path = export.reserve_subfolder(suggested)?;
+                return Ok(export);
+            }
+            Err(error) => return Err(error),
+        }
+        for entry in fs::read_dir(&export.path)? {
+            if entry?.file_name() != EXPORT_MARKER {
+                export.path = export.reserve_subfolder(suggested)?;
+                export.clear_marker()?;
+                break;
+            }
+        }
+        Ok(export)
+    }
+
+    fn reserve_subfolder(&mut self, name: &str) -> io::Result<PathBuf> {
+        let mut path = self.path.join(name);
+        let mut suffix = 2;
+        loop {
+            match fs::create_dir(&path) {
+                Ok(()) => {
+                    self.directories.push(path.clone());
+                    return Ok(path);
+                }
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    path = self.path.join(format!("{name} {suffix}"));
+                    suffix += 1;
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    fn create_file(&mut self, path: PathBuf) -> io::Result<File> {
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
+        self.files.push(path);
+        Ok(file)
+    }
+
+    fn clear_marker(&mut self) -> io::Result<()> {
+        if let Some(marker) = &self.marker {
+            fs::remove_file(marker)?;
+            self.marker = None;
+        }
+        Ok(())
+    }
+
+    fn finish(mut self) -> io::Result<ExportResult> {
+        self.clear_marker()?;
+        let files = self.files.len() as u32;
+        self.files.clear();
+        self.directories.clear();
+        Ok(ExportResult {
+            path: self.path.display().to_string(),
+            files,
+        })
+    }
+}
+
+impl Drop for ExportFolder {
+    fn drop(&mut self) {
+        for path in self.files.iter().rev() {
+            let _ = fs::remove_file(path);
+        }
+        let _ = self.clear_marker();
+        for path in self.directories.iter().rev() {
+            let _ = fs::remove_dir(path);
+        }
+    }
 }
 
 const MONTHS: [&str; 12] = [
@@ -507,17 +630,19 @@ fn srt(segments: &[SegmentView]) -> String {
         .collect()
 }
 
-fn write_payload(folder: &Path, payload: ExportPayload) -> Result<u32, CoreError> {
-    let into = |dir: &str| {
-        let dir = folder.join(dir);
-        std::fs::create_dir_all(&dir).map_err(export_io_error)?;
-        Ok::<_, CoreError>(dir)
+fn write_payload(
+    export: &mut ExportFolder,
+    dirs: &[PathBuf],
+    payload: ExportPayload,
+) -> Result<(), CoreError> {
+    let mut write = |dir: usize, name: &str, data: &[u8]| {
+        export
+            .create_file(dirs[dir].join(name))
+            .and_then(|mut file| file.write_all(data))
+            .map_err(export_io_error)
     };
     match payload {
-        ExportPayload::CallJson { dir, json } => {
-            std::fs::write(into(&dir)?.join("call.json"), json).map_err(export_io_error)?;
-            Ok(1)
-        }
+        ExportPayload::CallJson { dir, json } => write(dir, "call.json", &json),
         ExportPayload::Markdown {
             dir,
             header,
@@ -525,9 +650,7 @@ fn write_payload(folder: &Path, payload: ExportPayload) -> Result<u32, CoreError
             scope,
         } => {
             let shared = render(&outputs, &scope, ShareFormat::Markdown)?;
-            std::fs::write(into(&dir)?.join("summary.md"), header + &shared.markdown)
-                .map_err(export_io_error)?;
-            Ok(1)
+            write(dir, "summary.md", (header + &shared.markdown).as_bytes())
         }
         ExportPayload::Transcript {
             dir,
@@ -535,20 +658,30 @@ fn write_payload(folder: &Path, payload: ExportPayload) -> Result<u32, CoreError
             segments,
         } => {
             let json = serde_json::to_string_pretty(&segments).map_err(internal)?;
-            let dir = into(&dir)?;
             for (name, text) in [
                 ("transcript.md", transcript_md(&header, &segments)),
                 ("transcript.srt", srt(&segments)),
                 ("transcript.json", json),
             ] {
-                std::fs::write(dir.join(name), text).map_err(export_io_error)?;
+                write(dir, name, text.as_bytes())?;
             }
-            Ok(3)
+            Ok(())
         }
         ExportPayload::Audio { dir, name, from } => {
-            std::fs::copy(from, into(&dir)?.join(name)).map_err(export_io_error)?;
-            Ok(1)
+            let mut source = File::open(from).map_err(|error| match error.kind() {
+                io::ErrorKind::NotFound => audio_unavailable(),
+                _ => export_io_error(error),
+            })?;
+            let mut target = export
+                .create_file(dirs[dir].join(name))
+                .map_err(export_io_error)?;
+            target
+                .set_permissions(source.metadata().map_err(export_io_error)?.permissions())
+                .map_err(export_io_error)?;
+            io::copy(&mut source, &mut target).map_err(export_io_error)?;
+            Ok(())
         }
+        ExportPayload::Finish => unreachable!("handled by the export writer"),
     }
 }
 
@@ -681,32 +814,19 @@ impl Core {
             include_unreviewed: true,
         });
         let mut calls = Vec::with_capacity(args.call_ids.len());
-        let mut taken = std::collections::HashMap::<String, u32>::new();
         let one = args.call_ids.len() == 1;
         let mut suggested = "Noter export".to_owned();
         for id in &args.call_ids {
             let facts = self.call_facts(id.as_str())?;
             let local = self.local_time().wall_ms(facts.started_at);
-            let mut name = folder_name(&facts.title, id.as_str(), local);
-            let n = taken.entry(name.clone()).or_default();
-            *n += 1;
-            if *n > 1 {
-                name = format!("{name} {n}");
+            let name = folder_name(&facts.title, id.as_str(), local);
+            if one {
+                suggested.clone_from(&name);
             }
-            // One call: the chosen folder is the call's own; several: a folder each inside it.
-            let dir = if one {
-                suggested = name;
-                String::new()
-            } else {
-                name
-            };
             // @cpt-end:cpt-noter-flow-core-items-today-share:p1:inst-share-request
             // @cpt-begin:cpt-noter-flow-core-items-today-share:p1:inst-share-fail
             if want.audio && !facts.audio_kept {
-                return Err(CoreError::new(
-                    ErrorCode::AudioDeleted,
-                    "the audio is no longer kept",
-                ));
+                return Err(audio_unavailable());
             }
             // A call with nothing to export yet is refused before the panel opens, so no folder
             // is made for it (issue 1053); the render is dropped, the writer renders again.
@@ -726,10 +846,13 @@ impl Core {
                         audio.push((format!("{track}.m4a"), from));
                     }
                 }
+                if audio.is_empty() {
+                    return Err(audio_unavailable());
+                }
             }
             calls.push(ExportCall {
                 id: id.clone(),
-                dir,
+                name,
                 markdown: want.summary_and_items,
                 transcript: args.scope.is_none() && want.transcript,
                 audio,
@@ -749,18 +872,31 @@ impl Core {
         // @cpt-begin:cpt-noter-flow-core-items-today-share:p1:inst-share-return
         // Bounded queue: only one call's content is rendered and written at a time.
         let (tx, mut rx) = tokio::sync::mpsc::channel(1);
-        let destination = folder.clone();
-        let created = !folder.exists();
+        let names = calls
+            .iter()
+            .map(|call| call.name.clone())
+            .collect::<Vec<_>>();
         let writer = tokio::task::spawn_blocking(move || {
-            std::fs::create_dir_all(&destination).map_err(export_io_error)?;
-            let mut count = 0;
+            let mut export = ExportFolder::open(folder, &suggested).map_err(export_io_error)?;
+            let dirs = if one {
+                vec![export.path.clone()]
+            } else {
+                names
+                    .iter()
+                    .map(|name| export.reserve_subfolder(name))
+                    .collect::<io::Result<_>>()
+                    .map_err(export_io_error)?
+            };
             while let Some(payload) = rx.blocking_recv() {
-                count += write_payload(&destination, payload)?;
+                if matches!(payload, ExportPayload::Finish) {
+                    return export.finish().map(Some).map_err(export_io_error);
+                }
+                write_payload(&mut export, &dirs, payload)?;
             }
-            Ok::<_, CoreError>(count)
+            Ok(None)
         });
         let mut failed = None;
-        for call in calls {
+        for (dir, call) in calls.into_iter().enumerate() {
             let send = async {
                 let stopped = |_| internal("the export writer stopped");
                 let outputs = self.outputs_for_share(&call.id)?;
@@ -783,14 +919,14 @@ impl Core {
                 let mut json = serde_json::json!({ "call": row, "items": items });
                 json["call"]["started_at_iso"] = self.local_time().iso(row.started_at.0).into();
                 tx.send(ExportPayload::CallJson {
-                    dir: call.dir.clone(),
+                    dir,
                     json: serde_json::to_vec_pretty(&json).map_err(internal)?,
                 })
                 .await
                 .map_err(stopped)?;
                 if call.markdown {
                     tx.send(ExportPayload::Markdown {
-                        dir: call.dir.clone(),
+                        dir,
                         header: header.clone(),
                         outputs,
                         scope: scope.clone(),
@@ -800,7 +936,7 @@ impl Core {
                 }
                 if let Some(segments) = transcript {
                     tx.send(ExportPayload::Transcript {
-                        dir: call.dir.clone(),
+                        dir,
                         header,
                         segments,
                     })
@@ -808,13 +944,9 @@ impl Core {
                     .map_err(stopped)?;
                 }
                 for (name, from) in call.audio {
-                    tx.send(ExportPayload::Audio {
-                        dir: call.dir.clone(),
-                        name,
-                        from,
-                    })
-                    .await
-                    .map_err(stopped)?;
+                    tx.send(ExportPayload::Audio { dir, name, from })
+                        .await
+                        .map_err(stopped)?;
                 }
                 Ok::<_, CoreError>(())
             }
@@ -824,22 +956,15 @@ impl Core {
                 break;
             }
         }
+        if failed.is_none() {
+            let _ = tx.send(ExportPayload::Finish).await;
+        }
         drop(tx);
-        let written = writer.await.map_err(internal).and_then(|r| r);
-        let files = match (written, failed) {
-            (Ok(files), None) => files,
-            (Err(error), _) | (_, Some(error)) => {
-                // a refused export leaves no folder behind, only one it made itself (issue 1053)
-                if created {
-                    let _ = std::fs::remove_dir_all(&folder);
-                }
-                return Err(error);
-            }
-        };
-        Ok(ExportResult {
-            path: folder.display().to_string(),
-            files,
-        })
+        match (writer.await.map_err(internal)?, failed) {
+            (Ok(Some(result)), None) => Ok(result),
+            (Err(error), _) | (_, Some(error)) => Err(error),
+            (Ok(None), None) => Err(internal("the export writer stopped")),
+        }
         // @cpt-end:cpt-noter-flow-core-items-today-share:p1:inst-share-return
     }
 }
