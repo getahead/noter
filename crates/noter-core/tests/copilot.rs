@@ -1484,8 +1484,8 @@ async fn a_tick_records_its_stages_and_a_card_shown_once_without_any_text() {
             )
         })
         .unwrap();
-    for secret in ["Secret transcript", "Berlin", "Hidden card"] {
-        assert!(!text.contains(secret), "{secret} reached metrics");
+    for words in ["Secret transcript", "Berlin", "Hidden card"] {
+        assert!(!text.contains(words));
     }
 }
 
