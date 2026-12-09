@@ -49,6 +49,7 @@ mod profiles;
 mod proposals;
 mod quality;
 mod recovery;
+mod retention;
 mod retrieval;
 mod self_test;
 mod settings;
