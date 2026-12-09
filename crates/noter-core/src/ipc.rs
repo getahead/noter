@@ -1463,6 +1463,26 @@ impl CoreApi for Core {
         self.rate_card(args)
     }
 
+    async fn perf_overview(
+        &self,
+        _ctx: &CommandCtx,
+        args: PerfOverviewArgs,
+    ) -> Result<PerfOverview, CoreError> {
+        self.perf_overview_of(args)
+    }
+
+    async fn perf_call(&self, _ctx: &CommandCtx, args: CallIdArgs) -> Result<CallPerf, CoreError> {
+        self.perf_call_of(args)
+    }
+
+    async fn perf_brief(
+        &self,
+        _ctx: &CommandCtx,
+        args: BriefArgs,
+    ) -> Result<BriefResult, CoreError> {
+        self.perf_brief_of(args).await
+    }
+
     async fn card_shown(&self, _ctx: &CommandCtx, args: CardShownArgs) -> Result<Ack, CoreError> {
         self.card_painted(args)
     }

@@ -356,6 +356,28 @@ impl Store {
         })
     }
 
+    /// Replaces the roll-up groups of `days` in one transaction: their rows are deleted and `rows`
+    /// inserted, so a retried roll-up of the same source window never double-counts and a failed
+    /// one keeps the last valid rows.
+    pub fn replace_rollups(&self, days: Vec<String>, rows: Vec<Insert>) -> Result<(), CoreError> {
+        self.on_writer(move |conn| {
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(internal)?;
+            for day in &days {
+                tx.execute("DELETE FROM metric_rollups WHERE day = ?1", params![day])
+                    .map_err(internal)?;
+            }
+            for row in rows.iter().filter(|r| r.table == "metric_rollups") {
+                row.execute(&tx)?;
+            }
+            tx.commit().map_err(internal)
+        })
+    }
+            tx.commit().map_err(internal)
+        })
+    }
+
     /// One update of the copilot's `cards` rows (stack state, outcome, feedback) without a change
     /// row: History has no card entity, and a card action that changes a user record (a pinned
     /// item) still goes through `write_with`. Any other statement is refused. Returns the rows

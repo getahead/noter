@@ -88,7 +88,7 @@ Make missed targets traceable to a stage, component, runtime and example call. T
 
 ### Find a bottleneck
 
-- [ ] `p1` - **ID**: `cpt-noter-flow-core-metrics-performance-overview`
+- [x] `p1` - **ID**: `cpt-noter-flow-core-metrics-performance-overview`
 
 **Actor**: Primary user (main window, Performance)
 
@@ -101,16 +101,16 @@ Make missed targets traceable to a stage, component, runtime and example call. T
 - No calls returns zero measured calls; unavailable observations are Not enough data, never zero latency or perfect reliability.
 
 **Steps**:
-1. [ ] - `p1` - API: `perf_overview` with period and optional call type from the main window - `inst-overview-call`
-2. [ ] - `p1` - Validate the filter and resolve its call set with the injected clock; Last Call means the latest matching call - `inst-overview-filter`
-3. [ ] - `p1` - Run `cpt-noter-algo-core-metrics-performance-overview` over that set - `inst-overview-build`
-4. [ ] - `p1` - **IF** the nightly roll-up failed, return the last valid measurements with `roll_up_failed` set; do not mark missing data as healthy - `inst-overview-failed`
-5. [ ] - `p1` - **IF** the user retries the roll-up, invoke maintenance's `job_run_now`, observe `jobs:progress` and refetch after success; `job_blocked` during a call is preserved - `inst-overview-retry`
-6. [ ] - `p1` - **RETURN** `PerfOverview`; the UI may filter returned bottlenecks by metric or stage without a new core command - `inst-overview-return`
+1. [x] - `p1` - API: `perf_overview` with period and optional call type from the main window - `inst-overview-call`
+2. [x] - `p1` - Validate the filter and resolve its call set with the injected clock; Last Call means the latest matching call - `inst-overview-filter`
+3. [x] - `p1` - Run `cpt-noter-algo-core-metrics-performance-overview` over that set - `inst-overview-build`
+4. [x] - `p1` - **IF** the nightly roll-up failed, return the last valid measurements with `roll_up_failed` set; do not mark missing data as healthy - `inst-overview-failed`
+5. [x] - `p1` - **IF** the user retries the roll-up, invoke maintenance's `job_run_now`, observe `jobs:progress` and refetch after success; `job_blocked` during a call is preserved - `inst-overview-retry`
+6. [x] - `p1` - **RETURN** `PerfOverview`; the UI may filter returned bottlenecks by metric or stage without a new core command - `inst-overview-return`
 
 ### Inspect a call timeline
 
-- [ ] `p1` - **ID**: `cpt-noter-flow-core-metrics-performance-call`
+- [x] `p1` - **ID**: `cpt-noter-flow-core-metrics-performance-call`
 
 **Actor**: Primary user (main window, example call or Show Performance from a call)
 
@@ -122,16 +122,16 @@ Make missed targets traceable to a stage, component, runtime and example call. T
 - Deleted call: `not_found`; a call recorded before metrics existed has no fabricated historical ticks.
 
 **Steps**:
-1. [ ] - `p1` - API: `perf_call` with call id - `inst-call-request`
-2. [ ] - `p1` - DB: SELECT the call, metrics, associated runs and tick outcomes in one read snapshot; **RETURN** `not_found` if the call is gone - `inst-call-read`
-3. [ ] - `p1` - Group stages by tick id and correlate its optional LLM run; preserve time within the call, trigger, late and dropped outcomes - `inst-call-ticks`
-4. [ ] - `p1` - Attach each observed stage duration, PRD budget and computed budget state; absence of an observation must not become an invented zero - `inst-call-stages`
-5. [ ] - `p1` - Sum qualifying dropout durations and token usage; price only API-key runs, keeping own-account and local usage unpriced - `inst-call-usage`
-6. [ ] - `p1` - **RETURN** `CallPerf` with an empty tick list where nothing was measured - `inst-call-return`
+1. [x] - `p1` - API: `perf_call` with call id - `inst-call-request`
+2. [x] - `p1` - DB: SELECT the call, metrics, associated runs and tick outcomes in one read snapshot; **RETURN** `not_found` if the call is gone - `inst-call-read`
+3. [x] - `p1` - Group stages by tick id and correlate its optional LLM run; preserve time within the call, trigger, late and dropped outcomes - `inst-call-ticks`
+4. [x] - `p1` - Attach each observed stage duration, PRD budget and computed budget state; absence of an observation must not become an invented zero - `inst-call-stages`
+5. [x] - `p1` - Sum qualifying dropout durations and token usage; price only API-key runs, keeping own-account and local usage unpriced - `inst-call-usage`
+6. [x] - `p1` - **RETURN** `CallPerf` with an empty tick list where nothing was measured - `inst-call-return`
 
 ### Export or open an improvement brief
 
-- [ ] `p1` - **ID**: `cpt-noter-flow-core-metrics-performance-brief`
+- [x] `p1` - **ID**: `cpt-noter-flow-core-metrics-performance-brief`
 
 **Actor**: Primary user (main window)
 
@@ -144,15 +144,15 @@ Make missed targets traceable to a stage, component, runtime and example call. T
 - Launch failures retain `no_link_handler`, `automation_denied` or `cli_missing`; write failure returns `prompt_not_ready` or the underlying `disk_full`.
 
 **Steps**:
-1. [ ] - `p1` - API: `perf_brief` with period, optional call type and SaveFile or OpenIn action - `inst-brief-call`
-2. [ ] - `p1` - Build the Markdown with `cpt-noter-algo-core-metrics-performance-brief` from the same filtered measurements as the overview - `inst-brief-build`
-3. [ ] - `p1` - **IF** SaveFile was requested - `inst-brief-save`
-   1. [ ] - `p1` - Ask the native service for a save path; **RETURN** `cancelled` without writing if the user cancels - `inst-brief-panel`
-   2. [ ] - `p1` - Write the complete Markdown at the chosen path; **RETURN** `BriefResult` with no launch path - `inst-brief-file`
-4. [ ] - `p1` - **ELSE** OpenIn was requested - `inst-brief-open`
-   1. [ ] - `p1` - Resolve the Noter repository mapping and chosen target through handoff; **RETURN** the typed mapping/path error before launching if absent - `inst-brief-repo`
-   2. [ ] - `p1` - Write the full brief under Application Support and delegate opening to the existing handoff launcher with a short read-file instruction under the link length cap - `inst-brief-launch`
-   3. [ ] - `p1` - **RETURN** `BriefResult` with the file path and actual `LaunchPath`; do not create an item handoff or mark any item handed off - `inst-brief-return`
+1. [x] - `p1` - API: `perf_brief` with period, optional call type and SaveFile or OpenIn action - `inst-brief-call`
+2. [x] - `p1` - Build the Markdown with `cpt-noter-algo-core-metrics-performance-brief` from the same filtered measurements as the overview - `inst-brief-build`
+3. [x] - `p1` - **IF** SaveFile was requested - `inst-brief-save`
+   1. [x] - `p1` - Ask the native service for a save path; **RETURN** `cancelled` without writing if the user cancels - `inst-brief-panel`
+   2. [x] - `p1` - Write the complete Markdown at the chosen path; **RETURN** `BriefResult` with no launch path - `inst-brief-file`
+4. [x] - `p1` - **ELSE** OpenIn was requested - `inst-brief-open`
+   1. [x] - `p1` - Resolve the Noter repository mapping and chosen target through handoff; **RETURN** the typed mapping/path error before launching if absent - `inst-brief-repo`
+   2. [x] - `p1` - Write the full brief under Application Support and delegate opening to the existing handoff launcher with a short read-file instruction under the link length cap - `inst-brief-launch`
+   3. [x] - `p1` - **RETURN** `BriefResult` with the file path and actual `LaunchPath`; do not create an item handoff or mark any item handed off - `inst-brief-return`
 
 ## 3. Processes / Business Logic (CDSL)
 
@@ -196,58 +196,58 @@ Make missed targets traceable to a stage, component, runtime and example call. T
 
 ### Roll up and assemble the overview
 
-- [ ] `p1` - **ID**: `cpt-noter-algo-core-metrics-performance-overview`
+- [x] `p1` - **ID**: `cpt-noter-algo-core-metrics-performance-overview`
 
 **Input**: Raw metrics and quality observations, selected period/call type, stage budgets, performance settings and roll-up run status.
 
 **Output**: Daily p50/p95 roll-ups and the contract's `PerfOverview`.
 
 **Steps**:
-1. [ ] - `p1` - Run the nightly MetricsRollUp job under scheduler capture and battery policy, in batches of at most 200 rows - `inst-overview-nightly`
-2. [ ] - `p1` - DB: group observations by day, stage, component and agent; compute p50 and p95 from observations, never by averaging daily percentiles - `inst-overview-quantiles`
-3. [ ] - `p1` - Replace the affected roll-up groups atomically through storage, so retrying the same source window does not double-count; a failed transaction keeps the last valid roll-up - `inst-overview-write`
-4. [ ] - `p1` - Resolve matching call ids and apply that set to every tile, bottleneck, usage total and example; count distinct measured calls - `inst-overview-scope`
-5. [ ] - `p1` - Build headline tiles for hypothesis lag (2 s), answer card (p95 9 s), confirmed lag (4 s), cloud outputs ready (2 min), calls without dropouts (at least 99%) and cloud requests logged (100%); mark capture and privacy as release blockers - `inst-overview-tiles`
-6. [ ] - `p1` - Use elapsed distributions for latency and actual success fractions for reliability/privacy; absence of observations yields `not_enough_data` and no p95 rather than a passing value - `inst-overview-missing`
-7. [ ] - `p1` - Compare duration stages with their PRD budgets: confirmed text 2.5 s, signals 0.3 s, retrieval 0.1 s, first token 1.5 s, full cards 1.0 s and merge 0.1 s - `inst-overview-budgets`
-8. [ ] - `p1` - Classify measured duration ratios above the configured over threshold as over, otherwise above near as near, otherwise ok; defaults are strictly above 105% and 90%; reliability uses its higher-is-better target and privacy failures never gain tolerance from stage thresholds - `inst-overview-classify`
-9. [ ] - `p1` - Rank bottlenecks by over-budget occurrence, then near-budget occurrence, keeping stage, component, agent and matching example calls; use stable ties - `inst-overview-rank`
-10. [ ] - `p1` - Build trends from at most the last twenty matching measured calls, oldest first; Last Call has no multi-call trend - `inst-overview-trend`
-11. [ ] - `p1` - Read the latest roll-up outcome from job runs and set `roll_up_failed` until a successful retry; **RETURN** the overview from a consistent read snapshot - `inst-overview-return`
+1. [x] - `p1` - Run the nightly MetricsRollUp job under scheduler capture and battery policy, in batches of at most 200 rows - `inst-overview-nightly`
+2. [x] - `p1` - DB: group observations by day, stage, component and agent; compute p50 and p95 from observations, never by averaging daily percentiles - `inst-overview-quantiles`
+3. [x] - `p1` - Replace the affected roll-up groups atomically through storage, so retrying the same source window does not double-count; a failed transaction keeps the last valid roll-up - `inst-overview-write`
+4. [x] - `p1` - Resolve matching call ids and apply that set to every tile, bottleneck, usage total and example; count distinct measured calls - `inst-overview-scope`
+5. [x] - `p1` - Build headline tiles for hypothesis lag (2 s), answer card (p95 9 s), confirmed lag (4 s), cloud outputs ready (2 min), calls without dropouts (at least 99%) and cloud requests logged (100%); mark capture and privacy as release blockers - `inst-overview-tiles`
+6. [x] - `p1` - Use elapsed distributions for latency and actual success fractions for reliability/privacy; absence of observations yields `not_enough_data` and no p95 rather than a passing value - `inst-overview-missing`
+7. [x] - `p1` - Compare duration stages with their PRD budgets: confirmed text 2.5 s, signals 0.3 s, retrieval 0.1 s, first token 1.5 s, full cards 1.0 s and merge 0.1 s - `inst-overview-budgets`
+8. [x] - `p1` - Classify measured duration ratios above the configured over threshold as over, otherwise above near as near, otherwise ok; defaults are strictly above 105% and 90%; reliability uses its higher-is-better target and privacy failures never gain tolerance from stage thresholds - `inst-overview-classify`
+9. [x] - `p1` - Rank bottlenecks by over-budget occurrence, then near-budget occurrence, keeping stage, component, agent and matching example calls; use stable ties - `inst-overview-rank`
+10. [x] - `p1` - Build trends from at most the last twenty matching measured calls, oldest first; Last Call has no multi-call trend - `inst-overview-trend`
+11. [x] - `p1` - Read the latest roll-up outcome from job runs and set `roll_up_failed` until a successful retry; **RETURN** the overview from a consistent read snapshot - `inst-overview-return`
 
 ### Build the improvement brief
 
-- [ ] `p1` - **ID**: `cpt-noter-algo-core-metrics-performance-brief`
+- [x] `p1` - **ID**: `cpt-noter-algo-core-metrics-performance-brief`
 
 **Input**: Selected period, call type, overview and underlying local observations.
 
 **Output**: Markdown mini-PRD grounded in measured off-target metrics.
 
 **Steps**:
-1. [ ] - `p1` - State the selected period, call type and measured-call count; identify missing data and a failed roll-up before making comparisons - `inst-build-scope`
-2. [ ] - `p1` - **FOR EACH** metric off its PRD target - `inst-build-metrics`
-   1. [ ] - `p1` - Include target, actual, units and trend, naming the stage, component and runtime/agent responsible where measured - `inst-build-values`
-   2. [ ] - `p1` - Attach matching local example calls, transcript-span references or safe log excerpts resolved from their source; keep transcript text out of the metrics table - `inst-build-evidence`
-   3. [ ] - `p1` - Describe a proposed change tied to that observed bottleneck and its target; distinguish a proposed remedy from a measured result - `inst-build-proposal`
-3. [ ] - `p1` - **IF** nothing is off target, state that result and the available data rather than inventing a bottleneck - `inst-build-none`
-4. [ ] - `p1` - **RETURN** the Markdown for the requested local save/open action; do not start a model run or send it automatically - `inst-build-return`
+1. [x] - `p1` - State the selected period, call type and measured-call count; identify missing data and a failed roll-up before making comparisons - `inst-build-scope`
+2. [x] - `p1` - **FOR EACH** metric off its PRD target - `inst-build-metrics`
+   1. [x] - `p1` - Include target, actual, units and trend, naming the stage, component and runtime/agent responsible where measured - `inst-build-values`
+   2. [x] - `p1` - Attach matching local example calls, transcript-span references or safe log excerpts resolved from their source; keep transcript text out of the metrics table - `inst-build-evidence`
+   3. [x] - `p1` - Describe a proposed change tied to that observed bottleneck and its target; distinguish a proposed remedy from a measured result - `inst-build-proposal`
+3. [x] - `p1` - **IF** nothing is off target, state that result and the available data rather than inventing a bottleneck - `inst-build-none`
+4. [x] - `p1` - **RETURN** the Markdown for the requested local save/open action; do not start a model run or send it automatically - `inst-build-return`
 
 ## 4. States (CDSL)
 
 ### Budget assessment
 
-- [ ] `p1` - **ID**: `cpt-noter-state-core-metrics-performance-budget`
+- [x] `p1` - **ID**: `cpt-noter-state-core-metrics-performance-budget`
 
 **States**: not_enough_data, ok, near, over
 
 **Initial State**: not_enough_data
 
 **Transitions**:
-1. [ ] - `p1` - **FROM** not_enough_data **TO** ok **WHEN** observations become available and the measured duration ratio is at or below near - `inst-state-ok`
-2. [ ] - `p1` - **FROM** ok **TO** near **WHEN** refreshed observations or settings put the ratio above near and at or below over; also from not_enough_data or over - `inst-state-near`
-3. [ ] - `p1` - **FROM** near **TO** over **WHEN** the ratio exceeds over; also from ok or not_enough_data - `inst-state-over`
-4. [ ] - `p1` - **FROM** over **TO** ok **WHEN** the measured ratio returns to at or below near; also from near - `inst-state-recovered`
-5. [ ] - `p1` - **FROM** ok **TO** not_enough_data **WHEN** the selected period, call type or retention leaves no usable observations; also from near or over - `inst-state-empty`
+1. [x] - `p1` - **FROM** not_enough_data **TO** ok **WHEN** observations become available and the measured duration ratio is at or below near - `inst-state-ok`
+2. [x] - `p1` - **FROM** ok **TO** near **WHEN** refreshed observations or settings put the ratio above near and at or below over; also from not_enough_data or over - `inst-state-near`
+3. [x] - `p1` - **FROM** near **TO** over **WHEN** the ratio exceeds over; also from ok or not_enough_data - `inst-state-over`
+4. [x] - `p1` - **FROM** over **TO** ok **WHEN** the measured ratio returns to at or below near; also from near - `inst-state-recovered`
+5. [x] - `p1` - **FROM** ok **TO** not_enough_data **WHEN** the selected period, call type or retention leaves no usable observations; also from near or over - `inst-state-empty`
 
 These are derived read-model states, recomputed on filter or settings changes, not stored business statuses. Capture/privacy tiles use their success-fraction targets and blocker rules, not the duration ratio transitions. Roll-up job states reuse the scheduler's queued/running/paused/succeeded/failed/cancelled lifecycle.
 
