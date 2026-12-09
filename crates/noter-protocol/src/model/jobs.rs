@@ -31,6 +31,8 @@ pub enum JobKind {
     Retention,
     ModelDownload,
     CliInstall,
+    /// `storage_move`: copies the media folders to a new location, then switches the path.
+    StorageMove,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
