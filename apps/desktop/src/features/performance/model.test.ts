@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Bottleneck, MetricTile, PerfOverview } from "../../core/bindings";
-import { overviewArgs, scopeStatus, tileStatus, toggleStage, visibleBottlenecks } from "./model";
+import { overviewArgs, rateText, scopeStatus, tileStatus, toggleMetric, toggleStage, visibleBottlenecks } from "./model";
 
 const tile = (o: Partial<MetricTile> = {}): MetricTile => ({ metric: "answer_card", label: "Answer card", unit: "s", p95: 9.8, target: 9, blocker: true, state: "over", trend: [], ...o });
 const bn = (stage: string, over = 1): Bottleneck => ({ stage, component: "c", agent: null, over, near: 0, example_calls: [] });
@@ -40,8 +40,32 @@ describe("filter bottlenecks (cpt-noter-algo-ui-performance-filter-bottlenecks)"
 
 describe("metric presentation (cpt-noter-algo-ui-performance-metric-presentation)", () => {
   it("uses the core's state and shows no value when there is not enough data", () => {
-    expect(tileStatus(tile())).toEqual({ word: "over", value: 9.8 });
-    expect(tileStatus(tile({ state: "not_enough_data", p95: null }))).toEqual({ word: "not_enough_data", value: null });
-    expect(tileStatus(tile({ state: "ok", p95: null }))).toEqual({ word: "ok", value: null });
+    expect(tileStatus(tile())).toMatchObject({ word: "over", value: 9.8 });
+    expect(tileStatus(tile({ state: "not_enough_data", p95: null }))).toMatchObject({ word: "not_enough_data", value: null });
+    expect(tileStatus(tile({ state: "ok", p95: null }))).toMatchObject({ word: "ok", value: null });
+  });
+});
+
+describe("metric filter and tile detail", () => {
+  const rows = [{ ...bn("first_token", 5), metrics: ["answer_card"] }, { ...bn("signals", 2), metrics: ["hypothesis_lag"] }, bn("merge")];
+  it("a selected metric keeps only the rows that hold it back; rows without the association never match", () => {
+    expect(visibleBottlenecks(rows, null, "answer_card")).toEqual([rows[0]]);
+    expect(visibleBottlenecks(rows, "signals", "answer_card")).toEqual([]);
+    expect(visibleBottlenecks(rows, null, null)).toEqual(rows);
+  });
+  it("filtering to nothing is FILTER_EMPTY, and a repeated metric click clears it", () => {
+    expect(scopeStatus(ov({ bottlenecks: rows }), "READY", null, "answer_card")).toBe("READY");
+    expect(scopeStatus(ov({ bottlenecks: rows }), "READY", "signals", "answer_card")).toBe("FILTER_EMPTY");
+    expect(toggleMetric("a", "a")).toBeNull();
+    expect(toggleMetric(null, "a")).toBe("a");
+  });
+  it("shows the median and the needed calls only when the core sent them", () => {
+    expect(tileStatus(tile({ p50: 4.2, trend_word: "worse" }))).toMatchObject({ p50: 4.2, trend: "worse", needed: 0 });
+    expect(tileStatus(tile({ state: "not_enough_data", p95: null, p50: 1, calls_needed: 3 }))).toMatchObject({ value: null, p50: null, needed: 3 });
+    expect(tileStatus(tile())).toMatchObject({ p50: null, trend: null });
+  });
+  it("a rate is a whole percent, and absent stays absent", () => {
+    expect(rateText(0.256)).toBe("26");
+    expect(rateText(null)).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 // The Performance page's pure rules: scope arguments, page state, stage filter and tile status.
 // The UI renders the core's values and states; nothing here measures, ranks or sets a target.
-import type { Bottleneck, BudgetLevelState, CallTypeId, MetricTile, PerfOverview, PerfOverviewArgs, PerfPeriod } from "../../core/bindings";
+import type { Bottleneck, BudgetLevelState, CallTypeId, MetricTile, PerfOverview, PerfOverviewArgs, PerfPeriod, TrendWord } from "../../core/bindings";
 
 export interface Scope {
   period: PerfPeriod;
@@ -17,7 +17,7 @@ export const overviewArgs = (s: Scope): PerfOverviewArgs => ({ period: s.period,
 
 // @cpt-state:cpt-noter-state-ui-performance-scope:p6
 /** The displayed state from the held read, the read's status and the selected stage. ROLLUP_RUNNING needs `job_run_now` (F-3). */
-export function scopeStatus(overview: PerfOverview | null, read: ReadStatus, stage: string | null): ScopeStatus {
+export function scopeStatus(overview: PerfOverview | null, read: ReadStatus, stage: string | null, metric: string | null = null): ScopeStatus {
   // @cpt-begin:cpt-noter-state-ui-performance-scope:p6:inst-rollup-failed
   if (overview?.roll_up_failed) return "ROLLUP_FAILED";
   // @cpt-end:cpt-noter-state-ui-performance-scope:p6:inst-rollup-failed
@@ -29,17 +29,18 @@ export function scopeStatus(overview: PerfOverview | null, read: ReadStatus, sta
   if (overview.calls_measured === 0) return "EMPTY";
   // @cpt-end:cpt-noter-state-ui-performance-scope:p6:inst-empty
   // @cpt-begin:cpt-noter-state-ui-performance-scope:p6:inst-filter-empty
-  if (visibleBottlenecks(overview.bottlenecks, stage).length === 0 && overview.bottlenecks.length > 0) return "FILTER_EMPTY";
+  if (visibleBottlenecks(overview.bottlenecks, stage, metric).length === 0 && overview.bottlenecks.length > 0) return "FILTER_EMPTY";
   // @cpt-end:cpt-noter-state-ui-performance-scope:p6:inst-filter-empty
   return "READY";
 }
 
 // @cpt-algo:cpt-noter-algo-ui-performance-filter-bottlenecks:p6
-/** The core's ranked rows, narrowed to one stage; ranking and counts stay as returned. The metric filter needs the metric association (C-9). */
-export function visibleBottlenecks(rows: Bottleneck[], stage: string | null): Bottleneck[] {
+/** The core's ranked rows, narrowed to one stage; ranking and counts stay as returned. A selected metric keeps the rows whose `metrics` hold it. */
+export function visibleBottlenecks(rows: Bottleneck[], stage: string | null, metric: string | null = null): Bottleneck[] {
   // @cpt-begin:cpt-noter-algo-ui-performance-filter-bottlenecks:p6:inst-stage
-  return stage === null ? rows : rows.filter((b) => b.stage === stage);
+  const byStage = stage === null ? rows : rows.filter((b) => b.stage === stage);
   // @cpt-end:cpt-noter-algo-ui-performance-filter-bottlenecks:p6:inst-stage
+  return metric === null ? byStage : byStage.filter((b) => b.metrics?.includes(metric));
 }
 
 /** A repeated stage click clears the stage. */
@@ -47,10 +48,16 @@ export function visibleBottlenecks(rows: Bottleneck[], stage: string | null): Bo
 export const toggleStage = (current: string | null, picked: string): string | null => (current === picked ? null : picked);
 // @cpt-end:cpt-noter-algo-ui-performance-filter-bottlenecks:p6:inst-clear
 
+export const toggleMetric = (current: string | null, picked: string): string | null => toggleStage(current, picked);
+
 // @cpt-algo:cpt-noter-algo-ui-performance-metric-presentation:p6
-/** The core's state word and p95; an absent value stays absent, never zero. */
-export function tileStatus(tile: MetricTile): { word: BudgetLevelState; value: number | null } {
+/** The core's state word, p95, median, trend word and calls still needed; an absent value stays absent, never zero. */
+export function tileStatus(tile: MetricTile): { word: BudgetLevelState; value: number | null; p50: number | null; trend: TrendWord | null; needed: number } {
   // @cpt-begin:cpt-noter-algo-ui-performance-metric-presentation:p6:inst-no-data
-  return { word: tile.state, value: tile.state === "not_enough_data" ? null : tile.p95 };
+  const none = tile.state === "not_enough_data";
+  return { word: tile.state, value: none ? null : tile.p95, p50: none ? null : (tile.p50 ?? null), trend: none ? null : (tile.trend_word ?? null), needed: tile.calls_needed ?? 0 };
   // @cpt-end:cpt-noter-algo-ui-performance-metric-presentation:p6:inst-no-data
 }
+
+/** A 0..1 rate as a whole percent; `null` while there is nothing to divide by. */
+export const rateText = (rate: number | null): string | null => (rate === null ? null : String(Math.round(rate * 100)));

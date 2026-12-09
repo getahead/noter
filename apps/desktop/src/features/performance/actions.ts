@@ -3,16 +3,17 @@ import { useSyncExternalStore } from "react";
 
 import type { Bridge } from "../../app/bridge/bridge";
 import type { CallTypeInfo, PerfOverview } from "../../core/bindings";
-import { overviewArgs, toggleStage, type ReadStatus, type Scope } from "./model";
+import { overviewArgs, toggleMetric, toggleStage, type ReadStatus, type Scope } from "./model";
 
 export interface PerformanceState extends Scope {
   read: ReadStatus;
   overview: PerfOverview | null;
   types: CallTypeInfo[];
   stage: string | null;
+  metric: string | null;
 }
 
-const initial = (): PerformanceState => ({ period: "days7", callType: null, read: "LOADING", overview: null, types: [], stage: null });
+const initial = (): PerformanceState => ({ period: "days7", callType: null, read: "LOADING", overview: null, types: [], stage: null, metric: null });
 let state = initial();
 let seq = 0;
 const listeners = new Set<() => void>();
@@ -39,10 +40,11 @@ export async function loadOverview(bridge: Bridge): Promise<void> {
 // @cpt-begin:cpt-noter-flow-ui-performance-bottleneck:p6:inst-scope
 /** A new period or call type clears the stage selection and rereads that exact pair. */
 export function chooseScope(bridge: Bridge, scope: Partial<Scope>): Promise<void> {
-  set({ ...scope, stage: null });
+  set({ ...scope, stage: null, metric: null });
   return loadOverview(bridge);
 }
 // @cpt-end:cpt-noter-flow-ui-performance-bottleneck:p6:inst-scope
 
 export const pickStage = (stage: string) => set({ stage: toggleStage(state.stage, stage) });
-export const clearStage = () => set({ stage: null });
+export const pickMetric = (metric: string) => set({ metric: toggleMetric(state.metric, metric) });
+export const clearStage = () => set({ stage: null, metric: null });
