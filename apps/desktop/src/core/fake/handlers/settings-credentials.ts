@@ -3,6 +3,12 @@ import * as Core from "../fake-core";
 import { coreError } from "../fake-core";
 import * as shared from "./shared";
 
+/** The job list as every job command answers it: D2 blocks all but post-call analysis while a call is live. */
+function jobList(world: Core.World) {
+  const live = shared.live(world.app.capture);
+  return { ...world.jobs, jobs: world.jobs.jobs.map((j) => ({ ...j, blocked_by_call: j.kind !== "post_call" && live })) };
+}
+
 export function settingsHandlers(fake: Core.FakeCore): Core.Handlers {
   const newId = (prefix: string) => shared.nextId(fake, prefix);
   // the world's shared record (one connection, as in the core), read on each call: the fake may swap its handlerState
@@ -333,7 +339,7 @@ export function settingsHandlers(fake: Core.FakeCore): Core.Handlers {
     row.status = { type: "sign_in_expired" };
     return row;
   },
-  jobs_list: (_a, { world }) => ({ ...world.jobs, jobs: world.jobs.jobs.map((j) => ({ ...j, blocked_by_call: j.kind !== "post_call" && shared.live(world.app.capture) })) }),
+  jobs_list: (_a, { world }) => jobList(world),
   // D2: only post-call analysis runs while a call is live.
   job_run_now: (a, { world, fake, emit }) => {
     const j = shared.job(world, a.job_id);
@@ -358,13 +364,13 @@ export function settingsHandlers(fake: Core.FakeCore): Core.Handlers {
       j.last_run = { ...j.last_run, status: "cancelled", finished_at: shared.now() };
       emit("jobs:progress", { run: j.last_run });
     }
-    return world.jobs;
+    return jobList(world);
   },
   job_update: (a, { world }) => {
     const j = shared.job(world, a.job_id);
     if (a.enabled != null) j.enabled = a.enabled;
     if (a.allow_on_battery != null) j.allow_on_battery = a.allow_on_battery;
-    return world.jobs;
+    return jobList(world);
   },
 
   };
