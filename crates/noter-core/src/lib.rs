@@ -17,6 +17,7 @@ mod carry;
 mod chunks;
 mod copilot;
 mod credentials;
+mod evidence;
 mod first_run;
 mod glossary;
 mod handoff;
@@ -75,6 +76,7 @@ pub use cards::{
     Admission, CardOutcomeRow, CardShownHook, DropReason, OutcomeScope, TickCandidate, TickInfo,
     USED_MATCH,
 };
+pub use evidence::{CloseOutcome, Completion, Fact, RunMeta, Skip};
 pub use first_run::{
     detection, BoxFuture, BundleFile, BundleSpec, CalendarAttendee, CalendarEvent, ChunkSink,
     EnvironmentReading, FetchError, ModelSource, NativeServices, Updater,
