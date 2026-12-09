@@ -10,4 +10,4 @@ function Page() {
   return <ActivityPage filter={filter} setFilter={setFilter} />;
 }
 
-registerPage("activity", { title: () => t("activity.title"), render: () => <Page />, search: false });
+registerPage("activity", { title: () => t("activity.title"), render: () => <Page /> });

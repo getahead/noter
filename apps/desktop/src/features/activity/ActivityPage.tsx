@@ -1,11 +1,12 @@
 // Activity (⌘6): Needs attention, Waiting for you and the day log (prototype screen('activity')). A-1 reads and
 // renders; deciding a proposal, undoing a batch and Maintenance arrive with A-2 to A-4.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useBridge } from "../../app/bridge/context";
 import { useWindow } from "../../app/use-window";
 import { afterTimer } from "../../app/use-after";
-import type { ActivityView as View, ChangeRow as Change, UiPrefs } from "../../core/bindings";
+import { useAnnounce } from "../../app/a11y/announce";
+import type { ActivityView as View, ChangeRow as Change, GlossaryTerm, ProposalRow as Proposal, UiPrefs } from "../../core/bindings";
 import { t } from "../../i18n/format";
 import { useSheet } from "../../ui/dialogs/host";
 import { EmptyState } from "../../ui/feedback/empty-state";
@@ -18,7 +19,9 @@ import { groupByDay, sameTarget, undoTarget } from "../history/history";
 import { holdUndo, runUndo, undoWorking, useUndo } from "../history/undo";
 import "../history/history.css";
 import { activityState, sectionsOf, type ActivityFilter, type ActivityState } from "./activity";
-import { loadActivity } from "./actions";
+import { decide, loadActivity, readCurrent, readTerm, saveRule } from "./actions";
+import { INITIAL, ruleVariants, shownProposals, step, type Ev, type Op, type RowState } from "./proposal";
+import { ProposalRow } from "./ProposalRow";
 
 const FILTERS: { value: ActivityFilter; label: "history.all" | "activity.proposals" | "history.jobs" | "history.models" | "history.you" }[] = [
   { value: "all", label: "history.all" },
@@ -39,6 +42,14 @@ export function ActivityPage({ filter, setFilter }: { filter: ActivityFilter; se
   const [late, setLate] = useState(false);
   const [exported, setExported] = useState<string | null>(null);
   const token = useRef(0);
+  const announce = useAnnounce(bridge);
+  const [rows, setRows] = useState<Record<string, RowState>>({});
+  // decided rows stay visible, with their Undo, after the core's queue dropped them
+  const [retained, setRetained] = useState<Record<string, Proposal>>({});
+  const [current, setCurrent] = useState<Record<string, string | null>>({});
+  const [terms, setTerms] = useState<Record<string, GlossaryTerm | null>>({});
+  const [saved, setSaved] = useState<string | null>(null);
+  const dispatch = useCallback((id: string, ev: Ev) => setRows((r) => ({ ...r, [id]: step(r[id] ?? INITIAL, ev) })), []);
 
   const load = useCallback(async () => {
     const mine = ++token.current;
@@ -54,16 +65,81 @@ export function ActivityPage({ filter, setFilter }: { filter: ActivityFilter; se
   // @cpt-end:cpt-noter-flow-ui-activity-browse:p6:inst-open
   useEffect(() => () => void (reload.current = () => Promise.resolve()), []);
 
+  // the core returned an undone decision to its queue: the row waits again
+  useEffect(() => {
+    for (const p of data?.view.proposals ?? []) dispatch(p.id, { t: "undone" });
+  }, [data, dispatch]);
+
   const loaded = data?.filter === filter;
   const failed = failedFor === filter;
   useEffect(() => afterTimer(300, !loaded && !failed, setLate), [loaded, failed]);
-  const sections = loaded ? sectionsOf(data.view, filter) : { failures: [], proposals: [], changes: [] };
+  const base = loaded ? sectionsOf(data.view, filter) : { failures: [], proposals: [], changes: [] };
+  const sections = filter === "all" || filter === "proposals" ? { ...base, proposals: shownProposals(base.proposals, rows, retained) } : base;
   const state = activityState({ loaded, failed, sections, filtered: filter !== "all" });
 
   const reverse = (row: Change, mode: "undo" | "redo") => {
     if (undoWorking()) return;
     holdUndo({ target: undoTarget(row), message: row.summary, mode, refresh: () => reload.current() });
     void runUndo(bridge);
+  };
+  // @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-if-decision
+  const run = async (row: Proposal, op: Op, retry = false) => {
+    dispatch(row.id, retry ? { t: "retry" } : { t: "apply", op });
+    const r = op === "rule" ? await saveRule(bridge, row) : await decide(bridge, row, op);
+    if (r.kind === "ok") {
+      dispatch(row.id, { t: "done", outcome: r.outcome });
+      if (op !== "dismiss") {
+        setRetained((x) => ({ ...x, [row.id]: row }));
+        void announce({ kind: "confirmation", text: op === "reject" ? t("activity.announce_rejected") : t("activity.announce_accepted", { count: r.outcome?.applied ?? row.count }), key: row.id });
+      }
+      if (op === "rule") setSaved(row.term);
+      void load();
+    } else if (r.kind === "stale") {
+      dispatch(row.id, { t: "stale" });
+      setCurrent((x) => ({ ...x, [row.id]: null }));
+      void readCurrent(bridge, row).then((text) => setCurrent((x) => ({ ...x, [row.id]: text })));
+    } else dispatch(row.id, { t: "fail" });
+  };
+  // @cpt-end:cpt-noter-flow-ui-activity-decide:p6:inst-if-decision
+  // @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-rule-preview
+  const openRule = (row: Proposal) => {
+    dispatch(row.id, { t: "rule" });
+    if (row.term) void readTerm(bridge, row.term).then((term) => setTerms((x) => ({ ...x, [row.id]: term })));
+  };
+  // @cpt-end:cpt-noter-flow-ui-activity-decide:p6:inst-rule-preview
+  // @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-undo
+  const undoDecision = (row: Proposal) => {
+    if (undoWorking()) return;
+    const batch = rows[row.id]?.batch_id;
+    holdUndo({ target: batch ? { type: "batch", batch_id: batch } : { type: "change", change_id: row.id }, message: row.title, mode: "undo", refresh: () => reload.current() });
+    void runUndo(bridge);
+  };
+  // @cpt-end:cpt-noter-flow-ui-activity-decide:p6:inst-undo
+  const renderProposal = (row: Proposal, tabIndex: number): ReactNode => {
+    const state = rows[row.id] ?? INITIAL;
+    return (
+      <ProposalRow
+        key={row.id}
+        row={row}
+        state={state}
+        current={current[row.id] ?? null}
+        variants={ruleVariants(terms[row.id] ?? undefined)}
+        tabIndex={tabIndex}
+        onToggle={() => dispatch(row.id, { t: "toggle" })}
+        onDecide={(op) => void run(row, op)}
+        onRule={() => openRule(row)}
+        onSaveRule={() => void run(row, "rule")}
+        onDismiss={() => void run(row, "dismiss")}
+        onRetry={() => void run(row, state.op ?? "accept", true)}
+        onUndo={() => undoDecision(row)}
+        onLog={() => {
+          // @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-log-outcome
+          dispatch(row.id, { t: "log" });
+          void load();
+          // @cpt-end:cpt-noter-flow-ui-activity-decide:p6:inst-log-outcome
+        }}
+      />
+    );
   };
   // @cpt-begin:cpt-noter-flow-ui-activity-browse:p6:inst-export
   const exportLog = () => sheets.open("export-log", { bridge, onExported: setExported });
@@ -77,6 +153,8 @@ export function ActivityPage({ filter, setFilter }: { filter: ActivityFilter; se
       prefs={prefs}
       filter={filter}
       exported={exported}
+      saved={saved}
+      renderProposal={renderProposal}
       busyTarget={strip?.phase === "WORKING" ? strip.target : null}
       onFilter={(f) => setFilter(f as ActivityFilter)}
       onExport={exportLog}
@@ -95,6 +173,9 @@ export interface ActivityViewProps {
   prefs: UiPrefs;
   filter: ActivityFilter;
   exported: string | null;
+  /** The term whose glossary rule was just saved. */
+  saved?: string | null;
+  renderProposal: (row: Proposal, tabIndex: number) => ReactNode;
   busyTarget: Parameters<typeof sameTarget>[0] | null;
   onFilter: (f: string) => void;
   onExport: () => void;
@@ -116,6 +197,7 @@ export function ActivityView(p: ActivityViewProps) {
         <span className="np-tb__spacer" />
         <PushButton label={t("history.export")} size="small" onAction={p.onExport} />
       </div>
+      {p.saved && <div role="status" className="np-dim">{t("activity.rule_saved", { term: p.saved })}</div>}
       {state === "ERROR" && <InlineBanner banner={{ id: "activity-error", severity: "error", text: t("activity.log_error"), actions: [{ label: t("action.try_again"), onAction: p.onRetry }] }} />}
       {state === "LOADING" && p.late && (
         <div className="pc-skel" role="status" aria-label={t("activity.loading")}>
@@ -123,7 +205,7 @@ export function ActivityView(p: ActivityViewProps) {
         </div>
       )}
       {state === "EMPTY" && <EmptyState variant="first-use" icon="inbox" title={t("activity.empty_log")} body={t("activity.empty_log_body")} />}
-      {state === "FILTERED_EMPTY" && <EmptyState variant="filtered" title={t("activity.filter_empty", { filter: filterName })} />}
+      {state === "FILTERED_EMPTY" && <EmptyState variant="filtered" title={p.filter === "models" ? t("activity.nothing_waiting_models") : t("activity.filter_empty", { filter: filterName })} />}
       {state === "READY" && (
         <div onKeyDown={(e) => moveFocus(e, ".pc-chg, .ac-prop", false)}>
           {sections.failures.length > 0 && (
@@ -139,20 +221,14 @@ export function ActivityView(p: ActivityViewProps) {
               </ul>
             </div>
           )}
-          {sections.proposals.length > 0 && (
+          {(p.filter === "all" || p.filter === "proposals") && (
             <div className="pc-hist__group" data-region="AC-R3">
               <h3 className="pc-hist__day">{t("activity.waiting")}</h3>
-              <ul className="pc-hist__list">
-                {sections.proposals.map((r, i) => (
-                  <li key={r.id} className="pc-chg ac-prop" tabIndex={i === 0 && !sections.failures.length ? 0 : -1} data-component="cpt-noter-component-ui-proposal-row" data-variant="full">
-                    <span />
-                    <div className="pc-chg__main">
-                      <span className="pc-chg__what">{r.title}</span>
-                      <span className="pc-chg__meta">{[r.reason, t("activity.proposal_records", { count: r.count })].join(" · ")}</span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
+              {sections.proposals.length === 0 ? (
+                <div className="np-dim">{t("activity.nothing_waiting")}</div>
+              ) : (
+                <ul className="pc-hist__list">{sections.proposals.map((r, i) => p.renderProposal(r, i === 0 && !sections.failures.length ? 0 : -1))}</ul>
+              )}
             </div>
           )}
           {groups.map((g, gi) => (
