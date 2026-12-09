@@ -23,7 +23,7 @@ import type { Feedback } from "../call-window/strip";
 import { MoreMenu } from "../call-window/strip";
 import { langAttr } from "../transcript/model";
 import { CopilotCard, type CardHandlers } from "./CopilotCard";
-import { admit, arrivalText, cardLegend, floatingCapacity, copilotBanner, copilotSurface, isLive, kindLabel, money, newest, offReason, raisedCap, shortTitle, type Legend, type Surface } from "./model";
+import { admit, arrivalText, cardLegend, floatingCapacity, copilotBanner, copilotSurface, isLive, kindLabel, money, newest, offReason, raisedCap, retryAt, shortTitle, type Legend, type Surface } from "./model";
 
 const ERR: Partial<Record<ErrorCode, MsgKey>> = {
   card_gone: "copilot.card_gone",
@@ -251,7 +251,7 @@ export function useCopilot(bridge: Bridge, o: { callId: string | null; live: boo
   const shown = (card: CardView) => void bridge.core.cardShown({ card_id: card.id, shown_at: Date.now() });
   // @cpt-end:cpt-noter-algo-ui-copilot-card-stream:p1:inst-painted
 
-  const banner = copilotBanner(surface, status, Date.now());
+  const banner = copilotBanner(surface, status, Date.now(), retryAt(degraded ?? [], callId));
   const muteItems: MenuItem[] = [
     status?.muted ? { label: t("copilot.unmute_copilot"), onSelect: () => void mute({ type: "off" }) } : { label: t("copilot.mute_10"), onSelect: () => void mute({ type: "for_minutes", minutes: 10 }) },
     { label: t("copilot.mute_call"), disabled: status?.muted?.scope.type === "this_call", onSelect: () => void mute({ type: "this_call" }) },

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { CardView, CopilotStatus } from "../../core/bindings";
 import worldJson from "../../../../../contracts/fixtures/world.json";
-import { admit, arrivalText, budgetText, cardAge, cardLabel, cardLegend, copilotBanner, copilotSurface, floatingCapacity, newest, offReason, raisedCap } from "./model";
+import { admit, arrivalText, budgetText, cardAge, cardLabel, cardLegend, copilotBanner, copilotSurface, floatingCapacity, newest, offReason, raisedCap, retryAt } from "./model";
 
 const base = worldJson.copilot as unknown as CopilotStatus;
 const status = (o: Partial<CopilotStatus> = {}): CopilotStatus => ({ ...base, ...o });
@@ -43,6 +43,8 @@ describe("copilot banner", () => {
     expect(copilotBanner("SENSITIVE_OFF", status(), now)?.text).toBe("Copilot off for this sensitive call (no local model)");
     expect(copilotBanner("NO_RUNTIME", status(), now)?.severity).toBe("warning");
     expect(copilotBanner("LISTENING", status({ mode: "switched_to_local" }), now)?.text).toBe("Switched to local");
+    expect(copilotBanner("LISTENING", status({ mode: "switched_to_local" }), now, now + 10 * 60_000)?.text).toBe("Switched to local · trying Claude again in 10 min");
+    expect(copilotBanner("LISTENING", status({ mode: "switched_to_local" }), now, now + 1_000)?.text).toBe("Switched to local · trying Claude again in 1 min"); // never 0
     expect(copilotBanner("LISTENING", status(), now)).toBeNull();
     expect(copilotBanner("LISTENING", null, now)).toBeNull();
   });
@@ -98,5 +100,16 @@ describe("cards", () => {
     expect(cardLabel(c, "now")).toBe(`Context from ${c.agent.name}, now: First one. Second one.`);
     expect(arrivalText(c)).toBe(`Context from ${c.agent.name}: First one.`);
     expect(arrivalText(card("b", { kind: "catch_up", title: "x".repeat(150) }))).toMatch(/: x{99}…$/);
+  });
+});
+
+describe("retry time of a local fallback", () => {
+  it("is the degraded state's retry_at for this call, or null", () => {
+    const local = { type: "switched_to_local" as const, call_id: "call_live", reason: "rate_limited" as const, retry_at: 99 };
+    expect(retryAt([local], "call_live")).toBe(99);
+    expect(retryAt([{ ...local, call_id: null }], "call_live")).toBe(99); // a fallback the core reports for no call in particular
+    expect(retryAt([{ ...local, call_id: "other" }], "call_live")).toBeNull();
+    expect(retryAt([{ ...local, retry_at: null }], "call_live")).toBeNull();
+    expect(retryAt([], "call_live")).toBeNull();
   });
 });
