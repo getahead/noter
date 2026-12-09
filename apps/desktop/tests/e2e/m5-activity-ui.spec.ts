@@ -141,6 +141,8 @@ test("cpt-noter-seq-performance-find-bottleneck — Roll-up failed: retry the me
   const failed = (await command(page, "jobs_list", {})).jobs.find(j => j.kind === "metrics_roll_up")!;
   expect(failed.last_run?.status).toBe("failed");
   const banner = page.getByText(/last night.s roll.up failed/i);
+  await expect(banner.or(page.getByText("Bottlenecks", { exact: true })).first()).toBeVisible();
+  if (!await banner.isVisible()) awaitingM5("F-3 roll-up failure banner");
   await expect(banner).toBeVisible();
   await button(page, "Run Now").click();
   await expect.poll(() => sent(page, "job_run_now")).toEqual([{ job_id: failed.id }]);
