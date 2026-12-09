@@ -70,6 +70,19 @@ pub(crate) fn build(
         JobKind::ModelDownload,
         JobKind::CliInstall,
         JobKind::StorageMove,
+        // shortcut: the maintenance kinds succeed at once until their runners land (backup and
+        // integrity M-3, updates M-5, retention M-6, evidence, roll-up and re-derive later).
+        JobKind::AppUpdate,
+        JobKind::ModelUpdate,
+        JobKind::IntegrityCheck,
+        JobKind::IndexRebuild,
+        JobKind::ReDerive,
+        JobKind::ReconcileTerms,
+        JobKind::ReconcilePeople,
+        JobKind::EvidenceCollection,
+        JobKind::MetricsRollUp,
+        JobKind::Backup,
+        JobKind::Retention,
     ] {
         scheduler.register(kind, Arc::new(NoOp));
     }
@@ -80,6 +93,17 @@ impl Core {
     /// The job scheduler: triggers and cancellation for the features that queue pipeline work.
     pub fn scheduler(&self) -> &Scheduler {
         &self.jobs
+    }
+
+    /// The Maintenance page's list. `evidence_tools` stays empty: the contract's `CliTool` has no
+    /// `acli`, `bkt` or `gh` (gap reported with M-1).
+    pub(crate) fn job_list(
+        &self,
+    ) -> Result<noter_protocol::model::JobList, noter_protocol::CoreError> {
+        Ok(noter_protocol::model::JobList {
+            jobs: self.jobs.job_rows()?,
+            evidence_tools: vec![],
+        })
     }
 
     /// The one input the scheduler takes from capture: the session manager publishes whether a

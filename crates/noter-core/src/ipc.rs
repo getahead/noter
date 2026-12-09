@@ -432,6 +432,34 @@ impl CoreApi for Core {
         self.reverse_change(Direction::Redo, args.target).await
     }
 
+    async fn jobs_list(&self, _ctx: &CommandCtx, _args: NoArgs) -> Result<JobList, CoreError> {
+        self.job_list()
+    }
+
+    async fn job_update(
+        &self,
+        _ctx: &CommandCtx,
+        args: JobUpdateArgs,
+    ) -> Result<JobList, CoreError> {
+        self.jobs
+            .update_job(&args.job_id, args.enabled, args.allow_on_battery)?;
+        self.job_list()
+    }
+
+    async fn job_run_now(
+        &self,
+        _ctx: &CommandCtx,
+        args: JobIdArgs,
+    ) -> Result<JobAccepted, CoreError> {
+        let job_run_id = self.jobs.run_job_now(&args.job_id)?;
+        Ok(JobAccepted { job_run_id })
+    }
+
+    async fn job_cancel(&self, _ctx: &CommandCtx, args: JobIdArgs) -> Result<JobList, CoreError> {
+        self.jobs.cancel_job(&args.job_id)?;
+        self.job_list()
+    }
+
     async fn items_list(
         &self,
         _ctx: &CommandCtx,
