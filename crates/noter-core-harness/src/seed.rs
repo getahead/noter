@@ -702,6 +702,115 @@ pub(super) fn change_row(c: &Value) -> noter_db::Insert {
     }
 }
 
+/// A job of the world as the `jobs` row the scheduler defines it with.
+pub(super) fn job_row(j: &Value) -> noter_db::Insert {
+    noter_db::Insert {
+        table: "jobs",
+        values: vec![
+            ("id", j["id"].clone()),
+            ("kind", j["kind"].clone()),
+            ("trigger", j["trigger"].clone()),
+            ("enabled", json!(1)),
+            ("allow_on_battery", j["allow_on_battery"].clone()),
+        ],
+    }
+}
+
+/// A last run of the world as the `job_runs` row the scheduler reads it from.
+pub(super) fn job_run_row(r: &Value) -> noter_db::Insert {
+    noter_db::Insert {
+        table: "job_runs",
+        values: vec![
+            ("id", r["id"].clone()),
+            ("job_id", r["job_id"].clone()),
+            ("started_at", r["started_at"].clone()),
+            ("finished_at", r["finished_at"].clone()),
+            ("status", r["status"].clone()),
+            ("counts", json!(r["counts"].to_string())),
+            ("error_code", r["error"].clone()),
+            ("progress", r["progress"].clone()),
+        ],
+    }
+}
+
+/// A proposal of the world as the rows the core reads it from: `count` `proposed` change rows of
+/// one batch (the first carries the proposal's id and evidence), and the evidence rows.
+pub(super) fn proposal_rows(p: &Value) -> Vec<noter_db::Insert> {
+    let count = p["count"].as_u64().unwrap_or(1).max(1);
+    let batch = p["batch_id"].clone();
+    let anchor = match p["target"]["kind"].as_str() {
+        Some("item") => p["target"]["id"].clone(),
+        _ => json!("itm_virt"),
+    };
+    let evidence_ids: Vec<Value> = (p["evidence"].as_array().into_iter().flatten())
+        .map(|e| e["id"].clone())
+        .collect();
+    let mut rows = vec![];
+    // The label a term proposal reads comes from its glossary row.
+    // shortcut: a term already in the glossary under another id makes the insert fail, seed it once.
+    if p["target"]["kind"] == "glossary" {
+        rows.push(noter_db::Insert {
+            table: "glossary",
+            values: vec![
+                ("id", p["target"]["id"].clone()),
+                ("term", p["target"]["label"].clone()),
+                ("variants_latin", json!("[]")),
+                ("variants_cyrillic", json!("[]")),
+                ("spoken_forms", json!("[]")),
+                ("always_apply", json!(0)),
+                ("rev", json!(1)),
+            ],
+        });
+    }
+    for n in 0..count {
+        let id = if n == 0 {
+            p["id"].clone()
+        } else {
+            json!(format!("{}_{n}", p["id"].as_str().unwrap_or_default()))
+        };
+        let evidence = if n == 0 {
+            json!(evidence_ids)
+        } else {
+            json!([])
+        };
+        rows.push(noter_db::Insert {
+            table: "changes",
+            values: vec![
+                ("id", id),
+                ("ts", p["created_at"].clone()),
+                ("actor", json!("job:job_evidence")),
+                ("entity_type", p["target"]["kind"].clone()),
+                ("entity_id", p["target"]["id"].clone()),
+                ("summary", p["title"].clone()),
+                ("reason", p["reason"].clone()),
+                ("evidence_ids", json!(evidence.to_string())),
+                ("confidence", p["confidence"].clone()),
+                ("status", json!("proposed")),
+                ("batch_id", batch.clone()),
+                ("proposal_kind", p["kind"].clone()),
+                ("undoable", json!(1)),
+            ],
+        });
+    }
+    for e in p["evidence"].as_array().into_iter().flatten() {
+        rows.push(noter_db::Insert {
+            table: "evidence",
+            values: vec![
+                ("id", e["id"].clone()),
+                ("item_id", anchor.clone()),
+                ("source", e["source"].clone()),
+                ("ref", e["reference"].clone()),
+                ("summary", e["summary"].clone()),
+                ("confidence", e["confidence"].clone()),
+                ("dated_at", e["dated_at"].clone()),
+                ("collected_at", e["collected_at"].clone()),
+                ("closed_item", json!(0)),
+            ],
+        });
+    }
+    rows
+}
+
 /// The world's sections of the calls it seeds as `summaries` rows, each with its versions
 /// (generated; the current one last, the user's edit when edited) and the `llm_runs` row their
 /// writer comes from.

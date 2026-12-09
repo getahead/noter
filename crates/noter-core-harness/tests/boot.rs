@@ -803,7 +803,7 @@ async fn the_clock_expires_cards_and_a_tick_starts_on_request() {
 async fn world_set_refuses_a_slice_no_service_owns_yet() {
     let mut r = start().await;
     let mut world = r.ok("main", "harness.world_get", json!({})).await;
-    world["proposals"] = json!([]);
+    world["ask_threads"] = json!([]);
     let (set, events) = r
         .call("main", "harness.world_set", json!({ "world": world }))
         .await;
@@ -812,7 +812,7 @@ async fn world_set_refuses_a_slice_no_service_owns_yet() {
         set["error"]["message"]
             .as_str()
             .unwrap()
-            .contains("proposals"),
+            .contains("ask_threads"),
         "{set}"
     );
     assert!(
@@ -3696,5 +3696,101 @@ async fn world_set_that_changes_a_person_keeps_the_participants_of_every_call() 
             "{id}"
         );
     }
+    r.finish().await;
+}
+
+// X-4: `activity-proposals` puts three waiting proposals in the real core (`proposed` change
+// rows, a batch being one proposal): the “ostor” term over 14 transcripts, a close item with
+// Bitbucket and Jira evidence, and a close item whose target the user edited after the proposal.
+#[tokio::test]
+async fn the_activity_proposals_scenario_puts_three_waiting_proposals_in_the_core() {
+    let mut r = start().await;
+    let empty = r
+        .ok("main", "proposals_list", json!({ "kinds": [], "page": {} }))
+        .await;
+    assert_eq!(empty["total"], 0, "the default world has none waiting");
+    r.ok(
+        "main",
+        "harness.scenario",
+        json!({ "name": "activity-proposals" }),
+    )
+    .await;
+    let page = r
+        .ok("main", "proposals_list", json!({ "kinds": [], "page": {} }))
+        .await;
+    assert_eq!(page["total"], 3, "{page}");
+    let rows = page["rows"].as_array().unwrap();
+    let of = |kind: &str| {
+        rows.iter()
+            .filter(|p| p["kind"] == kind)
+            .collect::<Vec<_>>()
+    };
+    let ostor = of("apply_term");
+    assert_eq!(
+        (
+            ostor.len(),
+            ostor[0]["count"].as_u64(),
+            ostor[0]["term"].as_str()
+        ),
+        (1, Some(14), Some("ostor"))
+    );
+    let closes = of("close_item");
+    assert_eq!(closes.len(), 2);
+    let sources: Vec<&str> = closes
+        .iter()
+        .flat_map(|p| p["evidence"].as_array().unwrap())
+        .map(|e| e["source"].as_str().unwrap())
+        .collect();
+    assert!(
+        sources.contains(&"bitbucket") && sources.contains(&"jira"),
+        "{sources:?}"
+    );
+    r.finish().await;
+}
+
+// X-4: the failed runs the Activity page lists as needing attention are real `job_runs` rows the
+// scheduler reads: a failed evidence run and a failed metrics roll-up.
+#[tokio::test]
+async fn the_failed_run_scenarios_leave_a_failed_last_run_on_the_job() {
+    let mut r = start().await;
+    let last = |list: &Value, kind: &str| {
+        let job = list["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|j| j["kind"] == kind);
+        job.map(|j| j["last_run"]["status"].clone())
+    };
+    let list = r.ok("main", "jobs_list", json!({})).await;
+    assert_ne!(last(&list, "evidence_collection"), Some(json!("failed")));
+    r.ok(
+        "main",
+        "harness.scenario",
+        json!({ "name": "activity-failed-evidence" }),
+    )
+    .await;
+    let list = r.ok("main", "jobs_list", json!({})).await;
+    assert_eq!(
+        last(&list, "evidence_collection"),
+        Some(json!("failed")),
+        "{list}"
+    );
+    r.ok(
+        "main",
+        "harness.scenario",
+        json!({ "name": "activity-failed-rollup" }),
+    )
+    .await;
+    let list = r.ok("main", "jobs_list", json!({})).await;
+    assert_eq!(
+        last(&list, "metrics_roll_up"),
+        Some(json!("failed")),
+        "{list}"
+    );
+    assert_eq!(
+        last(&list, "evidence_collection"),
+        Some(json!("failed")),
+        "the first failure stays"
+    );
     r.finish().await;
 }
