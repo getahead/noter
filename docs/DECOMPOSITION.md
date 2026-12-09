@@ -1667,7 +1667,7 @@ Every state in a screen's or component's States table must match a prototype sta
 
   - [ ] `p5` - `cpt-noter-component-ui-copilot-card-stack`
   - [ ] `p5` - `cpt-noter-component-ui-copilot-card`
-  - [ ] `p5` - `cpt-noter-component-ui-agent-badge`
+  - [x] `p5` - `cpt-noter-component-ui-agent-badge`
   - [ ] `p5` - `cpt-noter-component-ui-context-chip`
 
 - **API** (contract commands, `contracts/ipc.manifest.json`; a milestone in parentheses is the command's own when it is later than the feature's):
@@ -1730,9 +1730,9 @@ Every state in a screen's or component's States table must match a prototype sta
 
 - **Design Components**:
 
-  - [ ] `p5` - `cpt-noter-component-screen-agents`
-  - [ ] `p5` - `cpt-noter-component-ui-agent-list-row`
-  - [ ] `p5` - `cpt-noter-component-ui-agent-editor`
+  - [x] `p5` - `cpt-noter-component-screen-agents`
+  - [x] `p5` - `cpt-noter-component-ui-agent-list-row`
+  - [x] `p5` - `cpt-noter-component-ui-agent-editor`
   - [ ] `p5` - `cpt-noter-component-ui-council-mode-table`
 
 - **API** (contract commands, `contracts/ipc.manifest.json`; a milestone in parentheses is the command's own when it is later than the feature's):

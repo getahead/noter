@@ -3199,7 +3199,7 @@ Activity is where the user sees what Noter changed, decides what it proposes and
 
 #### Screen — Agents
 
-- [ ] `p2` - **ID**: `cpt-noter-component-screen-agents`
+- [x] `p2` - **ID**: `cpt-noter-component-screen-agents`
 
 ##### Why this component exists
 
@@ -5314,7 +5314,7 @@ A card is one suggestion worth acting on now: a question to ask, a draft answer,
 
 #### Component — Agent badge
 
-- [ ] `p1` - **ID**: `cpt-noter-component-ui-agent-badge`
+- [x] `p1` - **ID**: `cpt-noter-component-ui-agent-badge`
 
 ##### Why this component exists
 
@@ -7746,7 +7746,7 @@ Account login (PM-58):
 
 #### Component — Agent list row
 
-- [ ] `p2` - **ID**: `cpt-noter-component-ui-agent-list-row`
+- [x] `p2` - **ID**: `cpt-noter-component-ui-agent-list-row`
 
 ##### Why this component exists
 
@@ -7840,7 +7840,7 @@ The council list shows each agent with its switch, runtime and usefulness, so th
 
 #### Component — Agent editor
 
-- [ ] `p2` - **ID**: `cpt-noter-component-ui-agent-editor`
+- [x] `p2` - **ID**: `cpt-noter-component-ui-agent-editor`
 
 ##### Why this component exists
 
