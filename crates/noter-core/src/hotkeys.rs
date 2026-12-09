@@ -407,7 +407,12 @@ impl Core {
         // @cpt-end:cpt-noter-flow-core-settings-hotkey-set:p1:inst-store-binding
         let refused = refused_actions(&list);
         self.set_hotkey_degraded(refused);
-        self.hotkeys_written(&mut list)
+        let out = self.hotkeys_written(&mut list);
+        drop(list);
+        if args.action == HotkeyAction::UndoCardAction {
+            self.copilot_resync_keys();
+        }
+        out
     }
 
     // @cpt-flow:cpt-noter-flow-core-settings-hotkeys-reset:p2
@@ -451,8 +456,20 @@ impl Core {
         self.register_all(&mut list);
         // @cpt-end:cpt-noter-flow-core-settings-hotkeys-reset:p2:inst-register-defaults
         // @cpt-begin:cpt-noter-flow-core-settings-hotkeys-reset:p2:inst-return-reset
-        self.hotkeys_written(&mut list)
+        let out = self.hotkeys_written(&mut list);
+        drop(list);
+        self.copilot_resync_keys();
+        out
         // @cpt-end:cpt-noter-flow-core-settings-hotkeys-reset:p2:inst-return-reset
+    }
+
+    /// The bound Undo chord, which the registrar takes with the card keys during a call.
+    pub(crate) fn undo_chord(&self) -> Option<String> {
+        lock(&self.hotkeys)
+            .bindings
+            .iter()
+            .find(|b| b.action == HotkeyAction::UndoCardAction)
+            .and_then(|b| b.shortcut.clone())
     }
 
     fn hotkeys_written(
