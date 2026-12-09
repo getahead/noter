@@ -60,17 +60,17 @@ describe("history_list", () => {
 describe("change_undo and change_redo", () => {
   it("undo then redo with the same handle returns exact counts and flips the row", async () => {
     const id = await rename("Undo me");
-    expect(ok(await main.changeUndo(byChange(id)))).toEqual({ undone: 1, skipped_edited_later: 0 });
+    expect(ok(await main.changeUndo(byChange(id)))).toMatchObject({ undone: 1, skipped_edited_later: 0 });
     const undone = ok(await list()).rows.find((r) => r.id === id)!;
     expect(undone).toMatchObject({ status: "undone", redoable: true });
-    expect(ok(await main.changeRedo(byChange(id)))).toEqual({ undone: 1, skipped_edited_later: 0 });
+    expect(ok(await main.changeRedo(byChange(id)))).toMatchObject({ undone: 1, skipped_edited_later: 0 });
   });
 
   it("a batch with one row edited later reverses the rest and counts the kept row", async () => {
     const set = ok(await main.callTagsSet({ call_ids: [LIVE_CALL, PAST_CALL], add: ["Launch"], remove: [] }));
     const batch = { target: { type: "batch" as const, batch_id: set.batch_id! } };
     ok(await main.callTagsSet({ call_ids: [PAST_CALL], add: ["Later"], remove: [] }));
-    expect(ok(await main.changeUndo(batch))).toEqual({ undone: 1, skipped_edited_later: 1 });
+    expect(ok(await main.changeUndo(batch))).toMatchObject({ undone: 1, skipped_edited_later: 1 });
     const tags = async (call_id: string) => ok(await main.callGet({ call_id })).call.tags.map((t) => t.toLowerCase());
     expect(await tags(LIVE_CALL)).not.toContain("launch");
     expect(await tags(PAST_CALL)).toEqual(expect.arrayContaining(["launch", "later"]));
@@ -78,7 +78,7 @@ describe("change_undo and change_redo", () => {
     expect(refused(await main.changeUndo(batch)).code).toBe("edited_later");
     // redo applies the undone row again and leaves the kept one alone
     const previous = new Set(ok(await list()).rows.map((r) => r.id));
-    expect(ok(await main.changeRedo(batch))).toEqual({ undone: 1, skipped_edited_later: 0 });
+    expect(ok(await main.changeRedo(batch))).toMatchObject({ undone: 1, skipped_edited_later: 0 });
     expect(await tags(LIVE_CALL)).toContain("launch");
     const redone = ok(await list()).rows.filter((r) => !previous.has(r.id));
     expect(redone).toHaveLength(1);

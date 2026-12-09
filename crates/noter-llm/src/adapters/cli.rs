@@ -818,6 +818,28 @@ mod account_tests {
         }
     }
 
+    // The evidence tools (core-evidence) are found on PATH and have no account sign-in to read.
+    #[tokio::test]
+    async fn the_evidence_tools_resolve_on_path_and_have_no_account_state() {
+        let cli = CliAccounts {
+            claude: "claude".into(),
+            codex: "codex".into(),
+            ollama: "ollama".into(),
+            codex_home: "codex-home".into(),
+        };
+        for (tool, name) in [
+            (CliTool::Acli, "acli"),
+            (CliTool::Bkt, "bkt"),
+            (CliTool::Gh, "gh"),
+        ] {
+            assert_eq!(cli.program(tool), Path::new(name));
+            assert_eq!(
+                auth_state(tool, Path::new(name), Path::new("h")).await,
+                None
+            );
+        }
+    }
+
     #[test]
     fn the_claude_identity_comes_only_from_a_signed_in_status() {
         let who = claude_identity(
