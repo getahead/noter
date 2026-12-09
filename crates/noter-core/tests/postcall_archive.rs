@@ -535,6 +535,37 @@ async fn regeneration_merges_new_text_into_the_users_edit_and_keeps_the_candidat
     );
 }
 
+/// Issue 1355: a second writer inserts a section between a PostCall's read of it and its commit;
+/// the unique index refuses the insert, which must read the row again and merge, not fail the run.
+#[tokio::test(start_paused = true)]
+async fn a_section_inserted_by_another_writer_first_is_merged_not_failed() {
+    let r = open("", true).await;
+    seed_call(&r.core, CALL, 3);
+    let first = settle(&r.core, &trigger(&r.core, JobKind::PostCall, CALL)).await;
+    assert_eq!(first.status, JobRunStatus::Succeeded);
+    noter_core::testing::stale_section_read_once(&r.core);
+
+    let again = settle(&r.core, &trigger(&r.core, JobKind::Regeneration, CALL)).await;
+
+    assert_eq!(again.status, JobRunStatus::Succeeded, "{again:?}");
+    let summaries = rows(
+        &r.core,
+        &format!("SELECT count(*) FROM summaries WHERE call_id = '{CALL}' AND kind = 'summary'"),
+    );
+    assert_eq!(summaries, vec![vec![json!(1)]]);
+    // One lineage: every summary has a single first version, and no agent has two reviews.
+    let twin_firsts = rows(
+        &r.core,
+        "SELECT summary_id FROM summary_versions WHERE n = 1 GROUP BY summary_id HAVING count(*) > 1",
+    );
+    assert!(twin_firsts.is_empty(), "{twin_firsts:?}");
+    let twin_reviews = rows(
+        &r.core,
+        "SELECT agent_id FROM summaries WHERE kind = 'role_reviews' GROUP BY call_id, agent_id HAVING count(*) > 1",
+    );
+    assert!(twin_reviews.is_empty(), "{twin_reviews:?}");
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_cancelled_regeneration_installs_nothing() {
     let slow = r#"{"on": "post-call", "after_ms": 30000}"#;

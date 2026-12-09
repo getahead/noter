@@ -115,7 +115,12 @@ fn aggregate(states: &[SectionState]) -> OutputsStatus {
 // shortcut: in memory; after a restart an unwritten section of a failed run reads pending
 // until it is regenerated (no column for the failure in `summaries`).
 #[derive(Default)]
-pub(crate) struct Sections(std::sync::Mutex<HashMap<(CallId, SectionKind), SectionState>>);
+pub(crate) struct Sections(
+    std::sync::Mutex<HashMap<(CallId, SectionKind), SectionState>>,
+    // Harness only: the next section commit reads no stored row, as when a second writer inserts it
+    // between the read and the commit.
+    std::sync::atomic::AtomicBool,
+);
 
 impl Sections {
     fn get(&self, call: &CallId, kind: SectionKind) -> Option<SectionState> {
@@ -134,6 +139,14 @@ impl Sections {
             SectionState::Writing | SectionState::Failed { .. } => map.insert(key, to),
             _ => map.remove(&key),
         };
+    }
+
+    pub(crate) fn stale_read_once(&self) {
+        self.1.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn take_stale_read(&self) -> bool {
+        self.1.swap(false, std::sync::atomic::Ordering::SeqCst)
     }
 
     /// A new generation: forget the failures of the last one.
@@ -587,6 +600,18 @@ struct Generated {
     items: Vec<ExtractedItem>,
 }
 
+/// A refusal a second writer caused: a revision conflict, or a duplicate row (unique index).
+fn retried(e: &CoreError) -> bool {
+    e.code == ErrorCode::Conflict
+        || matches!(
+            &e.detail,
+            Some(ErrorDetail::Validation {
+                rule: noter_protocol::error::ValidationRule::Duplicate,
+                ..
+            })
+        )
+}
+
 /// The log line of a run that failed: its error code, with the table a refused write meant when
 /// the error names one (`invalid_input:<table>`). The scheduler keeps only the code on the run row,
 /// so without this a duplicate-row refusal cannot be told from any other `invalid_input`.
@@ -1023,7 +1048,11 @@ impl Core {
         let mut attempts = 0;
         loop {
             attempts += 1;
-            let existing = self.stored_section(call, kind)?;
+            let existing = if attempts == 1 && self.postcall.take_stale_read() {
+                None
+            } else {
+                self.stored_section(call, kind)?
+            };
             let mut rows = self
                 .section_rows(call, kind, existing.as_ref(), g, from_pass)?
                 .unwrap_or_default();
@@ -1047,7 +1076,9 @@ impl Core {
             }
             // @cpt-begin:cpt-noter-algo-core-postcall-store:p1:inst-store-commit
             match ctx.commit_batch(rows, vec![], progress).await {
-                Err(Stop::Failed(e)) if e.code == ErrorCode::Conflict && attempts < 3 => continue,
+                // A second writer that inserted the section first is refused by the unique index
+                // as a duplicate: read its row again and merge onto it, as for a conflict.
+                Err(Stop::Failed(e)) if retried(&e) && attempts < 3 => continue,
                 other => other?,
             }
             // @cpt-end:cpt-noter-algo-core-postcall-store:p1:inst-store-commit

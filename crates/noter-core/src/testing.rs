@@ -123,6 +123,12 @@ pub fn fail_transcript_after_commit_once(core: &Core) {
     core.transcript.fail_after_commit_once();
 }
 
+/// The next post-call section commit reads no stored row, as when another writer inserts the
+/// section between the read and the commit (issue 1355).
+pub fn stale_section_read_once(core: &Core) {
+    core.postcall.stale_read_once();
+}
+
 /// The call the capture machine is recording or has paused, if any.
 pub fn capturing(core: &Core) -> Option<noter_protocol::CallId> {
     let capture = core.capture_now();
