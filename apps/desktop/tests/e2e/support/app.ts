@@ -172,8 +172,10 @@ export function steerFor(page: Page): Steer {
   return steer;
 }
 
-/** Node side of the stdio target: one core process per page, closed with the page. */
-async function connectRealCore(page: Page, label: string, plan: CorePlan): Promise<Steer> {
+const realCores = new WeakMap<Page, StdioCore>();
+
+/** Companion windows use the owning page's core and have their own IPC window label. */
+async function connectRealCore(page: Page, label: string, plan: CorePlan, shared?: StdioCore): Promise<Steer> {
   const command = process.env.NOTER_CORE_CMD;
   if (!command) throw new Error("NOTER_CORE=stdio needs NOTER_CORE_CMD (path to noter-core-harness and its flags)");
   const args = [
@@ -181,8 +183,9 @@ async function connectRealCore(page: Page, label: string, plan: CorePlan): Promi
     ...(plan.power ? ["--power", plan.power] : []),
     ...(plan.hotkeyConflict ? ["--hotkey-conflict", `${plan.hotkeyConflict.shortcut}=${plan.hotkeyConflict.owner}`] : []),
   ];
-  const core = new StdioCore({ command, args });
-  page.once("close", () => void core.close());
+  const core = shared ?? new StdioCore({ command, args });
+  realCores.set(page, core);
+  if (!shared) page.once("close", () => void core.close());
   const win = (WINDOWS.includes(label) ? label : "main") as WindowLabel; // as main.tsx reads it
   // Harness control requests (tests/support/scenario.ts › HARNESS_CONTROLS), not contract commands.
   const control = (name: string, args: unknown, window: WindowLabel = "main") => core.invoke(window, name as CommandName, args);
@@ -291,6 +294,33 @@ export async function openWindow(page: Page, label: WindowLabel | string, plan: 
   pageSteers.set(page, steer);
   await page.goto(`/?window=${label}`);
   return steer;
+}
+
+/** A second WebView for a story that crosses from main to Settings. Both see the same events and records. */
+export async function settingsCompanion(main: Page): Promise<Page> {
+  const opened = main.waitForEvent("popup");
+  await main.evaluate(() => { window.open("about:blank"); });
+  const page = await opened;
+  const core = realCores.get(main);
+  if (core) {
+    await connectRealCore(page, "settings", {}, core);
+  } else {
+    // Construct the settings-labelled fake in the opener's realm, where FakeCore keeps its shared-world listeners.
+    await page.route(/\/src\/core\/fake\/fake-core\.ts(\?.*)?$/, async (route) => {
+      const response = await route.fetch();
+      const share = `
+;{
+  const main = window.opener.__noterFake;
+  const settings = new main.constructor({ window: "settings", world: main.world });
+  FakeCore.prototype.invoke = settings.invoke.bind(settings);
+  FakeCore.prototype.listen = settings.listen.bind(settings);
+}`;
+      await route.fulfill({ response, body: (await response.text()) + share });
+    });
+  }
+  await page.goto("/?window=settings");
+  await expect(page.getByRole("option", { name: "Repositories" })).toBeVisible();
+  return page;
 }
 
 /** The page has its core (the fake or the Tauri bridge) to call. */
