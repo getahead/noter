@@ -76,7 +76,7 @@ export function CouncilPane({ view, types, capUsd, onMode, onFilter }: CouncilPa
           </div>
         </div>
       </div>
-      <p className="np-dim">{t("agents.slow_note")}</p>
+      <p className="ag-note">{t("agents.slow_note")}</p>
     </div>
   );
 }

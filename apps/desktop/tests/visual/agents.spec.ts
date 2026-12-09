@@ -3,15 +3,15 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import type { World } from "../support/scenario";
-import { openWindow } from "../e2e/support/app";
+import { openWindow, type CorePlan } from "../e2e/support/app";
 import * as W from "../support/world-presets";
 import { settled } from "./freeze";
 
 const WIDTHS = { wide: 1400, medium: 1000, narrow: 700 } as const;
 
-async function agents(page: Page, width: number, world: (w: World) => void = W.idle) {
+async function agents(page: Page, width: number, world: (w: World) => void = W.idle, plan: CorePlan = {}) {
   await page.setViewportSize({ width, height: 800 });
-  await openWindow(page, "main", { world });
+  await openWindow(page, "main", { world, ...plan });
   await expect(async () => {
     await page.keyboard.press("Meta+Digit7");
     await expect(page.getByRole("heading", { name: "Agents", level: 1 })).toBeVisible({ timeout: 1000 });
@@ -69,7 +69,7 @@ test.describe("cpt-noter-component-screen-agents Agents states at wide", () => {
   });
 
   test("skill", async ({ page }) => {
-    await agents(page, WIDTHS.wide);
+    await agents(page, WIDTHS.wide, W.idle, { fixedClock: true }); // the version picker shows the revision's date: freeze the clock
     await pick(page, "Architect");
     await page.getByRole("tab", { name: "Skill" }).click();
     await expect(page.getByRole("textbox", { name: "Skill for Architect" })).not.toBeEmpty();
