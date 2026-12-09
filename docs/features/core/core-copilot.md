@@ -416,7 +416,7 @@ The system **MUST** deliver solicited Catch-up and Ask cards without the unsolic
 
 - [ ] `p5` - **ID**: `cpt-noter-dod-core-copilot-validation`
 
-The system **MUST** pass unit tests for signals, coalescing, ranking, all card transitions and controls; conformance for snapshots, sequences, versions, scopes and errors; real-core E2E for its four M4 stories; native key and menu tests; and the `copilot_tick_scripted` and `copilot_merge_rank` scenarios. The latency gate **MUST** measure Answer p50 at most 5 s, p95 at most 9 s; Context and Ask p50 at most 6 s, p95 at most 10 s; Catch-up p50 at most 5 s, p95 at most 8 s. Q3's selected output path **MUST** pass those checks before enabling the flag and freezing the draft surface. `just gate` passes.
+The system **MUST** pass unit tests for signals, coalescing, ranking, all card transitions and controls; conformance for snapshots, sequences, versions, scopes and errors; real-core E2E for its four M4 stories; native key and menu tests; and the `copilot_tick_scripted` and `copilot_merge_rank` scenarios. The measured latency, cost and usefulness checks, and Q3's output path before the flag is enabled, are the separate entry `cpt-noter-feature-core-copilot-measures` (v1.x gate, issue #1418). `just gate` passes.
 
 **Implements**:
 - `cpt-noter-flow-core-copilot-subscribe`
@@ -448,5 +448,5 @@ The system **MUST** pass unit tests for signals, coalescing, ranking, all card t
 - [x] E2E `cpt-noter-seq-call-screen-read-copilot-state`: listening and mode are visible before the first card, late answers stay absent, local fallback is explicit, cap exhaustion pauses only the copilot, Raise Cap resumes it and sensitive-without-local stays off while the transcript continues.
 - [x] E2E `cpt-noter-seq-menu-bar-mute-copilot`: timed, call and call-type mutes, timer expiry and Unmute work from native callers; card keys are released while muted or hidden, then restored, including in the collapsed strip. XCUITest uses `test_cpt_noter_seq_menu_bar_mute_copilot` in its name; app hotkeys remain registered.
 - [x] Feedback tests prove one shown timestamp per card, core timestamps for hidden, menu-bar-only and queue-release cases, rating clear, mic-only used matches within two minutes, and complete stage outcomes with tick and run ids. No text enters diagnostic logs and no sensitive packet leaves the Mac.
-- [ ] Performance scenarios cover scripted end-to-end ticks and six-agent merge/rank without more than 10 % instruction-count regression. Recorded-call latency meets the path budgets; the 60-minute default API-key council costs at most $1. Useful-or-used share, unhelpful share, per-agent useful share and merge share are measurable against the PRD targets (30 %, 10 %, 25 % and 15 % respectively).
+- [ ] Performance scenarios cover scripted end-to-end ticks and six-agent merge/rank without more than 10 % instruction-count regression. The measured part (recorded-call latency, council cost, PRD usefulness targets) moved to `cpt-noter-feature-core-copilot-measures` (issue #1418).
 - [ ] `just gate` passes.

@@ -28,6 +28,7 @@ artifacts = [
   { path = "docs/features/core/core-library-calls.md", kind = "FEATURE", traceability = "FULL" },
   { path = "docs/features/core/core-agents.md", kind = "FEATURE", traceability = "FULL" },
   { path = "docs/features/core/core-copilot.md", kind = "FEATURE", traceability = "FULL" },
+  { path = "docs/features/core/core-copilot-measures.md", kind = "FEATURE", traceability = "FULL" },
   { path = "docs/features/core/core-credentials-privacy.md", kind = "FEATURE", traceability = "FULL" },
   { path = "docs/features/core/core-engine-offline.md", kind = "FEATURE", traceability = "FULL" },
   { path = "docs/features/core/core-evidence-proposals.md", kind = "FEATURE", traceability = "FULL" },
