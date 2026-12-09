@@ -80,6 +80,9 @@ test.describe("cpt-noter-seq-performance-find-bottleneck", () => {
     const steer = await openPerformance(page, "two-calls");
     await expect(tile(page, "Answer card")).toContainText(/\d[\d.]*\s*s/);
     if (await page.locator('li[data-component="cpt-noter-component-ui-metric-tile"]:not(:has(button))').count()) pending("F-1 interactive tiles and needed-call counts", "M5");
+    const tiles = page.locator('[data-component="cpt-noter-component-ui-metric-tile"]');
+    await expect(tiles).toHaveCount(6);
+    await expect(tiles.filter({ hasText: "Not enough data" })).toHaveCount(2);
     for (const label of ["Outputs ready, cloud", "Confirmed text lag"]) {
       await expect(tile(page, label)).toContainText("Not enough data");
       await expect(tile(page, label)).toContainText("Needs 3 more calls");
