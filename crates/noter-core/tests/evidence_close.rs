@@ -370,3 +370,38 @@ fn an_item_edited_during_collection_is_not_overwritten() {
     assert_eq!(count(&core, "SELECT count(*) FROM evidence"), 0);
     assert_eq!(count(&core, "SELECT count(*) FROM changes"), 0);
 }
+
+#[test]
+fn a_bitbucket_merge_closes_and_a_low_confidence_call_fact_is_stored_as_a_proposal() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, _) = open(dir.path());
+    seed(&core, "accepted", "open");
+    let mut speech = weak(Completion::Speech, NOW - 1);
+    speech.source = EvidenceSource::Call;
+    speech.confidence = ConfidenceLevel::Low;
+    speech.reference = "cal_2:100-200".into();
+    assert!(matches!(
+        core.close_on_evidence("itm_1", Rev(3), speech, run())
+            .unwrap(),
+        CloseOutcome::Proposed { .. }
+    ));
+    let sources: String = core
+        .store()
+        .read(|c| {
+            c.query_row(
+                "SELECT source || ':' || confidence FROM evidence",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(sources, "call:low");
+
+    let dir = tempfile::tempdir().unwrap();
+    let (core, _) = open(dir.path());
+    seed(&core, "accepted", "open");
+    let mut pr = merged_pr(NOW - 1, true, Some("VSTOR-1"));
+    pr.source = EvidenceSource::Bitbucket;
+    let out = core.close_on_evidence("itm_1", Rev(3), pr, run()).unwrap();
+    assert!(matches!(out, CloseOutcome::Closed { .. }), "{out:?}");
+}
