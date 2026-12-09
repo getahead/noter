@@ -327,7 +327,9 @@ impl Core {
         };
         let id = id.clone();
         self.spawn(async move {
-            for _ in 0..200 {
+            // The closing run stays open until the scheduler reaps it, which a loaded machine can
+            // delay past a second; giving up early would leave the change marked but never synced.
+            for _ in 0..6000 {
                 tokio::time::sleep(std::time::Duration::from_millis(5)).await;
                 match this.trigger_sync(&id) {
                     Ok(run) if run != closing => return,
