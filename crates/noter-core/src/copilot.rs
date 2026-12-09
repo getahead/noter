@@ -1117,7 +1117,9 @@ impl Core {
         };
         // A fresh or reset session gets the three-minute carry-over; a warm one the delta.
         // @cpt-begin:cpt-noter-algo-core-copilot-tick:p1:inst-tick-session
-        let fresh = live.session.is_none() || live.turns % SESSION_TICKS == 0;
+        // An Ask may cite any line of the call's window, so it carries them all (#1350).
+        let asked = batch.iter().any(|t| matches!(t.cause, Cause::Ask { .. }));
+        let fresh = live.session.is_none() || live.turns % SESSION_TICKS == 0 || asked;
         let cursor = if fresh { None } else { live.cursor };
         // @cpt-end:cpt-noter-algo-core-copilot-tick:p1:inst-tick-session
         let mut items: Vec<PacketItem> = live
