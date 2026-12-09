@@ -3,6 +3,38 @@ import XCTest
 
 // @cpt-dod:cpt-noter-dod-ui-menu-bar-native-tests:p2
 final class MenuBarTests: NoterTestCase {
+    // @cpt-flow:cpt-noter-flow-ui-copilot-mute-status:p1
+    func test_cpt_noter_seq_menu_bar_mute_copilot__keys_released() {
+        let card = openCallScreenWithCardTwo()
+        let legend = callWindow.staticTexts.matching(NSPredicate(format: "value == %@", "+ number")).firstMatch
+        XCTAssertTrue(legend.waitForExistence(timeout: 5), "the call panel displays the active card shortcut")
+        let mute = item("Mute Copilot", in: openMenu())
+        mute.hover()
+        let thisCall = mute.menus.firstMatch.menuItems["For This Call"]
+        XCTAssertTrue(thisCall.waitForExistence(timeout: 5))
+        thisCall.click()
+        let unmute = callWindow.buttons["Unmute"]
+        XCTAssertTrue(unmute.waitForExistence(timeout: 5))
+        XCTAssertTrue(legend.waitForNonExistence(timeout: 5), "muting removes the shortcut legend")
+
+        other.activate()
+        hotkey("2")
+        XCTAssertTrue(unmute.exists, "the typed card shortcut leaves the copilot muted")
+        clickKeepingFocus(unmute)
+        XCTAssertTrue(unmute.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(legend.waitForExistence(timeout: 5), "Unmute restores the shortcut legend")
+        // While the pointer is over the stack, the panel queues the returning cards behind this button.
+        let waiting = callWindow.buttons.matching(NSPredicate(format: "title MATCHES '[0-9]+ new cards? ▴'")).firstMatch
+        XCTAssertTrue(waitUntil(5) { card.exists || waiting.exists }, "the card is visible or waiting in the stack")
+        if !card.exists { clickKeepingFocus(waiting) }
+        XCTAssertTrue(card.waitForExistence(timeout: 5), "the shortcut left the same card intact while muted")
+        other.activate()
+        hotkey("2")
+        XCTAssertTrue(pinnedCardTwoAnnouncement.waitForExistence(timeout: 5), "the restored shortcut pins card 2")
+        XCTAssertTrue(card.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(statusItem.label.hasPrefix("Noter, recording"), "recording continued through the mute")
+    }
+
     func test_cpt_noter_seq_menu_bar_control_recording__main_window_close_reopen_keeps_running_and_size() {
         launch("idle")
         let main = window("Noter")

@@ -4,6 +4,20 @@ import CoreGraphics
 import XCTest
 
 final class CallWindowTests: NoterTestCase {
+    // @cpt-flow:cpt-noter-flow-ui-copilot-card-action:p1
+    func test_cpt_noter_seq_call_screen_pin_card__teams_keeps_focus() {
+        let card = openCallScreenWithCardTwo()
+        other.activate()
+        hotkey("2")
+        XCTAssertTrue(pinnedCardTwoAnnouncement.waitForExistence(timeout: 5), "the panel confirms which card was pinned")
+        XCTAssertTrue(card.waitForNonExistence(timeout: 5), "the global pin removes card 2 from the stack")
+        XCTAssertEqual(other.state, .runningForeground, "the calling app keeps focus after pinning")
+
+        hotkey("z")
+        XCTAssertTrue(card.waitForExistence(timeout: 5), "Undo restores the same card")
+        XCTAssertEqual(other.state, .runningForeground, "the calling app keeps focus after Undo")
+    }
+
     func test_cpt_noter_seq_floating_panel_hide_and_reopen__hotkey_shows_without_focus() {
         launch()
         let main = window("Noter")
