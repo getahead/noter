@@ -15,6 +15,7 @@ import { getSkill, importSkill, lineDiff, pickVersion, resetSkill, saveSkill, SK
 /** Unsaved skill text by agent: changing the selection keeps it (window lifetime). */
 const drafts = new Map<string, string>();
 
+// @cpt-dod:cpt-noter-dod-ui-agents-skill:p1
 export function SkillView({ bridge, agent: a }: { bridge: Bridge; agent: AgentView }) {
   const [s, setS] = useState<SkillState>(SKILL_LOADING);
   const [busy, setBusy] = useState(false);

@@ -305,7 +305,7 @@ These are displayed availability states, not UI-owned agent lifecycles. Core sta
 
 ### Registry, fields and runtime fixes
 
-- [ ] `p5` - **ID**: `cpt-noter-dod-ui-agents-registry`
+- [x] `p5` - **ID**: `cpt-noter-dod-ui-agents-registry`
 
 The system **MUST** render the list and editor from `AgentsView`, create off agents from all five templates, validate and retain drafts, expose runtime groups and fixes, apply revisions and report Undo for runtime changes. It must implement ordering by drag, keyboard and single-pointer controls, and remove only added agents after the native alert. Built-in agents remain switchable and cannot be removed.
 
@@ -342,7 +342,7 @@ The system **MUST** provide live and post-call mode pop-ups per call type, the *
 
 ### Skill editor and recovery
 
-- [ ] `p5` - **ID**: `cpt-noter-dod-ui-agents-skill`
+- [x] `p5` - **ID**: `cpt-noter-dod-ui-agents-skill`
 
 The system **MUST** load and save the role skill with its own revision, preserve edits on conflict, restore a missing built-in skill, and show versions, comparison and reset Undo using core-owned data. The unsupported version, file-import and reset-history paths in section 7 require protocol-owner resolution before this DoD can be checked.
 
