@@ -18,6 +18,7 @@ import "./features/library/register";
 import "./features/people/register";
 import "./features/agents/register";
 import "./features/activity/register";
+import "./features/performance/register";
 import "./features/library/register-topics";
 import "./features/items/register";
 import "./features/today/register";
