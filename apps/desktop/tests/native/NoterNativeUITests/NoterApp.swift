@@ -224,7 +224,7 @@ class NoterTestCase: XCTestCase {
     /// The call window: a non-activating panel, which the accessibility tree lists as a dialog, not a window.
     var callWindow: XCUIElement { app.dialogs.matching(NSPredicate(format: "label != %@", "Record this call?")).firstMatch }
 
-    /// Keep card 2 available while XCTest types global chords through the foreground call-app stand-in.
+    /// Start the live call with a fixed clock for its card and Undo deadlines.
     func openCallScreenWithCardTwo(file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
         app.launchEnvironment["NOTER_TEST_CLOCK"] = "fixed"
         launch()
@@ -232,8 +232,7 @@ class NoterTestCase: XCTestCase {
         XCTAssertTrue(main.waitForExistence(timeout: 5), file: file, line: line)
         app.typeKey("w", modifierFlags: .command)
         XCTAssertTrue(waitUntil(5) { !main.isHittable }, "the main window is hidden", file: file, line: line)
-        other.activate()
-        hotkey("n")
+        press("n")
         XCTAssertTrue(callWindow.buttons["Hide"].waitForExistence(timeout: 30), "the call panel loaded", file: file, line: line)
         let title = "Who owns the acceptance criteria for the reconnect handling?"
         let card = callWindow.descendants(matching: .any).matching(NSPredicate(

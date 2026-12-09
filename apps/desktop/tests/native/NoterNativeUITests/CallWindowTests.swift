@@ -9,6 +9,10 @@ final class CallWindowTests: NoterTestCase {
         let card = openCallScreenWithCardTwo()
         other.activate()
         hotkey("2")
+        let pinned = callWindow.descendants(matching: .any).matching(
+            NSPredicate(format: "label BEGINSWITH %@", "Pinned card 2: Who owns")
+        ).firstMatch
+        XCTAssertTrue(pinned.waitForExistence(timeout: 5), "the panel confirms which card was pinned")
         XCTAssertTrue(card.waitForNonExistence(timeout: 5), "the global pin removes card 2 from the stack")
         XCTAssertEqual(other.state, .runningForeground, "the calling app keeps focus after pinning")
 
