@@ -2158,7 +2158,9 @@ export type JobKind = "app_update" | "model_update" | "integrity_check" | "index
  *  Nightly: deletes audio past its retention date (logged, not undoable), live segments
  *  after 7 days and metrics after 365 days.
  */
-"retention" | "model_download" | "cli_install";
+"retention" | "model_download" | "cli_install" | 
+/**  `storage_move`: copies the media folders to a new location, then switches the path. */
+"storage_move";
 
 export type JobList = {
 	jobs: JobRow[],
