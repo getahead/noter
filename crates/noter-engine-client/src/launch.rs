@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, BufReader, ReadBuf};
@@ -33,6 +33,10 @@ pub trait EngineLauncher: Send + Sync + 'static {
     fn container(&self) -> Option<PathBuf> {
         None
     }
+
+    /// Moves that folder for the engines started from now on (the storage move); a running
+    /// engine keeps the old one until it is restarted. Launchers with no folder ignore it.
+    fn set_container(&self, _dir: PathBuf) {}
 }
 
 impl<T: EngineLauncher + ?Sized> EngineLauncher for Arc<T> {
@@ -43,6 +47,10 @@ impl<T: EngineLauncher + ?Sized> EngineLauncher for Arc<T> {
     fn container(&self) -> Option<PathBuf> {
         (**self).container()
     }
+
+    fn set_container(&self, dir: PathBuf) {
+        (**self).set_container(dir);
+    }
 }
 
 /// The real engine: the bundled `noter-engine` binary run with `tokio::process`.
@@ -50,7 +58,7 @@ impl<T: EngineLauncher + ?Sized> EngineLauncher for Arc<T> {
 pub struct ProcessLauncher {
     program: PathBuf,
     args: Vec<OsString>,
-    data_dir: Option<PathBuf>,
+    data_dir: Arc<Mutex<Option<PathBuf>>>,
     stderr_lines: Arc<AtomicU64>,
 }
 
@@ -59,7 +67,7 @@ impl ProcessLauncher {
         Self {
             program: program.into(),
             args: Vec::new(),
-            data_dir: None,
+            data_dir: Arc::default(),
             stderr_lines: Arc::new(AtomicU64::new(0)),
         }
     }
@@ -83,8 +91,8 @@ impl ProcessLauncher {
 
     /// The data folder the app and the engine share (`~/Library/Application Support/Noter`,
     /// ADR-0004); every path the supervisor sends is relative to it.
-    pub fn data_dir(mut self, dir: impl Into<PathBuf>) -> Self {
-        self.data_dir = Some(dir.into());
+    pub fn data_dir(self, dir: impl Into<PathBuf>) -> Self {
+        self.set_container(dir.into());
         self
     }
     // @cpt-end:cpt-noter-flow-core-engine-foundation-start:p1:inst-resolve
@@ -108,7 +116,14 @@ impl EngineLauncher for ProcessLauncher {
     // @cpt-end:cpt-noter-flow-core-engine-foundation-start:p1:inst-spawn
 
     fn container(&self) -> Option<PathBuf> {
-        self.data_dir.clone()
+        self.data_dir
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    fn set_container(&self, dir: PathBuf) {
+        *self.data_dir.lock().unwrap_or_else(|e| e.into_inner()) = Some(dir);
     }
 }
 
@@ -122,7 +137,7 @@ impl ProcessLauncher {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
-        if let Some(dir) = &self.data_dir {
+        if let Some(dir) = self.container() {
             // @cpt-dod:cpt-noter-dod-core-engine-foundation-offline:p1
             cmd.env("NOTER_DATA_DIR", dir);
         }

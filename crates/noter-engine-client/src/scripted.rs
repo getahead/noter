@@ -321,6 +321,10 @@ impl EngineLauncher for ScriptedEngine {
     fn container(&self) -> Option<PathBuf> {
         self.lock().container.clone()
     }
+
+    fn set_container(&self, dir: PathBuf) {
+        self.lock().container = Some(dir);
+    }
 }
 
 impl ScriptedEngine {
