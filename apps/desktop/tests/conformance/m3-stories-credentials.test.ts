@@ -3,7 +3,7 @@
 // `accounts:changed` and `signin:progress` events, the settings roles, the `changes`, `settings`
 // and `audit_log` rows and the exported file. The scripted Keychain, account CLIs, runtime and
 // clock exist only in the real core (`harness.*`), so the fake skips this file.
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -13,7 +13,7 @@ import { exercised, isFake } from "../support/core";
 import { ok, refused, until } from "../support/results";
 import { openScenario, type Scenario } from "../support/scenario";
 import { idle } from "../support/world-presets";
-import { rows, wire } from "./history-support";
+import { dataDir, rows, wire } from "./history-support";
 
 const KEY = "sk-story-key-aaaaaaaaaaaaaaaa";
 const BAD = "sk-story-bad-bbbbbbbbbbbbbbbb";
@@ -362,7 +362,7 @@ describe.skipIf(isFake)("cpt-noter-seq-settings-check-privacy on the real core (
     expect(ok(await s.core("settings").auditList({ call_id: "call_live", page: {} }))).toMatchObject({ rows: [], total: 0 });
   });
 
-  it("export (Markdown and JSON) holds the metadata and no payload, key or audio; a cancelled panel writes nothing; moving storage does not ship", async () => {
+  it("export (Markdown and JSON) holds the metadata and no payload, key or audio; a cancelled panel writes nothing", async () => {
     open();
     ok(await s.core("settings").apiKeySet({ provider: "anthropic", key: KEY }));
     await control("llm_run", { skill: "post-call", items: [{ id: "seg_1", text: PAYLOAD }] });
@@ -381,7 +381,32 @@ describe.skipIf(isFake)("cpt-noter-seq-settings-check-privacy on the real core (
     await control("cancel_next_save_panel");
     expect(refused(await s.core("settings").auditExport({ format: "json" })).code).toBe("cancelled");
     expect(await auditList()).toEqual(listed);
+  });
+
+  it("moves storage to a chosen local folder and updates Settings after the job succeeds", async () => {
+    open([], idle);
+    const settings = s.core("settings");
+    const storagePath = async () => ok(await settings.settingsGet({})).general.storage_path;
+    const source = (await dataDir(s))!;
+    const audio = join("audio", "storage-move-test", "mic.m4a");
+    const recording = "test recording";
+    const destination = realpathSync(dir);
+    mkdirSync(join(source, "audio", "storage-move-test"), { recursive: true });
+    writeFileSync(join(source, audio), recording);
+
+    const before = await storagePath();
     await control("cancel_next_save_panel");
-    expect(refused(await s.core("settings").storageMove({ path: null })).code).toBe("cancelled");
+    expect(refused(await settings.storageMove({ path: null })).code).toBe("cancelled");
+    expect(await storagePath()).toBe(before);
+
+    const jobs = await s.events("jobs:progress");
+    const job = ok(await settings.storageMove({ path: destination }));
+    const finished = await until(() => jobs.all.find(({ run }) =>
+      run.id === job.job_run_id && (run.status === "succeeded" || run.status === "failed" || run.status === "cancelled")
+    ), "the storage move to finish");
+    expect(finished.run).toMatchObject({ kind: "storage_move", status: "succeeded" });
+    expect(await storagePath()).toBe(destination);
+    expect(readFileSync(join(destination, audio), "utf8")).toBe(recording);
+    expect(existsSync(join(source, audio))).toBe(false);
   });
 });
