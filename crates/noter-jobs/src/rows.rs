@@ -243,6 +243,7 @@ pub(crate) fn runs(
                     subject,
                     row: JobRunRow {
                         call_id,
+                        source_id: None,
                         id: JobRunId::new(id),
                         job_id: JobId::new(job),
                         kind,

@@ -400,6 +400,7 @@ impl Inner {
         let id = rows::job_id(kind);
         let row = JobRunRow {
             call_id: None,
+            source_id: None,
             id: JobRunId::new(""),
             job_id: id.clone(),
             kind,
@@ -591,6 +592,7 @@ impl Inner {
             }
             let row = JobRunRow {
                 call_id: rows::run_call(def.kind, subject.as_deref(), archive_rerun_rev.is_some()),
+                source_id: None,
                 id: JobRunId::new(format!("run_{}", ulid::Ulid::generate())),
                 job_id: def.id.clone(),
                 kind: def.kind,

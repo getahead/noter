@@ -1453,6 +1453,10 @@ pub fn world() -> FakeWorld {
             evidence: vec![],
             created_at: ts(NOW - 3 * 3_600_000),
             term: None,
+            actor: None,
+            editor: None,
+            spans: vec![],
+            spans_total: 0,
         },
         ProposalRow {
             id: ChangeId(s("chg_prop_2")),
@@ -1471,6 +1475,10 @@ pub fn world() -> FakeWorld {
             evidence: vec![],
             created_at: ts(NOW - 6 * 3_600_000),
             term: Some(s("ostor")),
+            actor: None,
+            editor: None,
+            spans: vec![],
+            spans_total: 0,
         },
     ];
 
@@ -1830,6 +1838,7 @@ pub fn world() -> FakeWorld {
                     allow_on_battery: false,
                     last_run: Some(JobRunRow {
                         call_id: None,
+                        source_id: None,
                         id: JobRunId(s("run_1")),
                         job_id: JobId(s("job_evidence")),
                         kind: JobKind::EvidenceCollection,
@@ -1967,6 +1976,7 @@ pub fn world() -> FakeWorld {
                 lang: None,
                 always_apply: false,
                 added_from: None,
+                accepted: None,
             }],
         },
         call_types: CallTypeList {
@@ -2082,6 +2092,10 @@ pub fn world() -> FakeWorld {
                 blocker: false,
                 state: BudgetLevelState::Near,
                 trend: vec![7.2, 7.9, 8.4, 8.1],
+                p50: None,
+                higher_is_better: false,
+                calls_needed: 0,
+                trend_word: None,
             }],
             bottlenecks: vec![Bottleneck {
                 stage: s("confirmed_text"),
@@ -2090,9 +2104,15 @@ pub fn world() -> FakeWorld {
                 over: 3,
                 near: 11,
                 example_calls: vec![backend],
+                metrics: vec![],
+                cause: None,
             }],
             calls_measured: 18,
             roll_up_failed: false,
+            stages: vec![],
+            quality: vec![],
+            cost_usd: None,
+            machine: None,
         },
     }
 }

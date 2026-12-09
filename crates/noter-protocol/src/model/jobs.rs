@@ -58,6 +58,10 @@ pub struct JobRunRow {
     #[serde(default)]
     #[specta(optional)]
     pub call_id: Option<CallId>,
+    /// The source a failed sync run is about, to open it from Activity's attention row.
+    #[serde(default)]
+    #[specta(optional)]
+    pub source_id: Option<SourceId>,
     pub id: JobRunId,
     pub job_id: JobId,
     pub kind: JobKind,

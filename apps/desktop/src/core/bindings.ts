@@ -579,9 +579,17 @@ export type Bottleneck = {
 	over: number,
 	near: number,
 	example_calls: CallRef[],
+	/**  The tiles (`MetricTile.metric`) this bottleneck holds back. */
+	metrics?: string[],
+	/**  The cause as a code; the UI writes the explanation and the suggestion. */
+	cause?: BottleneckCause | null,
 };
 
-export type BriefAction = { type: "save_file" } | { type: "open_in"; target: HandoffTarget };
+export type BottleneckCause = "slow_signals" | "slow_retrieval" | "slow_first_token" | "slow_full_card" | "slow_merge" | "slow_confirmed_text" | "other";
+
+export type BriefAction = { type: "save_file" } | { type: "open_in"; target: HandoffTarget } | 
+/**  Build the brief and return it as Markdown in `BriefResult.markdown`; nothing is saved. */
+{ type: "preview" };
 
 export type BriefArgs = {
 	period: PerfPeriod,
@@ -590,7 +598,10 @@ export type BriefArgs = {
 };
 
 export type BriefResult = {
+	/**  Empty for `Preview`. */
 	path: string,
+	/**  The brief as Markdown, for `Preview` (and Copy). */
+	markdown?: string | null,
 	opened_with: LaunchPath | null,
 };
 
@@ -738,6 +749,8 @@ export type CallPageTab = "summary" | "transcript" | "agent_reviews" | "history"
 
 export type CallPerf = {
 	call: CallRef,
+	/**  How long the call ran (the header of the call view). */
+	duration_ms?: DurationMs | null,
 	ticks: TickTiming[],
 	/**
 	 *  Total length of dropouts (gaps with reason `interrupted`, `engine_restart`,
@@ -748,6 +761,8 @@ export type CallPerf = {
 	cost_usd: number | null,
 	tokens_in: number,
 	tokens_out: number,
+	/**  The cards column of the tick table. */
+	cards?: CardPerf[],
 };
 
 /**  A call as a compact reference. */
@@ -1042,6 +1057,15 @@ export type CardMutation = {
 	change_id: ChangeId | null,
 };
 
+/**  One card of the call and when it reached the screen. */
+export type CardPerf = {
+	tick_id: TickId,
+	title: string,
+	agent: AgentRef | null,
+	/**  From the trigger to the card painted; `None` when it was never shown. */
+	shown_after_ms: DurationMs | null,
+};
+
 export type CardRateArgs = {
 	card_id: CardId,
 	/**  `null` clears the rating. */
@@ -1183,7 +1207,13 @@ export type CliInstallArgs = {
 	tool: CliTool,
 };
 
-export type CliTool = "claude_code" | "codex" | "ollama";
+export type CliTool = "claude_code" | "codex" | "ollama" | 
+/**  The Jira command line, an evidence tool (core-evidence). */
+"acli" | 
+/**  The Bitbucket command line, an evidence tool. */
+"bkt" | 
+/**  The GitHub command line, an evidence tool. */
+"gh";
 
 export type CollapseArgs = {
 	collapsed: boolean,
@@ -1821,6 +1851,8 @@ export type GlossaryTerm = {
 	/**  Apply future matches without a proposal ("Always for this term"). */
 	always_apply: boolean,
 	added_from: CallRef | null,
+	/**  `proposal_always_for_term`: the proposal accepted in the same transaction as the rule. */
+	accepted?: ProposalOutcome | null,
 };
 
 /**  Opaque identifier: a core-generated ULID with a type prefix (see `PREFIX`); the UI never parses it. */
@@ -1935,6 +1967,8 @@ export type HistoryListArgs = {
 	job_id?: JobId | null,
 	from?: TimestampMs | null,
 	to?: TimestampMs | null,
+	/**  Only the changes of this batch ("Show 43 changes" in Activity). */
+	batch_id?: BatchId | null,
 	page: PageRequest,
 };
 
@@ -2192,6 +2226,8 @@ export type JobRunId = string;
 export type JobRunRow = {
 	/**  The call whose post-call analysis or regeneration this row describes. */
 	call_id?: CallId | null,
+	/**  The source a failed sync run is about, to open it from Activity's attention row. */
+	source_id?: SourceId | null,
 	id: JobRunId,
 	job_id: JobId,
 	kind: JobKind,
@@ -2323,6 +2359,12 @@ export type LogFormat = "markdown" | "json";
 
 export type LogScope = { type: "call"; call_id: CallId } | { type: "today" } | { type: "last7_days" } | { type: "last30_days" } | { type: "period"; from: LocalDate; to: LocalDate };
 
+export type MachineProfile = {
+	chip: string,
+	memory_gb: number,
+	os_version: string,
+};
+
 export type MaintenanceSettings = {
 	/**  "02:00". */
 	window_start: string,
@@ -2372,6 +2414,14 @@ export type MetricTile = {
 	state: BudgetLevelState,
 	/**  Last 20 calls, oldest first. */
 	trend: (number | null)[],
+	/**  The median, next to the p95. */
+	p50?: number | null,
+	/**  A higher value is better (calls without dropouts); false for lags and costs. */
+	higher_is_better?: boolean,
+	/**  How many more calls the tile needs before it shows a value (0 when it has enough). */
+	calls_needed?: number,
+	/**  The trend as a word, when there are enough calls. */
+	trend_word?: TrendWord | null,
 };
 
 export type ModelBundle = {
@@ -2638,6 +2688,14 @@ export type PerfOverview = {
 	bottlenecks: Bottleneck[],
 	calls_measured: number,
 	roll_up_failed: boolean,
+	/**  p50 and p95 per stage against its budget. */
+	stages?: StageStat[],
+	/**  Quality and usage rates (corrections, citations, proposals accepted). */
+	quality?: QualityRate[],
+	/**  Cost of runs on API keys over the period; own-account runs are not priced. */
+	cost_usd?: number | null,
+	/**  The machine the numbers were measured on. */
+	machine?: MachineProfile | null,
 };
 
 export type PerfOverviewArgs = {
@@ -2847,7 +2905,9 @@ export type ProposalDecideArgs = {
 	decision: ProposalDecision,
 };
 
-export type ProposalDecision = "accept" | "reject";
+export type ProposalDecision = "accept" | "reject" | 
+/**  Leave it for now: removed from the list without a rule or a change (Dismiss). */
+"dismiss";
 
 export type ProposalKind = "close_item" | "apply_term" | "relink_reference" | "name_speaker" | "merge_topics" | "merge_people";
 
@@ -2875,6 +2935,14 @@ export type ProposalRow = {
 	created_at: TimestampMs,
 	/**  The term this proposal is about, for **Always for this term**. */
 	term: string | null,
+	/**  Who made the proposal (a job or a model run). */
+	actor?: Actor | null,
+	/**  Who last edited the target, when someone did ("Edited by you"). */
+	editor?: Actor | null,
+	/**  What the proposal would change in the transcript, at most `SPAN_DELTAS_MAX` of them. */
+	spans?: SpanDelta[],
+	/**  All the spans the proposal would change (`spans` may hold fewer). */
+	spans_total?: number,
 };
 
 export type ProposalsListArgs = {
@@ -2888,6 +2956,14 @@ export type Provenance = { type: "this_call"; span: TimeSpan } | { type: "past_c
 { type: "screen"; context_item_id: ContextItemId; label: string; at: TimestampMs } | 
 /**  "Model guess · unverified"; ranked last. */
 { type: "model_guess" };
+
+export type QualityRate = {
+	/**  "corrections", "reopened", "proposals_accepted", "citations_accepted", "prompt_use". */
+	metric: string,
+	/**  `None` while there is nothing to divide by. */
+	rate: number | null,
+	calls: number,
+};
 
 export type RaiseBudgetArgs = {
 	call_id: CallId,
@@ -3405,6 +3481,15 @@ export type SpanArgs = {
 	span: TimeSpan,
 };
 
+/**  One transcript span a proposal would change. */
+export type SpanDelta = {
+	call_id: CallId,
+	t0_ms: OffsetMs,
+	t1_ms: OffsetMs,
+	before: string,
+	after: string,
+};
+
 /**  Segments of a span for the evidence popover and the span preview. */
 export type SpanPreview = {
 	span: TimeSpan,
@@ -3489,6 +3574,14 @@ export type Stability =
 "frozen" | 
 /**  Shape may change in a minor version until the feature's milestone gate (copilot, council, performance, v1.x). */
 "draft";
+
+export type StageStat = {
+	stage: string,
+	p50_ms: DurationMs | null,
+	p95_ms: DurationMs | null,
+	budget_ms: DurationMs,
+	state: BudgetLevelState,
+};
 
 export type StageTiming = {
 	stage: string,
@@ -3617,6 +3710,8 @@ export type TextRange = {
 /**  Opaque identifier: a core-generated ULID with a type prefix (see `PREFIX`); the UI never parses it. */
 export type TickId = string;
 
+export type TickOutcome = "shown" | "late" | "dropped" | "failed";
+
 export type TickTiming = {
 	tick_id: TickId,
 	/**  The LLM run of this tick, when one ran. */
@@ -3626,6 +3721,11 @@ export type TickTiming = {
 	stages: StageTiming[],
 	late: boolean,
 	dropped: boolean,
+	/**  The tick's number in the call (1-based), as the table shows it. */
+	number?: number | null,
+	/**  All its stages together. */
+	total_ms?: DurationMs | null,
+	outcome?: TickOutcome | null,
 };
 
 export type TimeFormat = "h12" | "h24";
@@ -3817,6 +3917,8 @@ export type TranscriptSubscribeArgs = {
 
 export type TranscriptionBackend = "whisper_turbo_noter_loop" | "whisper_pro_streaming" | "parakeet_tdt_v3" | "whisper_large_v3";
 
+export type TrendWord = "better" | "steady" | "worse";
+
 /**  UI errors go to the app's local log through the core, never with transcript text. */
 export type UiLogArgs = {
 	level: UiLogLevel,
@@ -3849,6 +3951,8 @@ export type UndoResult = {
 	undone: number,
 	/**  Changes edited later and therefore kept ("Some changes edited later"). */
 	skipped_edited_later: number,
+	/**  The kept changes themselves, for Activity's "Show" (empty when none were kept). */
+	skipped_change_ids?: ChangeId[],
 };
 
 export type UndoTarget = { type: "change"; change_id: ChangeId } | 

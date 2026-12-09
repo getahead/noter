@@ -109,6 +109,10 @@ pub struct HistoryListArgs {
     pub from: Option<TimestampMs>,
     #[serde(default)]
     pub to: Option<TimestampMs>,
+    /// Only the changes of this batch ("Show 43 changes" in Activity).
+    #[serde(default)]
+    #[specta(optional)]
+    pub batch_id: Option<BatchId>,
     pub page: PageRequest,
 }
 
@@ -137,6 +141,10 @@ pub struct UndoResult {
     pub undone: u32,
     /// Changes edited later and therefore kept ("Some changes edited later").
     pub skipped_edited_later: u32,
+    /// The kept changes themselves, for Activity's "Show" (empty when none were kept).
+    #[serde(default)]
+    #[specta(optional)]
+    pub skipped_change_ids: Vec<ChangeId>,
 }
 
 /// `change_redo`: redo an undone change or batch, at any time while its rows were not
@@ -175,6 +183,35 @@ pub struct ProposalRow {
     pub created_at: TimestampMs,
     /// The term this proposal is about, for **Always for this term**.
     pub term: Option<String>,
+    /// Who made the proposal (a job or a model run).
+    #[serde(default)]
+    #[specta(optional)]
+    pub actor: Option<Actor>,
+    /// Who last edited the target, when someone did ("Edited by you").
+    #[serde(default)]
+    #[specta(optional)]
+    pub editor: Option<Actor>,
+    /// What the proposal would change in the transcript, at most `SPAN_DELTAS_MAX` of them.
+    #[serde(default)]
+    #[specta(optional)]
+    pub spans: Vec<SpanDelta>,
+    /// All the spans the proposal would change (`spans` may hold fewer).
+    #[serde(default)]
+    #[specta(optional)]
+    pub spans_total: u32,
+}
+
+/// The most span deltas a `ProposalRow` carries.
+pub const SPAN_DELTAS_MAX: usize = 25;
+
+/// One transcript span a proposal would change.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct SpanDelta {
+    pub call_id: CallId,
+    pub t0_ms: OffsetMs,
+    pub t1_ms: OffsetMs,
+    pub before: String,
+    pub after: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -188,6 +225,8 @@ pub struct ProposalsListArgs {
 pub enum ProposalDecision {
     Accept,
     Reject,
+    /// Leave it for now: removed from the list without a rule or a change (Dismiss).
+    Dismiss,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]

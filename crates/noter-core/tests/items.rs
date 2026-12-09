@@ -295,6 +295,7 @@ async fn history(core: &Core, id: &str) -> Vec<ChangeRow> {
             },
             actor: ActorFilter::All,
             job_id: None,
+            batch_id: None,
             from: None,
             to: None,
             page: PageRequest {

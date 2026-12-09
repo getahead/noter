@@ -37,7 +37,7 @@ describe("cpt-noter-seq-core-review-undo", () => {
 
     // Undo reverses it and the whole call is published; History now offers Redo.
     const handle = { type: "change" as const, change_id: done.change_id };
-    expect(ok(await main.changeUndo({ target: handle }))).toEqual({ undone: 1, skipped_edited_later: 0 });
+    expect(ok(await main.changeUndo({ target: handle }))).toMatchObject({ undone: 1, skipped_edited_later: 0 });
     const undone = ok(await main.historyList({ target: { type: "all" }, actor: "all", job_id: null, from: null, to: null, page: {} })).rows.find((r) => r.id === done.change_id)!;
     expect(undone).toMatchObject({ status: "undone", redoable: true });
     expect((await callRev()).title).toBe(before.title);
@@ -45,7 +45,7 @@ describe("cpt-noter-seq-core-review-undo", () => {
     if (s.target === "stdio") expect((await changesOf(PAST_CALL))?.find((r) => r.id === done.change_id)?.status).toBe("undone");
 
     // Redo later, with the same handle: the title is back, revisions advanced, a new row links to the original.
-    expect(ok(await main.changeRedo({ target: handle }))).toEqual({ undone: 1, skipped_edited_later: 0 });
+    expect(ok(await main.changeRedo({ target: handle }))).toMatchObject({ undone: 1, skipped_edited_later: 0 });
     const after = await callRev();
     expect(after.title).toBe("Reviewed title");
     expect(after.rev).toBeGreaterThan(before.rev + 1);
