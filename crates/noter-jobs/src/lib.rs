@@ -245,24 +245,35 @@ impl Scheduler {
     /// Queues the work a trigger asks for and returns its run (the existing run for the same
     /// pending work). `None`: the definition is disabled or the trigger is not its own.
     pub fn trigger(&self, req: Request) -> Result<Option<JobRunId>, CoreError> {
-        self.trigger_with_request(req, None)
+        self.trigger_if(req, || Ok(true))
+    }
+
+    /// Like `trigger`, but checks eligibility before creating a new run, under the same lock
+    /// that retires finished runs. An existing run is returned without creating more work.
+    pub fn trigger_if(
+        &self,
+        req: Request,
+        eligible: impl FnOnce() -> Result<bool, CoreError>,
+    ) -> Result<Option<JobRunId>, CoreError> {
+        self.trigger_with_request(req, None, eligible)
     }
 
     /// Queue the user's choices with the run, or replace them on the same still-queued run.
     pub fn regenerate(&self, args: &RegenerateArgs) -> Result<Option<JobRunId>, CoreError> {
         let req = Request::for_call(JobKind::Regeneration, Trigger::OnDemand, &args.call_id);
-        self.trigger_with_request(req, Some(json!(args).to_string()))
+        self.trigger_with_request(req, Some(json!(args).to_string()), || Ok(true))
     }
 
     pub fn rerun_archive(&self, call: &CallId, rev: u32) -> Result<Option<JobRunId>, CoreError> {
         let req = Request::for_call(JobKind::ArchivePass, Trigger::OnDemand, call);
-        self.trigger_with_request(req, Some(rev.to_string()))
+        self.trigger_with_request(req, Some(rev.to_string()), || Ok(true))
     }
 
     fn trigger_with_request(
         &self,
         req: Request,
         selections: Option<String>,
+        eligible: impl FnOnce() -> Result<bool, CoreError>,
     ) -> Result<Option<JobRunId>, CoreError> {
         // @cpt-begin:cpt-noter-flow-core-jobs-scheduler-run:p1:inst-run-trigger
         let now = self.0.deps.clock.now().0;
@@ -273,12 +284,19 @@ impl Scheduler {
             return Ok(None);
         }
         // @cpt-end:cpt-noter-flow-core-jobs-scheduler-run:p1:inst-run-trigger
-        let id = self
-            .0
-            .enqueue(&def, req.subject, req.trigger, selections.as_deref(), true)?;
-        self.0.apply();
+        let id = self.0.enqueue(
+            &def,
+            req.subject,
+            req.trigger,
+            selections.as_deref(),
+            true,
+            eligible,
+        )?;
+        if id.is_some() {
+            self.0.apply();
+        }
         // @cpt-begin:cpt-noter-flow-core-jobs-scheduler-run:p1:inst-run-return
-        Ok(Some(id))
+        Ok(id)
         // @cpt-end:cpt-noter-flow-core-jobs-scheduler-run:p1:inst-run-return
     }
 
@@ -488,7 +506,9 @@ impl Inner {
         }
         for (kind, subject, request) in retries {
             if let Some(def) = defs.iter().find(|d| d.kind == kind && d.enabled) {
-                self.enqueue(def, subject, def.trigger, request.as_deref(), false)?;
+                self.enqueue(def, subject, def.trigger, request.as_deref(), false, || {
+                    Ok(true)
+                })?;
             }
         }
         Ok(())
@@ -509,7 +529,7 @@ impl Inner {
                 _ => 0,
             };
             if def.last_run_at.map_or(true, |last| now - last >= gap) {
-                self.enqueue(&def, None, def.trigger, None, false)?;
+                self.enqueue(&def, None, def.trigger, None, false, || Ok(true))?;
             }
         }
         Ok(())
@@ -528,7 +548,8 @@ impl Inner {
         trigger: Trigger,
         selections: Option<&str>,
         replace_pending: bool,
-    ) -> Result<JobRunId, CoreError> {
+        eligible: impl FnOnce() -> Result<bool, CoreError>,
+    ) -> Result<Option<JobRunId>, CoreError> {
         let now = self.deps.clock.now();
         let archive_rerun_rev = if def.kind == JobKind::ArchivePass {
             selections.and_then(|rev| rev.parse::<u32>().ok())
@@ -562,7 +583,10 @@ impl Inner {
                         .store
                         .write(mutation, rows::meta(&e.row, "updated regeneration request"))?;
                 }
-                return Ok(e.row.id.clone());
+                return Ok(Some(e.row.id.clone()));
+            }
+            if !eligible()? {
+                return Ok(None);
             }
             let row = JobRunRow {
                 call_id: rows::run_call(def.kind, subject.as_deref(), archive_rerun_rev.is_some()),
@@ -622,7 +646,7 @@ impl Inner {
             row
         };
         self.deps.sink.publish(&row);
-        Ok(row.id)
+        Ok(Some(row.id))
     }
     // @cpt-end:cpt-noter-flow-core-jobs-scheduler-run:p1:inst-run-enqueue
 
