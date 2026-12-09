@@ -224,6 +224,11 @@ class NoterTestCase: XCTestCase {
     /// The call window: a non-activating panel, which the accessibility tree lists as a dialog, not a window.
     var callWindow: XCUIElement { app.dialogs.matching(NSPredicate(format: "label != %@", "Record this call?")).firstMatch }
 
+    /// WebKit exposes the card-key announcement as the value of a static text element.
+    var pinnedCardTwoAnnouncement: XCUIElement {
+        callWindow.staticTexts.matching(NSPredicate(format: "value BEGINSWITH %@", "Pinned card 2: Who owns")).firstMatch
+    }
+
     /// Start the live call with a fixed clock for its card and Undo deadlines.
     func openCallScreenWithCardTwo(file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
         app.launchEnvironment["NOTER_TEST_CLOCK"] = "fixed"

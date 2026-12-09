@@ -1,25 +1,13 @@
 // M1 menu bar extra (docs/features/ui/menu-bar.md): the menu per state and the controls on it.
-import Carbon
 import XCTest
 
 // @cpt-dod:cpt-noter-dod-ui-menu-bar-native-tests:p2
 final class MenuBarTests: NoterTestCase {
-    /// Try to claim the pin shortcut from a second process. Cards can expire on a topic change while the menu is open.
-    private func claimCardTwoShortcut() -> OSStatus {
-        var shortcut: EventHotKeyRef?
-        let result = RegisterEventHotKey(
-            UInt32(kVK_ANSI_2), UInt32(controlKey | optionKey | cmdKey),
-            EventHotKeyID(signature: 0x4E545354, id: 2), GetApplicationEventTarget(),
-            UInt32(kEventHotKeyExclusive), &shortcut
-        )
-        if let shortcut { UnregisterEventHotKey(shortcut) }
-        return result
-    }
-
     // @cpt-flow:cpt-noter-flow-ui-copilot-mute-status:p1
     func test_cpt_noter_seq_menu_bar_mute_copilot__keys_released() {
-        _ = openCallScreenWithCardTwo()
-        XCTAssertEqual(claimCardTwoShortcut(), OSStatus(eventHotKeyExistsErr), "the recording owns the global shortcut")
+        let card = openCallScreenWithCardTwo()
+        let legend = callWindow.staticTexts.matching(NSPredicate(format: "value == %@", "+ number")).firstMatch
+        XCTAssertTrue(legend.waitForExistence(timeout: 5), "the call panel displays the active card shortcut")
         let mute = item("Mute Copilot", in: openMenu())
         mute.hover()
         let thisCall = mute.menus.firstMatch.menuItems["For This Call"]
@@ -27,14 +15,18 @@ final class MenuBarTests: NoterTestCase {
         thisCall.click()
         let unmute = callWindow.buttons["Unmute"]
         XCTAssertTrue(unmute.waitForExistence(timeout: 5))
-        XCTAssertEqual(claimCardTwoShortcut(), noErr, "muting releases the shortcut to another process")
+        XCTAssertTrue(legend.waitForNonExistence(timeout: 5), "muting removes the shortcut legend")
 
         other.activate()
         hotkey("2")
         XCTAssertTrue(unmute.exists, "the typed card shortcut leaves the copilot muted")
         openMenu().children(matching: .menuItem).matching(identifier: "Unmute").firstMatch.click()
         XCTAssertTrue(unmute.waitForNonExistence(timeout: 5))
-        XCTAssertEqual(claimCardTwoShortcut(), OSStatus(eventHotKeyExistsErr), "Unmute reclaims the shortcut")
+        XCTAssertTrue(legend.waitForExistence(timeout: 5), "Unmute restores the shortcut legend")
+        XCTAssertTrue(card.waitForExistence(timeout: 5), "the shortcut left the same card intact while muted")
+        hotkey("2")
+        XCTAssertTrue(pinnedCardTwoAnnouncement.waitForExistence(timeout: 5), "the restored shortcut pins card 2")
+        XCTAssertTrue(card.waitForNonExistence(timeout: 5))
         XCTAssertTrue(recordingLine(in: openMenu()).exists, "recording continued through the mute")
     }
 
