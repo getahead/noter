@@ -157,12 +157,12 @@ The user can review what a call produced, check the words behind an item, tick w
 - No recorded calls or no calendar events produces the contract's empty state without fabricated data.
 
 **Error Scenarios**:
-- Calendar not asked or denied: no automatic prompt and item sections remain available; failed permitted EventKit read returns `calendar_unavailable` for Try Again.
+- Calendar reads never prompt. When Calendar access is absent or EventKit fails, item sections remain available. A failed read reports `read_failed` for Try Again.
 
 **Steps**:
 1. [x] - `p1` - API: `today_get {}`; read local date, Today settings, capture state and current calendar authorization - `inst-today-request`
 2. [x] - `p1` - **IF** calendar is not asked or denied, return the corresponding `CalendarAccess` and no protected events; only `permission_request` may ask for access - `inst-today-no-access`
-3. [x] - `p1` - **ELSE** read allowed calendars for the configured horizon through EventKit; **IF** it fails **RETURN** `calendar_unavailable` - `inst-today-calendar`
+3. [x] - `p1` - **ELSE** read allowed calendars for the configured horizon through EventKit. If it fails, set `CalendarAccess` to `read_failed` and continue with no events - `inst-today-calendar`
 4. [x] - `p1` - For each event resolve attendee identity through a persisted speaker `person_id` and its `people.display_name` or alias (never the engine `speakers.label`); run `cpt-noter-algo-core-items-today-carry`, add sensitivity, last-time summary and source call; group Today and This week by event time - `inst-today-carry`
 5. [x] - `p1` - Include the live call even without a calendar match, due-without-call items, done-today items, suggested review count and existing waiting proposals; before M5 proposal production these may be empty - `inst-today-sections`
 6. [x] - `p1` - Return self-test, audio-access and interrupted-recording banners from existing setup/capture facts; first use has no invented open items - `inst-today-banners`
@@ -315,7 +315,7 @@ The system **MUST** serve filtered pages and complete inspectors, apply revision
 
 - [x] `p1` - **ID**: `cpt-noter-dod-core-items-today-dashboard`
 
-The system **MUST** assemble Today from permitted EventKit data and local records, use the same last-two-calls carry query as initial copilot context, honor both ranking settings and retain due/done/review sections without calendar access. Calendar reads never prompt; failed authorized reads return `calendar_unavailable`.
+The system **MUST** assemble Today from permitted EventKit data and local records, use the same last-two-calls carry query as initial copilot context, honor both ranking settings and retain due, done, and review sections when calendar data is unavailable. Calendar reads never prompt. Failed authorized reads set `TodayView.calendar` to `read_failed`.
 
 **Implements**:
 - `cpt-noter-flow-core-items-today-dashboard`

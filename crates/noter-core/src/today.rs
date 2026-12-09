@@ -594,15 +594,14 @@ impl Core {
         // @cpt-begin:cpt-noter-flow-core-items-today-dashboard:p1:inst-today-no-access
         // @cpt-begin:cpt-noter-flow-core-items-today-dashboard:p1:inst-today-calendar
         let (calendar, events) = match access {
-            PermissionState::Granted => {
-                let to = TimestampMs(window.week_end);
-                let events = self
-                    .deps
-                    .native
-                    .calendar_events(TimestampMs(window.day_start), to)
-                    .map_err(|e| CoreError::new(ErrorCode::CalendarUnavailable, e.message))?;
-                (CalendarAccess::Granted, events)
-            }
+            PermissionState::Granted => match self
+                .deps
+                .native
+                .calendar_events(TimestampMs(window.day_start), TimestampMs(window.week_end))
+            {
+                Ok(events) => (CalendarAccess::Granted, events),
+                Err(_) => (CalendarAccess::ReadFailed, vec![]),
+            },
             PermissionState::NotAsked => (CalendarAccess::NotAsked, vec![]),
             PermissionState::Denied | PermissionState::NeedsRelaunch => {
                 (CalendarAccess::Denied, vec![])

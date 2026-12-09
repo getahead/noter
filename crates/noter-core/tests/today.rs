@@ -775,7 +775,7 @@ async fn calendar_not_asked_or_denied_keeps_the_item_sections() {
 }
 
 #[tokio::test]
-async fn a_failed_calendar_read_is_calendar_unavailable() {
+async fn the_first_failed_calendar_read_keeps_local_today_sections() {
     let dir = tempfile::tempdir().unwrap();
     let (core, _) = open_with(
         dir.path(),
@@ -785,8 +785,22 @@ async fn a_failed_calendar_read_is_calendar_unavailable() {
             reads: Arc::new(AtomicUsize::new(0)),
         }),
     );
-    let err = today(&core).await.unwrap_err();
-    assert_eq!(err.code, ErrorCode::CalendarUnavailable);
+    people_world(&core);
+    insert(&core, vec![call("live", NOW - HOUR, "recording")]);
+    exec(
+        dir.path(),
+        "UPDATE items SET due_date = '2026-10-15' WHERE id = 'i_new';
+         UPDATE items SET done_at = 1792137000000 WHERE id = 'i_done';",
+    );
+
+    let view = today(&core).await.unwrap();
+    assert_eq!(view.calendar, CalendarAccess::ReadFailed);
+    assert!(view.today.is_empty() && view.this_week.is_empty());
+    assert_eq!(view.live_call.unwrap().id, id("live"));
+    assert_eq!(ids(&view.due_without_call), ["i_new"]);
+    assert_eq!(ids(&view.done_today), ["i_done"]);
+    assert_eq!(view.review_waiting, 1);
+    assert_eq!(view.review_calls[0].id, id("new"));
 }
 
 #[tokio::test]
