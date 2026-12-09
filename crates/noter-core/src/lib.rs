@@ -30,6 +30,7 @@ mod knowledge;
 mod library;
 mod local_time;
 mod log;
+mod maintenance;
 mod mcp;
 mod merge;
 mod models;

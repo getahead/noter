@@ -10,6 +10,7 @@
 // @cpt-component:cpt-noter-component-core-storage:p1
 // @cpt-component:cpt-noter-component-core-changelog:p1
 
+pub mod backup;
 mod change;
 mod keyword;
 mod migrate;
