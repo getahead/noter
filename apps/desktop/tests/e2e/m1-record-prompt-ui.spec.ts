@@ -219,11 +219,12 @@ test.describe("cpt-noter-seq-record-prompt-record-after-missed-prompt", () => {
     await expect(panel(page)).toBeVisible();
 
     await panel(page).hover();
-    await page.clock.fastForward(20_000);
+    // Let React apply the pointer changes before the clock reaches the timeout.
+    await page.clock.runFor(20_000);
     expect(await sent(page, "capture_dismiss_detection")).toEqual([]); // paused, no visible countdown
     await moveOutsidePanel(page);
-    await page.clock.fastForward(16_000);
-    expect(await sent(page, "capture_dismiss_detection")).toEqual([{ detection_id: TEAMS, reason: "timed_out" }]);
+    await page.clock.runFor(16_000);
+    await expect.poll(() => sent(page, "capture_dismiss_detection")).toEqual([{ detection_id: TEAMS, reason: "timed_out" }]);
     await expect(panel(page)).toHaveCount(0);
   });
 
@@ -234,11 +235,11 @@ test.describe("cpt-noter-seq-record-prompt-record-after-missed-prompt", () => {
     await panel(page).hover();
     await steer.change((w) => W.detect(w, W.APPS.zoom)); // the core re-sends: a new prompt (a new 15 s timer) with the pointer already on it
     await expect(panel(page)).toContainText("Zoom");
-    await page.clock.fastForward(20_000);
+    await page.clock.runFor(20_000);
     expect(await sent(page, "capture_dismiss_detection")).toEqual([]);
     await moveOutsidePanel(page);
-    await page.clock.fastForward(16_000);
-    expect(await sent(page, "capture_dismiss_detection")).toEqual([{ detection_id: `det_${W.APPS.zoom.bundle_id}`, reason: "timed_out" }]);
+    await page.clock.runFor(16_000);
+    await expect.poll(() => sent(page, "capture_dismiss_detection")).toEqual([{ detection_id: `det_${W.APPS.zoom.bundle_id}`, reason: "timed_out" }]);
   });
 
   test("UI — empty path: Prompt closed unanswered — Back from Don't Ask under the pointer starts a timer that stays paused", async ({ page }) => {
@@ -250,11 +251,11 @@ test.describe("cpt-noter-seq-record-prompt-record-after-missed-prompt", () => {
     await button(page, "Back").click();
     await expect(notNow(page)).toBeVisible();
     await notNow(page).hover();
-    await page.clock.fastForward(20_000);
+    await page.clock.runFor(20_000);
     expect(await sent(page, "capture_dismiss_detection")).toEqual([]);
     await moveOutsidePanel(page);
-    await page.clock.fastForward(16_000);
-    expect(await sent(page, "capture_dismiss_detection")).toEqual([{ detection_id: TEAMS, reason: "timed_out" }]);
+    await page.clock.runFor(16_000);
+    await expect.poll(() => sent(page, "capture_dismiss_detection")).toEqual([{ detection_id: TEAMS, reason: "timed_out" }]);
   });
 
   test("UI — empty path: Setup incomplete — no prompt is drawn", async ({ page }) => {
