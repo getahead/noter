@@ -459,6 +459,13 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "role review ratings",
         sql: include_str!("../migrations/0021_role_review_rating.sql"),
     },
+    // @cpt-dbtable:cpt-noter-dbtable-metrics:p1
+    Migration {
+        owner: "noter-core",
+        version: 22,
+        name: "metrics and roll-ups",
+        sql: include_str!("../migrations/0022_metrics.sql"),
+    },
 ];
 
 impl Core {
