@@ -48,6 +48,7 @@ mod settings;
 mod share;
 mod signin;
 mod speakers;
+mod storage_move;
 mod surfaces;
 #[cfg(feature = "harness")]
 pub mod testing;
@@ -488,7 +489,21 @@ impl Core {
             .models_dir
             .clone()
             .unwrap_or_else(|| data_dir.join("models"));
-        let media_root = models_dir.parent().unwrap_or(data_dir).to_path_buf();
+        let mut media_root = models_dir.parent().unwrap_or(data_dir).to_path_buf();
+        // A moved media root (storage_move) is the stored absolute path; the default text means
+        // the host's own folder, and a folder that is gone (an unplugged drive) falls back to it.
+        let stored = std::path::Path::new(&settings.general.storage_path);
+        if stored.is_absolute() {
+            if stored.is_dir() {
+                media_root = stored.to_path_buf();
+                deps.engine.set_container(media_root.clone());
+            } else {
+                let record =
+                    json!({ "level": "warn", "module": "storage", "code": "media_root_missing" });
+                let _ = log.write(object(record), deps.clock.now().0);
+            }
+        }
+        let models_dir = media_root.join("models");
         let mut downloads = models::Downloads::load(deps.models.manifest(), models_dir);
         downloads.select(first_run.stored.model_selection.as_deref());
         let engine =

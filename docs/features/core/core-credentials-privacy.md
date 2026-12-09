@@ -25,7 +25,7 @@ design: docs/DESIGN-core.md
   - [Sign in or reuse an existing account](#sign-in-or-reuse-an-existing-account)
   - [Bind agents, test and sign out](#bind-agents-test-and-sign-out)
   - [Read and export the egress audit](#read-and-export-the-egress-audit)
-  - [Move storage when Q4 permits it](#move-storage-when-q4-permits-it)
+  - [Move storage](#move-storage)
 - [3. Processes / Business Logic (CDSL)](#3-processes--business-logic-cdsl)
   - [Assemble availability and detect ended sessions](#assemble-availability-and-detect-ended-sessions)
   - [Check account eligibility and the runtime](#check-account-eligibility-and-the-runtime)
@@ -38,7 +38,7 @@ design: docs/DESIGN-core.md
   - [CLI sign-in without owning tokens](#cli-sign-in-without-owning-tokens)
   - [Logged binding and sign-out](#logged-binding-and-sign-out)
   - [Readable append-only audit](#readable-append-only-audit)
-  - [Conditional storage job](#conditional-storage-job)
+  - [Storage job](#storage-job)
 - [6. Acceptance Criteria](#6-acceptance-criteria)
 
 <!-- /toc -->
@@ -51,9 +51,9 @@ design: docs/DESIGN-core.md
 
 ### 1.1 Overview
 
-The credentials service verifies API keys into the Keychain, drives separate Claude and ChatGPT sign-ins through their CLIs and reports runtime availability. It binds selected agents with Undo, installs missing CLIs as jobs and serves the Privacy pane over the existing append-only audit log. `storage_move` stays draft and is available only if Q4 results in an unsandboxed engine.
+The credentials service verifies API keys into the Keychain, drives separate Claude and ChatGPT sign-ins through their CLIs and reports runtime availability. It binds selected agents with Undo, installs missing CLIs as jobs and serves the Privacy pane over the existing append-only audit log. `storage_move` moves the media folders to a local folder the user chooses, as a job (M4).
 
-> **ADR-0004 (21 Nov 2026, #998).** Ad-hoc signed releases dropped the engine's App Sandbox and the App Group, so the sandbox no longer blocks the move. `storage_move` still stays draft and returns `not_implemented` until a milestone schedules it.
+> **ADR-0004 (21 Nov 2026, #998).** Ad-hoc signed releases dropped the engine's App Sandbox and the App Group, so the sandbox no longer blocks the move. M4 implements it (G-5): movable are `audio/`, `models/` and `engine-io/`; `noter.db` and `logs/` stay in Application Support; the path is stored in `settings.general.storage_path` and read at boot as the media root; the switch restarts the engine on the new folder; a destination that already holds a non-empty movable folder is refused and a failed move removes what it copied.
 
 > **M3 decisions (Backend Teamlead, 7 Nov 2026).** `storage_move` returns `not_implemented`: Q4 was decided on 20 Oct (the app is unsandboxed, the engine sandboxed) and the move does not ship, so only `inst-storage-guard` is implemented and ticked; the other storage steps and the storage DoD stay `[ ]` with the note "Q4: does not ship", and the command is outside the E2E denominator (38 provable commands) (TL-29). There is no `agents` table before `core-agents` (M4): `account_bind_agents` rejects every agent id with `not_found`, and with an empty `agent_ids` writes `default_for_new_agents` into the account's non-secret metadata as one undoable change; the sign-out fallback and the provider-ended pause act on the three `RuntimeSettings` roles (`live_copilot`, `post_call`, `search_answers`), switching a `claude_account`/`chatgpt_account` role to the matching API-key runtime through the logged settings writer, or marking it unavailable in `AccountsView` when no usable key exists; the per-agent switch lands with `core-agents` (option A cross-reference, TL-30, TL-27). Reading the Claude plan from the CLI (Q8) needs a real signed-in CLI and is an owner-Mac item: M3 ships the test-request fallback for both providers and `inst-check-spike` stays `[ ]` without holding the box (TL-31). `noter_llm::AccountCli` (`status`, `login`, `cancel`, `logout`, `install`) is the seam for the pinned CLIs; the harness scripts it through `harness.world_set` and the `--clock` (five-minute deadline), and real-CLI sign-in, sign-out and install on the owner's Mac are owner-gated (TL-32). Secret accounts are named in 3 (TL-33): a locked Keychain is `keychain_locked`, never a plaintext fallback. No table is added (TL-34).
 
@@ -208,27 +208,27 @@ The decomposition assigns no new table here: account metadata uses existing sett
 4. [x] - `p1` - Stream matching metadata rows to Markdown or JSON in bounded batches; export no packet body, original redaction mapping, key or audio - `inst-audit-write`
 5. [x] - `p1` - Complete the file and **RETURN** `ExportResult`; do not change or erase audit rows as a side effect - `inst-audit-complete`
 
-### Move storage when Q4 permits it
+### Move storage
 
-Q4: does not ship (decided 20 Oct; TL-29). `storage_move` returns `not_implemented`; this flow stays open apart from `inst-storage-guard`.
+Delivered in M4 (G-5; ADR-0004 removed the sandbox block). The command stays Draft until the M4 freeze (G-21).
 
-- [ ] `p4` - **ID**: `cpt-noter-flow-core-credentials-privacy-storage`
+- [x] `p4` - **ID**: `cpt-noter-flow-core-credentials-privacy-storage`
 
 **Actor**: Primary user (Settings › General › Storage location)
 
 **Success Scenarios**:
-- In an unsandboxed-engine build, a selected local destination receives the movable data-folder contents as a job, and the effective path changes only after verification.
+- A selected local destination receives the movable data-folder contents as a job, and the effective path changes only after verification.
 
 **Error Scenarios**:
-- Sandboxed build: `not_implemented`, no move; cloud-synced destination: `storage_in_cloud_folder`; cancelled panel: `cancelled`; insufficient disk: `disk_full`.
+- Cloud-synced destination: `storage_in_cloud_folder`; cancelled panel: `cancelled`; insufficient disk: `disk_full`.
 
 **Steps**:
-1. [x] - `p1` - API: draft `storage_move { path }` from Settings; **IF** Q4 has not enabled an unsandboxed build, **RETURN** `not_implemented` - `inst-storage-guard`
-2. [ ] - `p1` - Resolve the supplied local path or native open-panel choice and reject iCloud Drive, Dropbox, invalid or inaccessible destinations - `inst-storage-path`
-3. [ ] - `p1` - Wait for capture and engine file users to be idle before moving audio, models and engine I/O; keep the effective source location until work completes - `inst-storage-idle`
-4. [ ] - `p1` - Enqueue the move job and **RETURN** `JobAccepted`; copy and verify into the destination without deleting the only valid source copy - `inst-storage-job`
-5. [ ] - `p1` - Switch the effective path through the logged settings writer only after verification; reopen engine paths, publish job completion and then clean up the old copy - `inst-storage-switch`
-6. [ ] - `p1` - **IF** copy or verification fails, keep the old path effective and report the job error; no partial path switch is reported as success - `inst-storage-failure`
+1. [x] - `p1` - API: draft `storage_move { path }` from Settings; with `path` null the core shows the native folder panel - `inst-storage-guard`
+2. [x] - `p1` - Resolve the supplied local path or native open-panel choice and reject iCloud Drive, Dropbox, invalid or inaccessible destinations - `inst-storage-path`
+3. [x] - `p1` - Hold the move while a call is live (the scheduler's capture guard), copy only at safe boundaries and take the capture lock for the switch; keep the effective source location until work completes - `inst-storage-idle`
+4. [x] - `p1` - Enqueue the move job and **RETURN** `JobAccepted`; copy and verify into the destination without deleting the only valid source copy - `inst-storage-job`
+5. [x] - `p1` - Switch the effective path through the logged settings writer only after verification; reopen engine paths, publish job completion and then clean up the old copy - `inst-storage-switch`
+6. [x] - `p1` - **IF** copy or verification fails, keep the old path effective and report the job error; no partial path switch is reported as success - `inst-storage-failure`
 
 ## 3. Processes / Business Logic (CDSL)
 
@@ -383,13 +383,11 @@ The system **MUST** page and export run, tool_result and lookup metadata by date
 - DB: `audit_log` (read only)
 - Entities: `AuditEntry`, `ExportResult`
 
-### Conditional storage job
+### Storage job
 
-Q4: does not ship (TL-29). The DoD stays open; only the `not_implemented` guard is delivered.
+- [x] `p4` - **ID**: `cpt-noter-dod-core-credentials-privacy-storage`
 
-- [ ] `p4` - **ID**: `cpt-noter-dod-core-credentials-privacy-storage`
-
-The system **MUST** keep `storage_move` draft and unavailable with a sandboxed engine. If Q4 enables it, the job accepts only local storage, waits for file users, verifies before switching and retains the old valid location on failure. This is conditional scope, not a decision to ship an unsandboxed engine.
+The system **MUST** accept only local storage in `storage_move`, hold the job while a call is live, verify the copy before switching and retain the old valid location on failure.
 
 **Implements**:
 - `cpt-noter-flow-core-credentials-privacy-storage`

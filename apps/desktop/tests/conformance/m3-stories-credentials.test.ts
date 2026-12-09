@@ -381,6 +381,7 @@ describe.skipIf(isFake)("cpt-noter-seq-settings-check-privacy on the real core (
     await control("cancel_next_save_panel");
     expect(refused(await s.core("settings").auditExport({ format: "json" })).code).toBe("cancelled");
     expect(await auditList()).toEqual(listed);
-    expect(refused(await s.core("settings").storageMove({ path: null })).code).toBe("not_implemented");
+    await control("cancel_next_save_panel");
+    expect(refused(await s.core("settings").storageMove({ path: null })).code).toBe("cancelled");
   });
 });
