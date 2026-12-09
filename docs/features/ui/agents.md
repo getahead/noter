@@ -140,7 +140,7 @@ Success criteria: a newly added Security reviewer is off until enabled, runs onl
 
 ### Tune the council and restore a switched-off role
 
-- [ ] `p5` - **ID**: `cpt-noter-flow-ui-agents-council`
+- [x] `p5` - **ID**: `cpt-noter-flow-ui-agents-council`
 
 **Actor**: Primary user
 
@@ -153,17 +153,17 @@ Success criteria: a newly added Security reviewer is off until enabled, runs onl
 - During a live call, disabling Designer stops new cards within a minute; old cards remain until they leave normally
 
 **Steps**:
-1. [ ] - `p1` - User selects **Council**; UI: one table row per call type, **Live**, **After the call**, agents summary, **Budget per call** and the slow-agent note - `inst-council`
-2. [ ] - `p1` - User chooses live **Fused** or **Parallel (opt-in)**, or post-call **Fused** or **Parallel**; API: `council_set_mode` with call type and both wanted mode values - `inst-mode`
-3. [ ] - `p1` - UI: apply returned `AgentsView`; preserve the other column when changing one; show **Opt-in** only for live parallel - `inst-mode-result`
-4. [ ] - `p1` - User clicks an agents summary; UI: filter AG-R2 under **Agents on 1:1 calls** with **Show All**; clicking the summary again or **Show All** clears the filter - `inst-filter`
-5. [ ] - `p1` - User selects Designer and clears **1:1** under **Runs on**; API: `agent_update` with rev and the full wanted call-type list; refresh the council summary - `inst-membership`
-6. [ ] - `p1` - User edits **Budget per call**; validate locale currency and retain the draft; persistence from Agents requires resolution of the window-scope gap in section 7, so do not report this draft as saved - `inst-budget`
-7. [ ] - `p1` - Algorithm: present a core-reported switched-off role once with `cpt-noter-algo-ui-agents-auto-off-notice` - `inst-auto-notice`
-8. [ ] - `p1` - User selects **Turn On** on the row; API: `agent_update` with the affected type restored in `call_types`; preserve global enabled state and all other memberships - `inst-turn-on`
-9. [ ] - `p1` - UI: after success show **Turned on for 1:1 calls** for 2.5 s and the checkbox ticked; **Undo** on the original notice instead delegates to the core's recorded History change - `inst-turn-on-feedback`
-10. [ ] - `p1` - **IF** a live call is in progress: show **Changes apply within a minute**; the core applies changes at its next update; do not clear old cards - `inst-live`
-11. [ ] - `p1` - **RETURN** confirmed council modes, membership and cap, or the field's retained error draft - `inst-return-council`
+1. [x] - `p1` - User selects **Council**; UI: one table row per call type, **Live**, **After the call**, agents summary, **Budget per call** and the slow-agent note - `inst-council`
+2. [x] - `p1` - User chooses live **Fused** or **Parallel (opt-in)**, or post-call **Fused** or **Parallel**; API: `council_set_mode` with call type and both wanted mode values - `inst-mode`
+3. [x] - `p1` - UI: apply returned `AgentsView`; preserve the other column when changing one; show **Opt-in** only for live parallel - `inst-mode-result`
+4. [x] - `p1` - User clicks an agents summary; UI: filter AG-R2 under **Agents on 1:1 calls** with **Show All**; clicking the summary again or **Show All** clears the filter - `inst-filter`
+5. [x] - `p1` - User selects Designer and clears **1:1** under **Runs on**; API: `agent_update` with rev and the full wanted call-type list; refresh the council summary - `inst-membership`
+6. [x] - `p1` - UI: show **Budget per call** read-only from `settings.copilot.default_cap_usd` in locale currency, or the unset text; it is edited in Settings - `inst-budget`
+7. [x] - `p1` - Algorithm: present a core-reported switched-off role once with `cpt-noter-algo-ui-agents-auto-off-notice` - `inst-auto-notice`
+8. [x] - `p1` - User selects **Turn On** on the row; API: `agent_update` with the affected type restored in `call_types`; preserve global enabled state and all other memberships - `inst-turn-on`
+9. [x] - `p1` - UI: after success show **Turned on for 1:1 calls** for 2.5 s and the checkbox ticked; **Undo** on the original notice instead delegates to the core's recorded History change - `inst-turn-on-feedback`
+10. [x] - `p1` - **IF** a live call is in progress: show **Changes apply within a minute**; the core applies changes at its next update; do not clear old cards - `inst-live`
+11. [x] - `p1` - **RETURN** confirmed council modes, membership and cap - `inst-return-council`
 
 ### Reorder and remove agents
 

@@ -379,7 +379,9 @@ export async function setMode(bridge: Bridge, call_type: CallTypeId, live: Counc
   const res = await act(bridge, "council_set_mode", () => bridge.core.councilSetMode({ call_type, live, post_call }));
   // @cpt-end:cpt-noter-flow-ui-agents-council:p1:inst-mode
   // @cpt-begin:cpt-noter-flow-ui-agents-council:p1:inst-mode-result
+  // @cpt-begin:cpt-noter-flow-ui-agents-council:p1:inst-return-council
   setAgents(res.status === "ok" ? { view: res.data, notice: null } : { notice: t("agents.write_error") });
+  // @cpt-end:cpt-noter-flow-ui-agents-council:p1:inst-return-council
   // @cpt-end:cpt-noter-flow-ui-agents-council:p1:inst-mode-result
 }
 

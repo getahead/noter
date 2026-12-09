@@ -76,3 +76,40 @@ test.describe("cpt-noter-component-screen-agents Agents states at wide", () => {
     await shot(page, "skill", "wide");
   });
 });
+
+// AC 10: dark, Increase Contrast and Reduce motion on the Council and an agent's Settings, with the switched-off notice
+// under Reduce motion (rows and banners change in place).
+const APPEARANCES = {
+  dark: { colorScheme: "dark", contrast: "no-preference" },
+  "light-contrast": { colorScheme: "light", contrast: "more" },
+  "dark-contrast": { colorScheme: "dark", contrast: "more" },
+} as const;
+
+for (const [name, media] of Object.entries(APPEARANCES)) {
+  test.describe(`cpt-noter-component-screen-agents Agents appearance ${name}`, () => {
+    test("council", async ({ page }) => {
+      await page.emulateMedia(media);
+      await agents(page, WIDTHS.wide);
+      await expect(page.getByRole("table", { name: "Council mode per call type" })).toBeVisible();
+      await shot(page, "council", `wide-${name}`);
+    });
+
+    test("agent settings", async ({ page }) => {
+      await page.emulateMedia(media);
+      await agents(page, WIDTHS.wide);
+      await pick(page, "Architect");
+      await expect(page.getByRole("tab", { name: "Settings" })).toBeVisible();
+      await shot(page, "agent", `wide-${name}`);
+    });
+  });
+}
+
+test("cpt-noter-component-screen-agents Agents with Reduce motion: the switched-off notice and row", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await agents(page, WIDTHS.wide, (w) => {
+    W.idle(w);
+    w.agents.agents.find((a) => a.id === "agt_designer")!.status = { type: "switched_off", call_type: "one_on_one", after_calls: 10, dismissed_pct: 82, change_id: null, acknowledged: false };
+  });
+  await expect(page.getByText("Designer switched itself off for 1:1 calls")).toBeVisible();
+  await shot(page, "switched-off", "wide-reduce-motion");
+});
