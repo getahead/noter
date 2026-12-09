@@ -165,10 +165,10 @@ Backend presentation tests use scripted engine and runtime seams; native focus, 
 **Steps**:
 1. [x] - `p1` - API: `copilot_catch_up { call_id }` or `copilot_ask_about_call { call_id, question }`; validate live call, nonempty question, flag, effective mode, mute and budget - `inst-request-validate`
 2. [x] - `p1` - Mark the request solicited and add it to the single-tick scheduler; **RETURN** `Ack` at once - `inst-request-ack`
-3. [ ] - `p1` - **IF** Catch-up, prepare a Catch-up card from the last confirmed lines while the summary is pending; use the last minute for its short summary and the current question - `inst-request-placeholder`
+3. [x] - `p1` - **IF** Catch-up, prepare a Catch-up card from the last confirmed lines while the summary is pending; use the last minute for its short summary and the current question - `inst-request-placeholder`
 4. [x] - `p1` - Build scoped context and run the tick with the user's trigger; a solicited request bypasses the unsolicited 45 s rate and 12 s drop rules - `inst-request-tick`
 5. [ ] - `p1` - Stream the first line and later complete body and provenance as Added then Updated; Ask includes the question first and resolves cited segment ids to this call's spans - `inst-request-stream`
-6. [ ] - `p1` - **IF** the stack is held, queue the result until release; never remove the held card to make room - `inst-request-held`
+6. [x] - `p1` - **IF** the stack is held, queue the result until release; never remove the held card to make room - `inst-request-held`
 
 ### Mute, resume and raise the budget
 

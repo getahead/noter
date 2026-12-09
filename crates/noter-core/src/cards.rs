@@ -141,6 +141,8 @@ struct Stack {
     queue: Vec<(CardId, Option<i64>)>,
     last: Option<(CardId, Undoable, i64)>,
     last_unsolicited: Option<i64>,
+    /// The Catch-up card shown from confirmed lines while its summary is written.
+    pending_catch_up: Option<CardId>,
     recent: Vec<Recent>,
     /// Shown times the core stamped, for the hook once the lock is released.
     stamped: Vec<(CardId, i64)>,
@@ -157,6 +159,7 @@ impl Stack {
             queue: Vec::new(),
             last: None,
             last_unsolicited: None,
+            pending_catch_up: None,
             recent: Vec::new(),
             stamped: Vec::new(),
         }
@@ -740,6 +743,14 @@ impl Core {
         kept.sort_by_key(|(c, _)| uncited(&c.provenance));
         // @cpt-end:cpt-noter-algo-core-copilot-rank:p1:inst-rank-order
         for (c, merged) in kept {
+            if tick.solicited && c.kind == CardKind::CatchUp {
+                if let Some(view) =
+                    self.complete_catch_up(call_id, stack, tick, &c, &merged, now)?
+                {
+                    out.admitted.push(view);
+                    continue;
+                }
+            }
             let id = CardId::new(format!("card_{}", ulid::Ulid::generate()));
             let trigger_at = tick.trigger_at.0;
             // @cpt-begin:cpt-noter-algo-core-copilot-rank:p1:inst-rank-path
@@ -785,6 +796,145 @@ impl Core {
         // @cpt-begin:cpt-noter-algo-core-copilot-rank:p1:inst-rank-return
         Ok(out)
         // @cpt-end:cpt-noter-algo-core-copilot-rank:p1:inst-rank-return
+    }
+
+    /// Shows the Catch-up card from the last confirmed lines while its summary is written:
+    /// `Added` now (queued behind a held card), completed in place by [`Self::complete_catch_up`].
+    // @cpt-begin:cpt-noter-flow-core-copilot-solicited:p1:inst-request-placeholder
+    pub(crate) fn open_catch_up(
+        &self,
+        call_id: &CallId,
+        agent: AgentRef,
+        lines: &[String],
+        lang: Lang,
+    ) -> Result<(), CoreError> {
+        let Some(last) = lines.last() else {
+            return Ok(());
+        };
+        self.copilot_on()?;
+        let mut stacks = self.stacks();
+        let (_, live) = self.call_live(call_id)?.ok_or_else(not_found)?;
+        if !live {
+            return Ok(());
+        }
+        let now = self.deps.clock.now().0;
+        let stack = self.live_stack(&mut stacks, call_id);
+        if stack.pending_catch_up.is_some() {
+            return Ok(());
+        }
+        let id = CardId::new(format!("card_{}", ulid::Ulid::generate()));
+        let first: String = last.chars().take(TITLE_MAX).collect();
+        let candidate = TickCandidate {
+            kind: CardKind::CatchUp,
+            agent,
+            title: first,
+            body: Some(lines.join(" ")),
+            provenance: None,
+            confidence: 1.0,
+            lang,
+            embedding: None,
+            llm_run_id: None,
+        };
+        let tick = TickInfo {
+            tick_id: format!("catch_up_{}", id.as_str()),
+            solicited: true,
+            trigger_at: TimestampMs(now),
+        };
+        // @cpt-begin:cpt-noter-flow-core-copilot-solicited:p1:inst-request-held
+        let queued = !stack.held.is_empty();
+        let state = if queued { "queued" } else { "streaming" };
+        self.insert_card(call_id, &id, (&candidate, &[]), &tick, state, false, now)?;
+        stack.pending_catch_up = Some(id.clone());
+        if queued {
+            stack.queue.push((id, None));
+        } else if let Some(number) = self.place_card(call_id, stack, &id) {
+            let card = CardView {
+                number: Some(number),
+                ..self.card_view(Some(stack), &id)?
+            };
+            self.send_card(call_id, CardEvent::Added { card });
+        }
+        // @cpt-end:cpt-noter-flow-core-copilot-solicited:p1:inst-request-held
+        self.finish_cards(call_id, stacks);
+        Ok(())
+    }
+    // @cpt-end:cpt-noter-flow-core-copilot-solicited:p1:inst-request-placeholder
+
+    /// The summary replaces the placeholder's lines in place: `Updated`, or just stored while
+    /// the card still waits in the held queue. `None` when no placeholder is waiting.
+    fn complete_catch_up(
+        &self,
+        call_id: &CallId,
+        stack: &mut Stack,
+        tick: &TickInfo,
+        c: &TickCandidate,
+        merged: &[AgentRef],
+        now: i64,
+    ) -> Result<Option<CardView>, CoreError> {
+        let Some(id) = stack.pending_catch_up.take() else {
+            return Ok(None);
+        };
+        let provenance = c
+            .provenance
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(internal)?;
+        self.update_card(
+            "UPDATE cards SET agent_id = ?2, agent = ?3, title = ?4, body = ?5, provenance = ?6,
+             merged_agents = ?7, llm_run_id = ?8, tick_id = ?9 WHERE id = ?1",
+            vec![
+                json!(id.as_str()),
+                json!(c.agent.id.as_str()),
+                json!(serde_json::to_string(&c.agent).map_err(internal)?),
+                json!(c.title),
+                json!(c.body),
+                json!(provenance),
+                json!(serde_json::to_string(merged).map_err(internal)?),
+                json!(c.llm_run_id.as_ref().map(|r| r.as_str())),
+                json!(tick.tick_id),
+            ],
+        )?;
+        stack.recent.push(Recent {
+            id: id.clone(),
+            agent: c.agent.id.clone(),
+            title: normalized(&c.title),
+            embedding: c.embedding.clone(),
+            at: now,
+        });
+        if stack.queue.iter().any(|(q, _)| *q == id) {
+            return Ok(Some(self.card_view(Some(stack), &id)?));
+        }
+        if stack.number(&id).is_none() {
+            return Ok(None);
+        }
+        self.update_card(
+            "UPDATE cards SET state = 'shown' WHERE id = ?1",
+            vec![json!(id.as_str())],
+        )?;
+        if self.stamp_shown(&id, now)? {
+            stack.stamped.push((id.clone(), now));
+        }
+        stack.deadlines.insert(id.clone(), now + DISPLAY_MS);
+        self.arm_card_timer(call_id, now + DISPLAY_MS);
+        let full = self.card_view(Some(stack), &id)?;
+        self.send_card(call_id, CardEvent::Updated { card: full.clone() });
+        Ok(Some(full))
+    }
+
+    /// The solicited tick ended without a summary: the placeholder goes, as an expired card.
+    pub(crate) fn abandon_catch_up(&self, call_id: &CallId) -> Result<(), CoreError> {
+        let mut stacks = self.stacks();
+        let Some(stack) = stacks.get_mut(call_id.as_str()) else {
+            return Ok(());
+        };
+        let Some(id) = stack.pending_catch_up.take() else {
+            return Ok(());
+        };
+        stack.queue.retain(|(q, _)| *q != id);
+        self.expire_card(call_id, stack, &id, ExpiryReason::Timeout)?;
+        self.finish_cards(call_id, stacks);
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
