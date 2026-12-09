@@ -20,14 +20,15 @@ final class MenuBarTests: NoterTestCase {
         other.activate()
         hotkey("2")
         XCTAssertTrue(unmute.exists, "the typed card shortcut leaves the copilot muted")
-        openMenu().children(matching: .menuItem).matching(identifier: "Unmute").firstMatch.click()
+        clickKeepingFocus(unmute)
         XCTAssertTrue(unmute.waitForNonExistence(timeout: 5))
         XCTAssertTrue(legend.waitForExistence(timeout: 5), "Unmute restores the shortcut legend")
         XCTAssertTrue(card.waitForExistence(timeout: 5), "the shortcut left the same card intact while muted")
+        other.activate()
         hotkey("2")
         XCTAssertTrue(pinnedCardTwoAnnouncement.waitForExistence(timeout: 5), "the restored shortcut pins card 2")
         XCTAssertTrue(card.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(recordingLine(in: openMenu()).exists, "recording continued through the mute")
+        XCTAssertTrue(statusItem.label.hasPrefix("Noter, recording"), "recording continued through the mute")
     }
 
     func test_cpt_noter_seq_menu_bar_control_recording__main_window_close_reopen_keeps_running_and_size() {
