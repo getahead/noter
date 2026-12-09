@@ -502,21 +502,64 @@ impl Core {
     /// harness and the tests.
     pub fn open(data_dir: &Path, deps: CoreDeps) -> Result<Core, BootError> {
         let log = log::Logger::open(data_dir).map_err(BootError::Io)?;
-        let store = match Store::open(
-            &data_dir.join("noter.db"),
-            &[
-                noter_db::MIGRATIONS,
-                MIGRATIONS,
-                noter_handoff::MIGRATIONS,
-                noter_knowledge::MIGRATIONS,
-                noter_retrieval::MIGRATIONS,
-            ],
-        ) {
+        let db = data_dir.join("noter.db");
+        let open_store = || {
+            Store::open(
+                &db,
+                &[
+                    noter_db::MIGRATIONS,
+                    MIGRATIONS,
+                    noter_handoff::MIGRATIONS,
+                    noter_knowledge::MIGRATIONS,
+                    noter_retrieval::MIGRATIONS,
+                ],
+            )
+        };
+        let note = |code: &str| {
+            let record = json!({ "level": "error", "module": "storage", "code": code });
+            let _ = log.write(object(record), deps.clock.now().0);
+        };
+        // The nightly full check found what the quick check at start cannot: restore at this start.
+        let flagged = data_dir.join(maintenance::INTEGRITY_FAILED).exists();
+        let opened = match open_store() {
+            Ok(store) if flagged => {
+                drop(store);
+                Err(OpenError::Corrupt(
+                    "the nightly integrity check failed".into(),
+                ))
+            }
+            other => other,
+        };
+        let opened = match opened {
+            Err(OpenError::Corrupt(why)) => {
+                note("corrupt");
+                // The newest passing backup replaces it; the corrupt file stays beside it.
+                match noter_db::backup::recover(&db, &data_dir.join("backups"), deps.clock.now().0)
+                {
+                    Ok(_) => {
+                        note("restored_from_backup");
+                        let _ = std::fs::remove_file(data_dir.join(maintenance::INTEGRITY_FAILED));
+                        open_store()
+                    }
+                    Err(_) => {
+                        note("no_backup_passes");
+                        // A flagged but openable database keeps running; the failed check stays visible.
+                        if flagged {
+                            open_store()
+                        } else {
+                            Err(OpenError::Corrupt(why))
+                        }
+                    }
+                }
+            }
+            // @cpt-begin:cpt-noter-algo-core-maintenance-recover:p1:inst-recover-healthy
+            other => other,
+            // @cpt-end:cpt-noter-algo-core-maintenance-recover:p1:inst-recover-healthy
+        };
+        let store = match opened {
             Ok(store) => Arc::new(store),
             Err(e) => {
-                let record =
-                    json!({ "level": "error", "module": "storage", "code": open_error_kind(&e) });
-                let _ = log.write(object(record), deps.clock.now().0);
+                note(open_error_kind(&e));
                 return Err(BootError::Store(e));
             }
         };

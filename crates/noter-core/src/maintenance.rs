@@ -13,6 +13,9 @@ use crate::Core;
 /// Where verified snapshots live, beside `noter.db`.
 const BACKUPS: &str = "backups";
 
+/// Left by a failed nightly check: the next start restores from the newest passing backup.
+pub(crate) const INTEGRITY_FAILED: &str = "integrity-failed";
+
 fn count(label: &str, n: u32) -> CountEntry {
     CountEntry {
         label: label.into(),
@@ -78,8 +81,14 @@ impl JobHandler for IntegrityJob {
             };
             ctx.checkpoint().await?;
             let store = core.store.clone();
-            // Repair from a backup is recovery's (M-4): this run only reports.
-            blocking(move || store.integrity_check()).await
+            // The repair is recovery's, at the next start: a database in use is not swapped.
+            let flag = core.data_dir.join(INTEGRITY_FAILED);
+            blocking(move || {
+                store.integrity_check().inspect_err(|_| {
+                    let _ = std::fs::write(&flag, b"");
+                })
+            })
+            .await
         })
     }
 }
