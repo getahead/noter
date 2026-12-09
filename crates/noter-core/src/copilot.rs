@@ -146,36 +146,53 @@ fn card_kind(kind: CandidateKind) -> CardKind {
     }
 }
 
-/// A candidate's provenance from the evidence it cites: this call's lines as one span, else the
-/// first cited fact's source; a model guess, or nothing resolvable, is `None`.
+/// A candidate's provenance by its kind: Ask, Pin and Catch-up cite this call (the lines they
+/// cite, else the whole window), Context a past call and its span, and an Answer the source it
+/// cites; a model guess, or nothing resolvable, is `None` (shown as Model guess, unverified).
 // @cpt-begin:cpt-noter-algo-core-copilot-tick:p1:inst-tick-schema
 fn source_of(c: &CardCandidate, live: &Live) -> Option<noter_protocol::Provenance> {
-    if c.source == SourceKindHint::ModelGuess {
-        return None;
-    }
-    let cited: Vec<&SegmentView> = (live.lines.iter())
-        .filter(|l| c.evidence_segment_ids.contains(&l.id))
-        .collect();
-    if let (Some(first), Some(last)) = (
-        cited.iter().map(|l| l.t0_ms).min(),
-        cited.iter().map(|l| l.t1_ms).max(),
-    ) {
-        return Some(noter_protocol::Provenance::ThisCall {
+    provenance_of(c, &live.lines, &live.facts, &live.call_id)
+}
+
+fn provenance_of(
+    c: &CardCandidate,
+    lines: &[SegmentView],
+    facts: &[Fact],
+    call_id: &CallId,
+) -> Option<noter_protocol::Provenance> {
+    use noter_protocol::Provenance;
+    let this_call = |lines: Vec<&SegmentView>| {
+        let t0_ms = lines.iter().map(|l| l.t0_ms).min()?;
+        let t1_ms = lines.iter().map(|l| l.t1_ms).max()?;
+        Some(Provenance::ThisCall {
             span: TimeSpan {
-                call_id: live.call_id.clone(),
+                call_id: call_id.clone(),
                 channel: None,
-                t0_ms: first,
-                t1_ms: last,
+                t0_ms,
+                t1_ms,
             },
-        });
-    }
-    let ids = c.evidence_chunk_ids.iter().map(|i| i.as_str());
-    let ids: Vec<&str> = ids
+        })
+    };
+    let cited_lines = || -> Vec<&SegmentView> {
+        let cited = |l: &&SegmentView| c.evidence_segment_ids.contains(&l.id);
+        lines.iter().filter(cited).collect()
+    };
+    let ids: Vec<&str> = (c.evidence_chunk_ids.iter().map(|i| i.as_str()))
         .chain(c.evidence_segment_ids.iter().map(|i| i.as_str()))
         .collect();
-    (live.facts.iter())
-        .find(|f| ids.contains(&f.id.as_str()))
-        .and_then(|f| f.source.clone())
+    let cited_facts = || facts.iter().filter(|f| ids.contains(&f.id.as_str()));
+    match c.kind {
+        CandidateKind::Ask | CandidateKind::Pin | CandidateKind::CatchUp => {
+            this_call(cited_lines()).or_else(|| this_call(lines.iter().collect()))
+        }
+        CandidateKind::Context => cited_facts()
+            .filter_map(|f| f.source.clone())
+            .find(|p| matches!(p, Provenance::PastCall { .. })),
+        CandidateKind::Answer if c.source == SourceKindHint::ModelGuess => None,
+        CandidateKind::Answer => {
+            this_call(cited_lines()).or_else(|| cited_facts().find_map(|f| f.source.clone()))
+        }
+    }
 }
 // @cpt-end:cpt-noter-algo-core-copilot-tick:p1:inst-tick-schema
 
@@ -1637,4 +1654,143 @@ struct Ran {
     solicited: bool,
     session: Option<SessionId>,
     outcomes: Vec<(Option<AgentId>, RunOutcome)>,
+}
+
+#[cfg(test)]
+mod provenance_tests {
+    use super::*;
+    use noter_protocol::model::transcript::SpeakerRef;
+    use noter_protocol::model::transcript::{SegmentState, TranscriptPass};
+    use noter_protocol::{CallRef, Provenance, SpeakerId};
+
+    fn line(id: &str, t0: u32, t1: u32) -> SegmentView {
+        SegmentView {
+            id: SegmentId::new(id),
+            call_id: CallId::new("call_now"),
+            channel: AudioChannel::Sys,
+            speaker: SpeakerRef {
+                speaker_id: SpeakerId::new("spk_0"),
+                label: SpeakerLabel::You,
+            },
+            crosstalk_with: vec![],
+            t0_ms: OffsetMs(t0),
+            t1_ms: OffsetMs(t1),
+            text: "text".into(),
+            lang: Lang::En,
+            lang_p: 0.9,
+            confidence: 0.9,
+            state: SegmentState::Confirmed,
+            pass: TranscriptPass::Live,
+            corrections: vec![],
+        }
+    }
+
+    fn candidate(kind: CandidateKind, source: SourceKindHint, evidence: &[&str]) -> CardCandidate {
+        CardCandidate {
+            agent: "agt_pm".into(),
+            kind,
+            title: "t".into(),
+            body: None,
+            source,
+            evidence_segment_ids: evidence.iter().map(|e| SegmentId::new(*e)).collect(),
+            evidence_chunk_ids: vec![],
+            jira_key: None,
+            confidence: 0.8,
+            reason: "r".into(),
+            lang: Lang::En,
+        }
+    }
+
+    fn past() -> Provenance {
+        Provenance::PastCall {
+            call: CallRef {
+                id: CallId::new("call_old"),
+                title: "Old".into(),
+                started_at: TimestampMs(1),
+                call_type: CallTypeId("ct_planning".into()),
+            },
+            span: TimeSpan {
+                call_id: CallId::new("call_old"),
+                channel: None,
+                t0_ms: OffsetMs(5),
+                t1_ms: OffsetMs(9),
+            },
+        }
+    }
+
+    fn fact(id: &str, source: Option<Provenance>) -> Fact {
+        Fact {
+            id: id.into(),
+            text: "fact".into(),
+            source,
+        }
+    }
+
+    fn resolve(c: &CardCandidate, facts: &[Fact]) -> Option<Provenance> {
+        let lines = [line("s1", 1_000, 2_000), line("s2", 3_000, 4_000)];
+        provenance_of(c, &lines, facts, &CallId::new("call_now"))
+    }
+
+    fn this_call(t0: u32, t1: u32) -> Option<Provenance> {
+        Some(Provenance::ThisCall {
+            span: TimeSpan {
+                call_id: CallId::new("call_now"),
+                channel: None,
+                t0_ms: OffsetMs(t0),
+                t1_ms: OffsetMs(t1),
+            },
+        })
+    }
+
+    #[test]
+    fn ask_pin_and_catch_up_cite_this_call_even_without_a_resolvable_id() {
+        for kind in [
+            CandidateKind::Ask,
+            CandidateKind::Pin,
+            CandidateKind::CatchUp,
+        ] {
+            let cited = candidate(kind, SourceKindHint::ThisCall, &["s2"]);
+            assert_eq!(resolve(&cited, &[]), this_call(3_000, 4_000));
+            let unresolved = candidate(kind, SourceKindHint::ModelGuess, &["trigger"]);
+            assert_eq!(resolve(&unresolved, &[]), this_call(1_000, 4_000));
+        }
+    }
+
+    #[test]
+    fn context_cites_a_past_call_and_nothing_else() {
+        let c = candidate(
+            CandidateKind::Context,
+            SourceKindHint::PastCall,
+            &["chunk_1"],
+        );
+        let facts = [fact("chunk_1", Some(past()))];
+        assert_eq!(resolve(&c, &facts), Some(past()));
+        let from_this_call = candidate(CandidateKind::Context, SourceKindHint::ThisCall, &["s1"]);
+        assert_eq!(resolve(&from_this_call, &facts), None);
+    }
+
+    #[test]
+    fn an_answer_cites_a_source_or_is_a_model_guess() {
+        let facts = [fact("chunk_1", Some(past())), fact("carried", None)];
+        let sourced = candidate(
+            CandidateKind::Answer,
+            SourceKindHint::Document,
+            &["chunk_1"],
+        );
+        assert_eq!(resolve(&sourced, &facts), Some(past()));
+        let this_call_line = candidate(CandidateKind::Answer, SourceKindHint::ThisCall, &["s1"]);
+        assert_eq!(resolve(&this_call_line, &facts), this_call(1_000, 2_000));
+        let guess = candidate(
+            CandidateKind::Answer,
+            SourceKindHint::ModelGuess,
+            &["chunk_1"],
+        );
+        assert_eq!(resolve(&guess, &facts), None);
+        let carried = candidate(
+            CandidateKind::Answer,
+            SourceKindHint::Document,
+            &["carried"],
+        );
+        assert_eq!(resolve(&carried, &facts), None);
+    }
 }

@@ -728,6 +728,40 @@ async fn admission_filters_confidence_shape_duplicates_and_ranks_cited_first() {
     );
 }
 
+// @cpt-begin:cpt-noter-algo-core-copilot-rank:p1:inst-rank-filter
+// @cpt-begin:cpt-noter-algo-core-copilot-rank:p1:inst-rank-publish
+// @cpt-begin:cpt-noter-algo-core-copilot-rank:p1:inst-rank-return
+#[tokio::test]
+async fn a_duplicate_is_rejected_for_ten_minutes_and_a_card_is_a_first_line_then_complete() {
+    let w = world(true);
+    let (_, seen) = subscribe(&w).await;
+    let mut first = cand("agt_a", "Who owns rollout");
+    first.body = Some("Dana.".into());
+    let out = w.admit(vec![first]);
+    // The first line goes out alone; body and provenance follow, never batched.
+    match take(&seen).as_slice() {
+        [CardEvent::Added { card: line }, CardEvent::Updated { card: full }] => {
+            assert!(line.body.is_none() && line.provenance.is_none());
+            assert!(full.body.is_some() && full.provenance.is_some());
+        }
+        other => panic!("expected Added then Updated: {other:?}"),
+    }
+    // The card rows carry the tick and the run that produced them.
+    let id = out.admitted[0].id.as_str();
+    let sql = |col: &str| format!("SELECT {col} FROM cards WHERE id = '{id}'");
+    assert_eq!(w.text(&sql("tick_id")), Some("tick_1".into()));
+    assert_eq!(w.text(&sql("llm_run_id")), Some("run_1".into()));
+    w.advance(600_000);
+    let same = w.admit(vec![cand("agt_a", "Who owns rollout")]);
+    assert_eq!(same.dropped[0].1, DropReason::Duplicate, "at 10 minutes");
+    w.advance(1);
+    let later = w.admit(vec![cand("agt_a", "Who owns rollout")]);
+    assert_eq!(later.admitted.len(), 1, "after 10 minutes");
+}
+// @cpt-end:cpt-noter-algo-core-copilot-rank:p1:inst-rank-return
+// @cpt-end:cpt-noter-algo-core-copilot-rank:p1:inst-rank-publish
+// @cpt-end:cpt-noter-algo-core-copilot-rank:p1:inst-rank-filter
+
 #[tokio::test]
 async fn unsolicited_cards_obey_the_45_second_rate_and_the_12_second_answer_window() {
     let w = world(true);
