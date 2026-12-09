@@ -174,9 +174,11 @@ impl<'a> TickTrace<'a> {
     }
 
     /// How the tick ended: `complete`, `late`, `skipped`, `cancelled`, `failed` or `dropped`.
+    // @cpt-begin:cpt-noter-algo-core-metrics-performance-record:p1:inst-record-outcome
     pub(crate) fn outcome(&mut self, outcome: &'static str) {
         self.outcome = outcome;
     }
+    // @cpt-end:cpt-noter-algo-core-metrics-performance-record:p1:inst-record-outcome
 }
 
 impl Drop for TickTrace<'_> {
@@ -193,7 +195,10 @@ impl Drop for TickTrace<'_> {
         end.call_id = Some(self.call_id.clone());
         end.tick_id = Some(self.tick_id.clone());
         rows.push(end);
+        // @cpt-begin:cpt-noter-algo-core-metrics-performance-record:p1:inst-record-return
+        // The rows are the persisted observations; a tick without a stage row shows its gap.
         self.core.record_metrics(rows);
+        // @cpt-end:cpt-noter-algo-core-metrics-performance-record:p1:inst-record-return
     }
 }
 
@@ -257,6 +262,37 @@ impl Core {
         self.record_metrics(vec![row]);
     }
     // @cpt-end:cpt-noter-algo-core-metrics-performance-record:p1:inst-record-shown
+
+    /// Retrieval/search latency and outputs-ready latency: elapsed time, with the call when there
+    /// is one. Job durations, usage, tokens and API-key cost stay in `job_runs` and `llm_runs`,
+    /// where their correlations already are.
+    // @cpt-begin:cpt-noter-algo-core-metrics-performance-record:p1:inst-record-other
+    pub(crate) fn metrics_elapsed(
+        &self,
+        name: &'static str,
+        component: &'static str,
+        ms: f64,
+        call_id: Option<&CallId>,
+    ) {
+        let mut row = Row::new(self.deps.clock.now().0, name, "", component, ms, "ms");
+        row.call_id = call_id.cloned();
+        self.record_metrics(vec![row]);
+    }
+
+    /// The call's outputs became ready: the time since the call ended.
+    pub(crate) fn metrics_outputs_ready(&self, call_id: &CallId) {
+        let id = call_id.as_str().to_string();
+        let ended = self.store().read(move |c| {
+            c.query_row("SELECT ended_at FROM calls WHERE id = ?1", [&id], |r| {
+                r.get::<_, Option<i64>>(0)
+            })
+        });
+        if let Ok(Some(ended)) = ended {
+            let ms = (self.deps.clock.now().0 - ended).max(0) as f64;
+            self.metrics_elapsed("outputs_ready", "postcall", ms, Some(call_id));
+        }
+    }
+    // @cpt-end:cpt-noter-algo-core-metrics-performance-record:p1:inst-record-other
 
     /// A hypothesis or confirmed-text lag, measured from engine timestamps. It waits in memory;
     /// `flush` is false on the hypothesis path, which never touches the database.

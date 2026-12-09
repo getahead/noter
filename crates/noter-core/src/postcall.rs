@@ -1445,6 +1445,9 @@ impl Core {
                 .await?;
             self.publish_call_row(call);
         }
+        if status == OutputsStatus::Ready {
+            self.metrics_outputs_ready(call);
+        }
         self.write_files(call);
         // @cpt-begin:cpt-noter-flow-core-postcall-write:p1:inst-write-notify
         self.notify_outputs(call, status);
