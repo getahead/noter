@@ -3656,5 +3656,43 @@ async fn an_unknown_scenario_is_refused_by_name() {
         .call("main", "harness.scenario", json!({ "name": "nope" }))
         .await;
     assert_eq!(answer["error"]["code"], "invalid_input", "{answer}");
+
+// Seeding people replaces the rows a call's participants point at, so a world_set that changes a
+// person must leave every call with the participants it had (#1447).
+#[tokio::test]
+async fn world_set_that_changes_a_person_keeps_the_participants_of_every_call() {
+    let mut r = start().await;
+    let chips = |page: &Value| {
+        let rows = page["rows"].as_array().unwrap().iter();
+        rows.map(|c| (c["id"].clone(), c["participants"].clone()))
+            .collect::<Vec<_>>()
+    };
+    let list = json!({ "filter": {}, "sort": "newest", "page": { "limit": 500 } });
+    let before = chips(&r.ok("main", "calls_list", list.clone()).await);
+    assert!(
+        before
+            .iter()
+            .any(|(_, p)| p.as_array().is_some_and(|p| p.len() > 1)),
+        "the fixture has calls with several participants: {before:?}"
+    );
+    let mut world = r.ok("main", "harness.world_get", json!({})).await;
+    let person = world["people"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|p| p["you"] != true)
+        .unwrap();
+    world["people"][person]["role"] = json!("Changed by the world");
+    r.ok("main", "harness.world_set", json!({ "world": world }))
+        .await;
+    let after = chips(&r.ok("main", "calls_list", list).await);
+    assert_eq!(before.len(), after.len());
+    for ((id, was), (_, now)) in before.iter().zip(&after) {
+        assert_eq!(
+            was.as_array().map(Vec::len),
+            now.as_array().map(Vec::len),
+            "{id}"
+        );
+    }
     r.finish().await;
 }

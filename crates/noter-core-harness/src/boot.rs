@@ -1076,7 +1076,9 @@ impl Harness {
             }
             details
         };
-        if !topics_only && accepted["people"] != wanted["people"] {
+        // Seeding people replaces the rows a call's participants point at, so the calls follow.
+        let people_seeded = !topics_only && accepted["people"] != wanted["people"];
+        if people_seeded {
             self.seed_people(&wanted)?;
         }
         // A world read echoes the core's current projections. Reseeding on an unrelated
@@ -1084,7 +1086,8 @@ impl Harness {
         let changed = |key| wanted[key] != current[key] && wanted[key] != accepted[key];
         let calls = call_rows(&wanted);
         let details = call_details(&wanted);
-        if (calls != call_rows(&current) && calls != call_rows(&accepted))
+        if people_seeded
+            || (calls != call_rows(&current) && calls != call_rows(&accepted))
             || (details != call_details(&current) && details != call_details(&accepted))
             || ["transcripts", "items", "outputs"].into_iter().any(changed)
         {
