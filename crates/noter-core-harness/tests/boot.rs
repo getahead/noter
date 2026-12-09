@@ -545,6 +545,11 @@ async fn world_set_holds_card_keys_for_another_app_and_lets_them_go() {
         snap["copilot"]["card_keys"]["conflicts"],
         json!(["Ctrl+Alt+Super+3"])
     );
+    let press = json!({"call_id": "call_live", "key": 3});
+    assert_eq!(
+        r.ok("main", "harness.card_key", press.clone()).await,
+        Value::Null
+    );
 
     let mut world = r.ok("main", "harness.world_get", json!({})).await;
     world["copilot"]["card_keys"]["conflicts"] = json!([]);
@@ -555,6 +560,72 @@ async fn world_set_holds_card_keys_for_another_app_and_lets_them_go() {
     assert_eq!(status(&events), Some(json!([])));
     let snap = r.ok("call-screen", "app_snapshot", json!({})).await;
     assert_eq!(snap["copilot"]["card_keys"]["conflicts"], json!([]));
+    assert_eq!(
+        r.ok("main", "harness.card_key", press).await["outcome"],
+        "pinned"
+    );
+    r.finish().await;
+}
+
+// cpt-noter-seq-floating-panel-display-unplugged: the live clock can advance while the test
+// reads and changes the displays.
+#[tokio::test]
+async fn changing_displays_keeps_the_live_cards_and_their_numbers() {
+    let mut r = start().await;
+    let args = json!({"call_id": "call_live"});
+    let before = r
+        .channel("call-screen", "cards_subscribe", args.clone())
+        .await;
+    let numbered = |snap: &Value| {
+        snap["visible"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|card| (card["number"].clone(), card["id"].clone()))
+            .collect::<Vec<_>>()
+    };
+    let expected = numbered(&before);
+    assert!(expected.iter().any(|(number, _)| *number == json!(2)));
+
+    r.ok("main", "harness.advance_clock", json!({"ms": 1000}))
+        .await;
+    let mut world = r.ok("main", "harness.world_get", json!({})).await;
+    let displays = world["app"]["environment"]["displays"]
+        .as_array_mut()
+        .unwrap();
+    assert!(displays.len() > 1);
+    displays.retain(|display| display["is_main"] == true);
+    r.ok("main", "harness.advance_clock", json!({"ms": 1000}))
+        .await;
+    r.ok("main", "harness.world_set", json!({"world": world}))
+        .await;
+    let after = r.channel("call-screen", "cards_subscribe", args).await;
+    assert_eq!(numbered(&after), expected);
+    r.finish().await;
+}
+
+#[tokio::test]
+async fn a_card_key_only_reaches_a_chord_the_core_registered() {
+    let mut r = start().await;
+    let dismiss = json!({"call_id": "call_live", "key": 2, "dismiss": true});
+    assert_eq!(
+        r.ok("main", "harness.card_key", dismiss.clone()).await,
+        Value::Null
+    );
+
+    let settings = r.ok("settings", "settings_get", json!({})).await;
+    let mut copilot = settings["copilot"].clone();
+    copilot["dismiss_with_keys"] = json!(true);
+    r.ok(
+        "settings",
+        "settings_update",
+        json!({
+            "rev": settings["rev"], "section": {"section": "copilot", "value": copilot}
+        }),
+    )
+    .await;
+    let result = r.ok("main", "harness.card_key", dismiss).await;
+    assert_eq!(result["outcome"], "dismissed", "{result}");
     r.finish().await;
 }
 
@@ -3585,5 +3656,45 @@ async fn an_unknown_scenario_is_refused_by_name() {
         .call("main", "harness.scenario", json!({ "name": "nope" }))
         .await;
     assert_eq!(answer["error"]["code"], "invalid_input", "{answer}");
+    r.finish().await;
+}
+
+// Seeding people replaces the rows a call's participants point at, so a world_set that changes a
+// person must leave every call with the participants it had (#1447).
+#[tokio::test]
+async fn world_set_that_changes_a_person_keeps_the_participants_of_every_call() {
+    let mut r = start().await;
+    let chips = |page: &Value| {
+        let rows = page["rows"].as_array().unwrap().iter();
+        rows.map(|c| (c["id"].clone(), c["participants"].clone()))
+            .collect::<Vec<_>>()
+    };
+    let list = json!({ "filter": {}, "sort": "newest", "page": { "limit": 500 } });
+    let before = chips(&r.ok("main", "calls_list", list.clone()).await);
+    assert!(
+        before
+            .iter()
+            .any(|(_, p)| p.as_array().is_some_and(|p| p.len() > 1)),
+        "the fixture has calls with several participants: {before:?}"
+    );
+    let mut world = r.ok("main", "harness.world_get", json!({})).await;
+    let person = world["people"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|p| p["you"] != true)
+        .unwrap();
+    world["people"][person]["role"] = json!("Changed by the world");
+    r.ok("main", "harness.world_set", json!({ "world": world }))
+        .await;
+    let after = chips(&r.ok("main", "calls_list", list).await);
+    assert_eq!(before.len(), after.len());
+    for ((id, was), (_, now)) in before.iter().zip(&after) {
+        assert_eq!(
+            was.as_array().map(Vec::len),
+            now.as_array().map(Vec::len),
+            "{id}"
+        );
+    }
     r.finish().await;
 }

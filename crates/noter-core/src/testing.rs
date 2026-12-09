@@ -432,9 +432,14 @@ pub fn seed_cards(
     Ok(())
 }
 
-/// Whether the card keys are registered for `call` (a native key press reaches `card_key`).
-pub fn card_keys_registered(core: &Core, call: &noter_protocol::CallId) -> bool {
-    core.copilot_keys_call().as_ref() == Some(call)
+/// Whether the exact chord would reach the real card-key handler for `call`.
+pub fn card_key_registered(
+    core: &Core,
+    call: &noter_protocol::CallId,
+    key: u8,
+    dismiss: bool,
+) -> bool {
+    core.copilot_card_key_registered(call, key, dismiss)
 }
 
 /// The clock jumped: due cards expire and an elapsed mute is lifted now.

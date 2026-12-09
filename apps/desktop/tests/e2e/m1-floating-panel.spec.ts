@@ -13,6 +13,7 @@ test.describe("cpt-noter-seq-floating-panel-display-unplugged", () => {
     const screen = scenario.core("call-screen");
     const windows = await scenario.events("window:call");
     const before = ok(await screen.transcriptSubscribe({ call_id: W.LIVE_CALL }, () => {}));
+    const cardsBefore = ahead(await screen.cardsSubscribe({ call_id: W.LIVE_CALL }, () => {}));
     const call = ok(await screen.windowCallState({}));
     expect(call.layout).toBe("dedicated");
 
@@ -28,9 +29,14 @@ test.describe("cpt-noter-seq-floating-panel-display-unplugged", () => {
     expect(after.segments.slice(0, before.segments.length).map((s) => s.id)).toEqual(before.segments.map((s) => s.id)); // transcript tail where it was
     expect(ok(await screen.appSnapshot({})).capture).toMatchObject({ phase: "recording", call_id: W.LIVE_CALL });
 
-    const cards = ahead(await screen.cardsSubscribe({ call_id: W.LIVE_CALL }, () => {})); // the same cards, same numbers
-    const two = cards?.visible.find((c) => c.number === 2);
-    if (two) expect(ahead(await screen.cardPin({ card_id: two.id }))?.card.state).toBe("pinned"); // ⌃⌥⌘2
+    if (cardsBefore) {
+      const cards = ok(await screen.cardsSubscribe({ call_id: W.LIVE_CALL }, () => {}));
+      expect(cards.visible.map((c) => [c.id, c.number])).toEqual(cardsBefore.visible.map((c) => [c.id, c.number]));
+      const two = cards.visible.find((c) => c.number === 2);
+      expect(two, "card 2 stays visible after unplugging the display").toBeDefined();
+      expect(await scenario.cardKey(W.LIVE_CALL, 2)).toBe("pinned");
+      expect(ok(await screen.cardsSubscribe({ call_id: W.LIVE_CALL }, () => {})).pinned.map((item) => item.text)).toContain(two!.title);
+    }
   });
 
   test("empty path — Display connected again: the panel closes, the call screen fills the external display", async ({ scenario }) => {
@@ -100,10 +106,13 @@ test.describe("cpt-noter-seq-floating-panel-collapse-strip", () => {
     const screen = scenario.core("call-screen");
     ok(await screen.windowSetCollapsed({ collapsed: true })); // window_set_collapsed (M1)
     const cards = ahead(await screen.cardsSubscribe({ call_id: W.LIVE_CALL }, () => {}));
-    const newest = cards?.visible.at(-1);
-    if (newest) expect(ahead(await screen.cardPin({ card_id: newest.id }))?.card.state).toBe("pinned");
-    const call = ahead(await screen.windowCallState({}));
-    if (call) expect(call.collapsed).toBe(true); // without the strip expanding (window_call_state, M1)
+    if (cards) {
+      const newest = cards.visible[0];
+      expect(newest, "the collapsed strip still has a card to pin").toBeDefined();
+      const pinned = ok(await screen.cardPin({ card_id: newest!.id }));
+      expect(pinned.card).toMatchObject({ id: newest!.id, state: "pinned" });
+    }
+    expect(ok(await screen.windowCallState({})).collapsed).toBe(true);
   });
 
   test("error path — Capture notice while collapsed: The call seems to have ended, Keep Recording, back to one line", async ({ scenario }) => {

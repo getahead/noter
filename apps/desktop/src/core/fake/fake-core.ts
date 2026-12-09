@@ -370,10 +370,14 @@ export class FakeCore implements Transport {
   /**
    * A native card key (1–3), for scenarios: as the core, it pins (or dismisses) the visible card
    * with that number and answers on the card stream with `key_feedback`; `no_card` when no card
-   * has the number. `null` while the card keys are not registered.
+   * has the number. `null` when the requested chord is not registered.
    */
   cardKey(callId: string, key: number, dismiss: boolean): KeyOutcome | null {
-    if (!this.world.copilot.card_keys.registered) return null;
+    const { registered, dismiss_keys, modifiers, conflicts } = this.world.copilot.card_keys;
+    if (!registered || (dismiss && !dismiss_keys)) return null;
+    const { control, option, command } = modifiers;
+    const chord = [control && "Ctrl", option && "Alt", dismiss && "Shift", command && "Super", key].filter(Boolean).join("+");
+    if (conflicts.includes(chord)) return null;
     const card = this.world.cards.find((c) => c.call_id === callId && c.number === key && c.state !== "pinned");
     if (card) void (this.handlers[dismiss ? "card_dismiss" : "card_pin"] as Handler<"card_pin">)({ card_id: card.id }, this.handlerCtx() as never);
     const outcome: KeyOutcome = !card ? "no_card" : dismiss ? "dismissed" : "pinned";

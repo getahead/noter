@@ -1,8 +1,7 @@
 // M4 — ui/copilot acceptance evidence at the contract, so each test passes against the real core (`NOTER_CORE=stdio`):
 // the card steps of the two M1 floating-panel stories (AC "deferred card paths"), and the card keys' release and default
 // (AC "Global pin, dismiss and undo keep Teams key; mute, flag off and presenting release the card keys; dismiss keys
-// default off"). The layout and the collapsed state are set with the user's own commands: `scenario.change` rewrites the
-// whole world and the real core's live cards do not survive it, so m1-floating-panel.spec.ts' card steps cannot rely on it.
+// default off"). The layout and collapsed state are set with the user's own commands.
 import { ok } from "../support/results";
 import * as W from "../support/world-presets";
 import { expect, given, test } from "./support/fixtures";
@@ -32,7 +31,7 @@ test.describe("cpt-noter-seq-floating-panel-collapse-strip", () => {
     ok(await screen.windowSetCallLayout({ preference: "floating" }));
     expect(ok(await screen.windowSetCollapsed({ collapsed: true })).collapsed).toBe(true);
     const cards = ok(await screen.cardsSubscribe(live, () => {}));
-    const newest = cards.visible.at(-1);
+    const newest = cards.visible[0];
     expect(newest, "the strip has a newest card").toBeDefined();
 
     expect(ok(await screen.cardPin({ card_id: newest!.id })).card).toMatchObject({ id: newest!.id, state: "pinned" });
@@ -74,13 +73,16 @@ test.describe("cpt-noter-seq-call-screen-pin-card", () => {
     expect(settings.copilot.dismiss_with_keys).toBe(false); // off until the user asks
     const first = ok(await screen.cardsSubscribe(live, () => {}));
     expect(first.status.card_keys).toMatchObject({ registered: true, dismiss_keys: false }); // the legend lists no dismiss keys, the core registers none
+    const two = first.visible.find((c) => c.number === 2);
+    expect(two).toBeDefined();
+    expect(await scenario.cardKey(W.LIVE_CALL, 2, true)).toBeNull();
 
     const copilot = { ...settings.copilot, dismiss_with_keys: true };
     ok(await scenario.core("settings").settingsUpdate({ rev: settings.rev, section: { section: "copilot", value: copilot } }));
     const on = ok(await screen.cardsSubscribe(live, () => {}));
     expect(on.status.card_keys.dismiss_keys).toBe(true);
-    const two = on.visible.find((c) => c.number === 2)!;
+    expect(on.visible.find((c) => c.number === 2)?.id).toBe(two!.id);
     expect(await scenario.cardKey(W.LIVE_CALL, 2, true)).toBe("dismissed");
-    expect(ok(await screen.cardsSubscribe(live, () => {})).visible.map((c) => c.id)).not.toContain(two.id);
+    expect(ok(await screen.cardsSubscribe(live, () => {})).visible.map((c) => c.id)).not.toContain(two!.id);
   });
 });
