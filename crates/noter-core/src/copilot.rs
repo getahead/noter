@@ -1537,6 +1537,8 @@ impl Core {
             Some(_) => crate::hotkeys::card_key_chords(&lock(&self.settings))
                 .into_iter()
                 .map(|(c, ..)| c)
+                // The global Undo chord is held while the card keys are (hotkeys.rs skips it).
+                .chain(self.undo_chord())
                 .collect(),
             None => vec![],
         };
@@ -1558,6 +1560,14 @@ impl Core {
         keys.wanted = wanted;
     }
     // @cpt-end:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-keys
+
+    /// Registers or releases the Undo chord after it was rebound, reset or cleared mid-call.
+    pub(crate) fn copilot_resync_keys(&self) {
+        let call = lock(&self.copilot.keys).call.clone();
+        if call.is_some() {
+            self.copilot_sync_keys(call);
+        }
+    }
 
     /// The call card keys act on, while they are registered.
     pub(crate) fn copilot_keys_call(&self) -> Option<CallId> {

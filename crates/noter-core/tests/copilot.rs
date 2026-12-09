@@ -1020,6 +1020,52 @@ async fn card_keys_follow_the_copilot_and_a_key_pins_its_card() {
     assert!(r.cards().is_empty());
 }
 
+// cpt-noter-seq-menu-bar-mute-copilot (Card keys stop while muted): the global Undo chord is
+// registered with the card keys while the call records, released with them, follows a rebind
+// during the call, and a press brings the last pin back.
+#[tokio::test(start_paused = true)]
+async fn the_undo_chord_is_held_with_the_card_keys_and_undoes_the_last_pin() {
+    let script = tick_line(&[card("agt_pm", "Who signs off the scope?")], json!({}));
+    let r = rig(&script);
+    let held = |chord: &str| r.keys.0.lock().unwrap().contains(&chord.to_string());
+    assert!(!held("Ctrl+Alt+Super+Z"), "not while nothing records");
+    r.live(CouncilMode::Fused, &[PM]).await;
+    assert!(held("Ctrl+Alt+Super+Z"), "registered with the card keys");
+    let this = MuteArgs {
+        call_id: None,
+        scope: MuteScope::ThisCall,
+    };
+    r.core.copilot_mute(&menu_bar(), this).await.unwrap();
+    assert!(!held("Ctrl+Alt+Super+Z"), "released with them");
+    let off = MuteArgs {
+        call_id: None,
+        scope: MuteScope::Off,
+    };
+    r.core.copilot_mute(&menu_bar(), off).await.unwrap();
+    assert!(held("Ctrl+Alt+Super+Z"));
+    r.confirmed(0, "Who signs off the scope?");
+    settle(500).await;
+    r.core.hotkey_pressed("Ctrl+Alt+Super+1").await.unwrap();
+    assert!(r.cards().is_empty());
+    let undone = r.core.hotkey_pressed("Ctrl+Alt+Super+Z").await.unwrap();
+    assert_eq!(undone["card"]["state"], "shown", "{undone}");
+    assert_eq!(r.cards().len(), 1, "the pinned card is back");
+    let settings = CommandCtx {
+        caller: Caller::Window {
+            label: WindowLabel::Settings,
+        },
+    };
+    let rebind = HotkeySetArgs {
+        action: HotkeyAction::UndoCardAction,
+        shortcut: Some("Ctrl+Alt+Super+U".into()),
+    };
+    r.core.hotkey_set(&settings, rebind).await.unwrap();
+    assert!(
+        held("Ctrl+Alt+Super+U") && !held("Ctrl+Alt+Super+Z"),
+        "a rebind follows"
+    );
+}
+
 // cpt-noter-seq-call-screen-catch-up (Other path — Ask about this call): Ask About This Call…
 // and ⌃⌥⌘A bring the call window up with its Ask field focused, only while the copilot runs.
 #[tokio::test(start_paused = true)]
