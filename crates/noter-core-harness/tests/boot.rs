@@ -3503,3 +3503,87 @@ async fn cpt_noter_seq_call_page_review_outputs_today_and_export_share_local_mid
     }
     r.finish().await;
 }
+
+// X-4: the Activity story seeds. `harness.scenario` puts the real core in a named state of the
+// story (the rows are real: History lists them and `change_undo` works on their segments).
+async fn shaman_rows(r: &mut Runner) -> Vec<Value> {
+    let page = r
+        .ok(
+            "main",
+            "history_list",
+            json!({ "target": { "type": "all" }, "actor": "jobs", "page": { "limit": 200 } }),
+        )
+        .await;
+    let rows = page["rows"].as_array().unwrap().iter();
+    rows.filter(|c| c["batch_id"] == "bat_shaman")
+        .cloned()
+        .collect()
+}
+
+#[tokio::test]
+async fn the_shaman_batch_scenario_seeds_37_changes_that_undo_as_one_batch() {
+    let mut r = start().await;
+    r.ok(
+        "main",
+        "harness.scenario",
+        json!({ "name": "activity-batch-37" }),
+    )
+    .await;
+    let rows = shaman_rows(&mut r).await;
+    assert_eq!(rows.len(), 37);
+    assert!(rows
+        .iter()
+        .all(|c| c["batch_size"] == 37 && c["entity"]["kind"] == "segment"));
+    let undone = r
+        .ok(
+            "main",
+            "change_undo",
+            json!({ "target": { "type": "batch", "batch_id": "bat_shaman" } }),
+        )
+        .await;
+    assert_eq!(
+        (
+            undone["undone"].as_u64(),
+            undone["skipped_edited_later"].as_u64()
+        ),
+        (Some(37), Some(0))
+    );
+    r.finish().await;
+}
+
+#[tokio::test]
+async fn the_edited_shaman_batch_keeps_the_two_spans_the_user_edited_later() {
+    let mut r = start().await;
+    r.ok(
+        "main",
+        "harness.scenario",
+        json!({ "name": "activity-batch-37-edited" }),
+    )
+    .await;
+    assert_eq!(shaman_rows(&mut r).await.len(), 37);
+    let undone = r
+        .ok(
+            "main",
+            "change_undo",
+            json!({ "target": { "type": "batch", "batch_id": "bat_shaman" } }),
+        )
+        .await;
+    assert_eq!(
+        (
+            undone["undone"].as_u64(),
+            undone["skipped_edited_later"].as_u64()
+        ),
+        (Some(35), Some(2))
+    );
+    r.finish().await;
+}
+
+#[tokio::test]
+async fn an_unknown_scenario_is_refused_by_name() {
+    let mut r = start().await;
+    let (answer, _) = r
+        .call("main", "harness.scenario", json!({ "name": "nope" }))
+        .await;
+    assert_eq!(answer["error"]["code"], "invalid_input", "{answer}");
+    r.finish().await;
+}
