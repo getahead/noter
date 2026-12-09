@@ -14,7 +14,7 @@ import { Icon } from "../../ui/icons";
 import { Badge } from "../../ui/primitives/badge";
 import { PushButton } from "../../ui/primitives/push-button";
 import { SegmentedControl } from "../../ui/primitives/segmented-control";
-import { announceSwitchedOff, openAgent, applyAgent, applyFix, callTypeLabel, cancelShareSave, edit, editShare, loadAgents, removeAgent, reorder, select, setAgents, setEnabled, setMode, setRunsOn, toggleFilter, turnOn, undoSwitchOff, useAgents } from "./actions";
+import { announceSwitchedOff, ensureSettings, openAgent, applyAgent, applyFix, callTypeLabel, cancelShareSave, edit, editShare, loadAgents, removeAgent, reorder, select, setAgents, setEnabled, setMode, setRunsOn, toggleFilter, turnOn, undoSwitchOff, useAgents } from "./actions";
 import { AgentEditor } from "./AgentEditor";
 import { AgentRow, rowId } from "./AgentRow";
 import { CouncilPane } from "./CouncilPane";
@@ -36,6 +36,7 @@ function useRefresh(bridge: Bridge) {
   useEffect(() => void loadAgents(bridge), [bridge, ids, accounts, settings, capture]);
   // @cpt-end:cpt-noter-flow-ui-agents-runtime:p1:inst-availability
   useEffect(() => Object.values(agents).forEach(applyAgent), [agents]);
+  useEffect(() => ensureSettings(bridge, settings), [bridge, settings]);
 }
 
 // @cpt-dod:cpt-noter-dod-ui-agents-registry:p1

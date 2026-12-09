@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bridge } from "../../app/bridge/bridge";
 import type { AgentView } from "../../core/bindings";
 import { resetUndo, useUndo } from "../history/undo";
-import { agentsState, applyAgent, applyFix, cancelShareSave, createAgent, edit, editShare, SHARE_SETTLE_MS, loadAgents, removeAgent, reorder, resetAgents, select, setAgents, setEnabled, setMode, setRunsOn, agentIdOf, openAgent, takeNotices, toggleFilter, turnOn, ackNotice, announceSwitchedOff, undoSwitchOff } from "./actions";
+import { agentsState, applyAgent, ensureSettings, applyFix, cancelShareSave, createAgent, edit, editShare, SHARE_SETTLE_MS, loadAgents, removeAgent, reorder, resetAgents, select, setAgents, setEnabled, setMode, setRunsOn, agentIdOf, openAgent, takeNotices, toggleFilter, turnOn, ackNotice, announceSwitchedOff, undoSwitchOff } from "./actions";
 import { rowState } from "./model";
 import { agent, view } from "./model.test";
 
@@ -374,6 +374,23 @@ describe("reorder and remove (cpt-noter-flow-ui-agents-order-remove)", () => {
     await removeAgent(m.bridge, m.s, async () => true);
     expect(agentsState().view!.agents).toHaveLength(3);
     expect(agentsState().notice).not.toBeNull();
+  });
+});
+
+describe("settings for the council cap", () => {
+  it("asks once while settings are not held, never when they are, and again after a failed read", async () => {
+    const good = make({ settingsGet: vi.fn(async () => ok({})) }) as ReturnType<typeof make> & { core: { settingsGet: ReturnType<typeof vi.fn> } };
+    ensureSettings(good.bridge, { copilot: {} });
+    expect(good.core.settingsGet).not.toHaveBeenCalled();
+    ensureSettings(good.bridge, null);
+    ensureSettings(good.bridge, null);
+    expect(good.core.settingsGet).toHaveBeenCalledTimes(1);
+    resetAgents();
+    const bad = make({ settingsGet: vi.fn(async () => fail("internal")) }) as ReturnType<typeof make> & { core: { settingsGet: ReturnType<typeof vi.fn> } };
+    ensureSettings(bad.bridge, null);
+    await new Promise((r) => setTimeout(r, 0));
+    ensureSettings(bad.bridge, null);
+    expect(bad.core.settingsGet).toHaveBeenCalledTimes(2);
   });
 });
 

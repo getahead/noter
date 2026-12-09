@@ -28,6 +28,10 @@ test.describe("agents ui: registry and editor", () => {
     await openAgents(page);
     await expect(page.getByRole("table", { name: "Council mode per call type" })).toBeVisible();
     await expect(page.getByRole("combobox", { name: "Live mode for Planning" })).toBeVisible();
+    // Budget per call shows Settings' copilot cap in locale currency and is edited there, not here
+    const cap = page.getByRole("textbox", { name: "Budget per call" });
+    await expect(cap).toHaveValue("$1.00");
+    await expect(cap).toHaveAttribute("readonly", "");
     await expect(page.getByRole("listbox", { name: "Built-in agents" }).getByRole("option")).toHaveCount(6);
     await expect(page.getByRole("listbox", { name: "Agents added by you" })).toHaveCount(0);
     await page.getByRole("row", { name: /^1:1/ }).getByRole("link").click();
@@ -35,6 +39,17 @@ test.describe("agents ui: registry and editor", () => {
     await expect(page.getByRole("listbox", { name: "Built-in agents" }).getByRole("option")).toHaveCount(0);
     await button(page, "Show All").click();
     await expect(page.getByRole("listbox", { name: "Built-in agents" }).getByRole("option")).toHaveCount(6);
+  });
+
+  test("agents ui: Budget per call follows the cap when settings arrive after the Council is drawn", async ({ page }) => {
+    await openWindow(page, "main", { world: W.idle, latency: 2000, latencyFor: "settings_get" });
+    await expect(async () => {
+      await page.keyboard.press("Meta+Digit7");
+      await expect(page.getByRole("heading", { name: "Agents", level: 1 })).toBeVisible({ timeout: 1000 });
+    }).toPass();
+    const cap = page.getByRole("textbox", { name: "Budget per call" });
+    await expect(cap).toBeVisible();
+    await expect(cap).toHaveValue("$1.00", { timeout: 15_000 }); // first drawn as No cap, then the read answers
   });
 
   test("agents ui: Add Agent › Security Reviewer is selected, off, with no data and Name focused", async ({ page }) => {

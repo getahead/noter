@@ -76,6 +76,7 @@ export function SkillBody({ agent: a, s, busy, onEdit, onSave, onRevert, onResto
       <div className="ag-skill__bar">
         <span className="np-mono np-dim">{a.skill_path}</span>
         <span className="ag-spacer" />
+        <span className="ag-skill__tools">
         {s.status === "READY" && s.versions.length > 0 && (
           <PopupButton
             label={t("agents.skill_version")}
@@ -91,6 +92,7 @@ export function SkillBody({ agent: a, s, busy, onEdit, onSave, onRevert, onResto
         {s.status === "READY" && <PushButton label={s.compare === null ? t("agents.skill_compare") : t("agents.skill_compare_off")} size="small" disabled={busy} onAction={onCompare} />}
         {s.status !== "LOADING" && s.status !== "ERROR" && <PushButton label={t("agents.skill_import")} size="small" disabled={busy} onAction={onImport} />}
         {a.builtin && s.status === "READY" && <PushButton label={t("agents.skill_reset")} size="small" disabled={busy} onAction={onRestore} />}
+        </span>
       </div>
       {s.error && <InlineBanner banner={{ id: "ag-skill-err", severity: "error", text: s.error }} onDismiss={onDismiss} />}
       {s.status === "MISSING" && (

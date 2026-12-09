@@ -7,6 +7,7 @@ import type { AgentPatch, AgentTemplate, AgentView, AgentsView, CallTypeId, Call
 import { t } from "../../i18n/format";
 import { askAlert, type Ask } from "../../ui/dialogs/alerts";
 import { holdUndo, runUndo } from "../history/undo";
+import { loadSettings } from "../settings/actions";
 import { COUNCIL, saveOrder, validate, type Draft, type Drafts, type FieldError, reasonText, runtimeLabel } from "./model";
 
 export interface AgentsState {
@@ -36,7 +37,14 @@ export const setAgents = (patch: Partial<AgentsState> | ((s: AgentsState) => Par
   listeners.forEach((l) => l());
 };
 /** Tests start from nothing. */
-export const resetAgents = () => (cancelShareSave(), (state = initial()), (queue = Promise.resolve()), announced.clear(), listeners.forEach((l) => l()));
+let settingsAsked = false;
+/** Budget per call shows Settings' cap, which the window holds only after `settings_get`: ask once, and again after a failed read. */
+export function ensureSettings(bridge: Bridge, held: unknown): void {
+  if (settingsAsked || held) return;
+  settingsAsked = true;
+  void loadSettings(bridge).then((res) => void (res.status !== "ok" && (settingsAsked = false)));
+}
+export const resetAgents = () => (cancelShareSave(), (state = initial()), (queue = Promise.resolve()), announced.clear(), (settingsAsked = false), listeners.forEach((l) => l()));
 export const useAgents = (): AgentsState => useSyncExternalStore((l) => (listeners.add(l), () => void listeners.delete(l)), () => state, () => state);
 
 const KEY = "agents";
@@ -379,7 +387,9 @@ export async function setMode(bridge: Bridge, call_type: CallTypeId, live: Counc
   const res = await act(bridge, "council_set_mode", () => bridge.core.councilSetMode({ call_type, live, post_call }));
   // @cpt-end:cpt-noter-flow-ui-agents-council:p1:inst-mode
   // @cpt-begin:cpt-noter-flow-ui-agents-council:p1:inst-mode-result
+  // @cpt-begin:cpt-noter-flow-ui-agents-council:p1:inst-return-council
   setAgents(res.status === "ok" ? { view: res.data, notice: null } : { notice: t("agents.write_error") });
+  // @cpt-end:cpt-noter-flow-ui-agents-council:p1:inst-return-council
   // @cpt-end:cpt-noter-flow-ui-agents-council:p1:inst-mode-result
 }
 
