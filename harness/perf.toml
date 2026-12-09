@@ -115,3 +115,8 @@ modes = ["ir", "wall"]
 build = ["cargo", "build", "--release", "--quiet", "-p", "noter-core-harness", "--example", "perf_app_snapshot"]
 run = ["{target}/release/examples/perf_app_snapshot"]
 modes = ["ir", "wall"]
+
+[scenarios.copilot_merge_rank]
+build = ["cargo", "build", "--release", "--quiet", "-p", "noter-core", "--example", "perf_copilot_merge_rank"]
+run = ["{target}/release/examples/perf_copilot_merge_rank"]
+modes = ["ir", "wall"]
