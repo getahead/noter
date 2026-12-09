@@ -1699,6 +1699,8 @@ export const en = {
   "maintenance.bitbucket": "Bitbucket (bkt)",
   "maintenance.github": "GitHub (gh)",
   "maintenance.later_calls": "Later calls",
+  "maintenance.tool_missing": "Not configured · install {tool}",
+  "maintenance.tool_detected": "Detected",
   "maintenance.check_again": "Check Again",
   "maintenance.policy": "Closes automatically only for a linked key with a Done transition or a merged pull request; everything else is proposed.",
   "maintenance.show_activity": "Show Activity",

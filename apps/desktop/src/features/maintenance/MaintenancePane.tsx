@@ -16,7 +16,7 @@ import type { PaneProps } from "../settings/pane-props";
 import { backupsValid, jobState, latestRun, timeValid, type JobState } from "./maintenance";
 
 const STATE_KEY = { IDLE: "maintenance.state.IDLE", OFF: "maintenance.state.OFF", WAITING: "maintenance.state.WAITING", RUNNING: "maintenance.state.RUNNING", PAUSED: "maintenance.state.PAUSED", SUCCEEDED: "maintenance.state.SUCCEEDED", FAILED: "maintenance.state.FAILED", CANCELLED: "maintenance.state.CANCELLED" } as const;
-const EVIDENCE = [["jira", "maintenance.jira"], ["bitbucket", "maintenance.bitbucket"], ["github", "maintenance.github"], ["later_calls", "maintenance.later_calls"]] as const;
+const EVIDENCE = [["jira", "maintenance.jira", "acli"], ["bitbucket", "maintenance.bitbucket", "bkt"], ["github", "maintenance.github", "gh"], ["later_calls", "maintenance.later_calls", null]] as const;
 
 export function MaintenancePane({ bridge, settings }: PaneProps) {
   const [list, setList] = useState<JobList | null>(null);
@@ -103,11 +103,12 @@ function Field({ label, value, valid, message, onCommit, number }: { label: stri
     if (text === null || valid(text)) setText(null);
   };
   return (
-    <Row label={label} error={bad ? message : null}>
+    <>
       <span onBlur={commit}>
         <TextField variant={number ? "number" : "single"} ariaLabel={label} cls="st-num" value={text ?? value} invalid={bad} onChange={setText} onEnter={commit} />
       </span>
-    </Row>
+      {bad && <span className="st-row__err" role="alert">{message}</span>}
+    </>
   );
 }
 
@@ -115,12 +116,16 @@ export function MaintenanceView(p: MaintenanceViewProps) {
   return (
     <>
       <Group title={t("maintenance.schedule")}>
-        <Field label={t("maintenance.window_start")} value={p.m.window_start} valid={timeValid} message={t("maintenance.bad_time")} onCommit={(s) => p.onSave({ window_start: s })} />
-        <Field label={t("maintenance.window_end")} value={p.m.window_end} valid={timeValid} message={t("maintenance.bad_time")} onCommit={(s) => p.onSave({ window_end: s })} />
+        <Row label={t("maintenance.window")}>
+          <Field label={t("maintenance.window_start")} value={p.m.window_start} valid={timeValid} message={t("maintenance.bad_time")} onCommit={(s) => p.onSave({ window_start: s })} />
+          <Field label={t("maintenance.window_end")} value={p.m.window_end} valid={timeValid} message={t("maintenance.bad_time")} onCommit={(s) => p.onSave({ window_end: s })} />
+        </Row>
         <Row error={p.rowError("allow_on_battery")}>
           <Checkbox label={t("maintenance.battery")} checked={p.m.allow_on_battery} onAction={(on) => p.onSave({ allow_on_battery: on })} />
         </Row>
-        <Field label={t("maintenance.backups")} number value={String(p.m.backups_kept)} valid={(s) => backupsValid(Number(s))} message={t("maintenance.bad_backups")} onCommit={(s) => p.onSave({ backups_kept: Number(s) })} />
+        <Row label={t("maintenance.backups")}>
+          <Field label={t("maintenance.backups")} number value={String(p.m.backups_kept)} valid={(s) => backupsValid(Number(s))} message={t("maintenance.bad_backups")} onCommit={(s) => p.onSave({ backups_kept: Number(s) })} />
+        </Row>
       </Group>
       <Group title={t("maintenance.jobs")}>
         {p.failed && <InlineBanner banner={{ id: "jobs-error", severity: "error", text: t("maintenance.read_error"), actions: [{ label: t("action.try_again"), onAction: p.onCheck }] }} />}
@@ -142,11 +147,15 @@ export function MaintenanceView(p: MaintenanceViewProps) {
         })}
       </Group>
       <Group title={t("maintenance.evidence")} foot={t("maintenance.policy")}>
-        {EVIDENCE.map(([key, label]) => (
-          <Row key={key}>
-            <Checkbox label={t(label)} checked={p.evidence[key]} onAction={(on) => p.onEvidence(key, on)} />
-          </Row>
-        ))}
+        {EVIDENCE.map(([key, label, tool]) => {
+          // the core names the tool in `jobs_list`; compared as text because the contract's CliTool does not list evidence tools yet
+          const info = tool && p.list?.evidence_tools.find((x) => String(x.tool) === tool);
+          return (
+            <Row key={key} note={tool && info ? (info.installed ? [t("maintenance.tool_detected"), info.version].filter(Boolean).join(" · ") : t("maintenance.tool_missing", { tool })) : undefined}>
+              <Checkbox label={t(label)} checked={p.evidence[key]} onAction={(on) => p.onEvidence(key, on)} />
+            </Row>
+          );
+        })}
         <Row>
           <PushButton label={t("maintenance.check_again")} onAction={p.onCheck} />
           <Link label={t("maintenance.show_activity")} onAction={p.onShowActivity} />

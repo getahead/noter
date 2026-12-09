@@ -17,6 +17,14 @@ describe("MaintenanceView (cpt-noter-flow-ui-activity-maintenance)", () => {
     const out = html();
     for (const s of ["02:00", "05:00", "Allow on battery", "Backups kept", "Backup", "Run Now", "Jira (acli)", "Bitbucket (bkt)", "GitHub (gh)", "Later calls", "Check Again", "Show Activity", "Closes automatically only for a linked key"]) expect(out).toContain(s);
   });
+  it("shows each evidence tool as detected or not configured, as the core reports it", () => {
+    const tools = [{ tool: "bkt", installed: false }, { tool: "acli", installed: true, version: "1.2.0" }] as never;
+    const out = html({ list: { jobs: [], evidence_tools: tools } });
+    expect(out).toContain("Not configured · install bkt");
+    expect(out).toContain("Detected · 1.2.0");
+    expect(out).toContain("Nightly window");
+    expect(html()).not.toContain("Not configured");
+  });
   it("a job blocked by a call says so and cannot start", () => {
     const out = html({ list: { jobs: [job({ blocked_by_call: true })], evidence_tools: [] } });
     expect(out).toContain("Jobs wait until the call ends");
