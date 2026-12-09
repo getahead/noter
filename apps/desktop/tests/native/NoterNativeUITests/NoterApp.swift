@@ -228,15 +228,20 @@ class NoterTestCase: XCTestCase {
     func openCallScreenWithCardTwo(file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
         app.launchEnvironment["NOTER_TEST_CLOCK"] = "fixed"
         launch()
-        let openCall = window("Noter").buttons["Open Call Screen"]
-        XCTAssertTrue(openCall.waitForExistence(timeout: 30), "Today shows the live call", file: file, line: line)
-        openCall.click()
+        let main = window("Noter")
+        XCTAssertTrue(main.waitForExistence(timeout: 5), file: file, line: line)
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(waitUntil(5) { !main.isHittable }, "the main window is hidden", file: file, line: line)
         other.activate()
-        XCTAssertTrue(callWindow.waitForExistence(timeout: 10), "the call panel opened", file: file, line: line)
-        let card = callWindow.staticTexts["Who owns the acceptance criteria for the reconnect handling?"].firstMatch
+        hotkey("n")
+        XCTAssertTrue(callWindow.buttons["Hide"].waitForExistence(timeout: 30), "the call panel loaded", file: file, line: line)
+        let title = "Who owns the acceptance criteria for the reconnect handling?"
+        let card = callWindow.descendants(matching: .any).matching(NSPredicate(
+            format: "label == %@ OR (label BEGINSWITH %@ AND label ENDSWITH %@)", title, "Ask from Product manager", title
+        )).firstMatch
         let more = callWindow.buttons.matching(NSPredicate(format: "label MATCHES '[0-9]+ more'")).firstMatch
         XCTAssertTrue(waitUntil(30) { card.exists || more.exists }, "the panel shows no card stack: \(callWindow.debugDescription)", file: file, line: line)
-        if !card.exists { more.click() }
+        if !card.exists { clickKeepingFocus(more) }
         XCTAssertTrue(card.waitForExistence(timeout: 5), "the panel shows the fixture's second card", file: file, line: line)
         return card
     }
