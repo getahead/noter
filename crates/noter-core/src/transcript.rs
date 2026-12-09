@@ -224,6 +224,7 @@ impl Core {
         let speculative = if hypothesis {
             let lag = self.lag(&call_id, view.t1_ms, HYPOTHESIS_BUDGET_MS);
             live.hypothesis_lag = lag.or(live.hypothesis_lag);
+            self.metrics_lag(&call_id, "hypothesis", lag, false);
             // @cpt-begin:cpt-noter-algo-core-live-transcript-batch:p1:inst-publish-hypothesis
             // @cpt-begin:cpt-noter-state-core-live-transcript-segment:p1:inst-st-replace
             live.hypotheses.retain(|h| h.channel != seg.channel);
@@ -414,6 +415,7 @@ impl Core {
             live.unpublished.remove(&segment.id);
             let lag = self.lag(call_id, segment.t1_ms, CONFIRMED_BUDGET_MS);
             live.confirmed_lag = lag.or(live.confirmed_lag);
+            self.metrics_lag(call_id, "confirmed", lag, true);
             hub.publish(
                 call_id.as_str(),
                 TranscriptMsg {
@@ -488,6 +490,9 @@ impl Core {
         drop(state);
         self.transcript_hub().end_stream(call_id.as_str(), reason);
         self.cards_call_ended(call_id, reason);
+        if reason != StreamEndReason::Discarded {
+            self.metrics_call_ended(call_id);
+        }
     }
     // @cpt-end:cpt-noter-flow-core-live-transcript-subscribe:p1:inst-end-stream
 

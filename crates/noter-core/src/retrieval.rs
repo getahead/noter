@@ -173,6 +173,7 @@ impl Core {
         args: SearchArgs,
     ) -> Result<SearchResults, CoreError> {
         self.ready()?;
+        let started = tokio::time::Instant::now();
         let request = noter_retrieval::search_request(&args, |day| self.local_time().start(day))?;
         let (vector, mode) = self.query_vector(request.text()).await;
         let request = request.with_vector(vector);
@@ -185,6 +186,12 @@ impl Core {
                 hit.item = self.item_view(item_id.as_str())?;
             }
         }
+        self.metrics_elapsed(
+            "search_latency",
+            "retrieval",
+            started.elapsed().as_secs_f64() * 1000.0,
+            None,
+        );
         Ok(results)
     }
 

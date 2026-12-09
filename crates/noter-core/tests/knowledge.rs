@@ -1807,3 +1807,32 @@ async fn a_server_that_rejects_the_token_over_http_ends_the_sync_sign_in_expired
         Some("source_sign_in_expired")
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_search_records_its_latency_and_never_its_query() {
+    let rig = open().await;
+    rig.add_mcp().await;
+    let main = CommandCtx {
+        caller: Caller::Window {
+            label: WindowLabel::Main,
+        },
+    };
+    rig.core
+        .search(&main, search_args("shipping", vec![]))
+        .await
+        .unwrap();
+    let (n, text): (i64, Option<String>) = rig
+        .core
+        .store()
+        .read(|c| {
+            c.query_row(
+                "SELECT count(*), group_concat(name || stage || component || unit) FROM metrics \
+                 WHERE name = 'search_latency'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+        })
+        .unwrap();
+    assert_eq!(n, 1);
+    assert!(!text.unwrap_or_default().contains("shipping"));
+}

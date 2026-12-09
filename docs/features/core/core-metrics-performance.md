@@ -158,23 +158,23 @@ Make missed targets traceable to a stage, component, runtime and example call. T
 
 ### Record stage and footprint measurements
 
-- [ ] `p1` - **ID**: `cpt-noter-algo-core-metrics-performance-record`
+- [x] `p1` - **ID**: `cpt-noter-algo-core-metrics-performance-record`
 
 **Input**: Engine timestamps, tick and LLM run ids, stage boundaries and outcomes, capture state, performance settings and an injected clock.
 
 **Output**: Local metric observations correlated to their call, stage, component and agent.
 
 **Steps**:
-1. [ ] - `p1` - Measure hypothesis and confirmed-text lag from engine speech timestamps to their publication; keep elapsed measurements separate from wall-clock observation dates - `inst-record-lag`
-2. [ ] - `p1` - Record signals, retrieval, first token, full-card validation and merge stage durations for every tick under the default all-stages setting; share the tick id and attach its LLM run and agent where present - `inst-record-tick`
-3. [ ] - `p1` - Preserve stages already measured for failed, late, skipped or dropped results and their outcomes; a stage that never ran is absent, not a zero-duration success - `inst-record-outcome`
-4. [ ] - `p1` - Accept display measurements from M4 `card_shown`; use the copilot's core stamps for menu-bar-only cards, hidden-for-presenting cards and released queued cards; do not count both stamps as separate displays - `inst-record-shown`
-5. [ ] - `p1` - DB: read gaps with reason interrupted, engine_restart, device_changed or stalled; include a gap in `dropout_ms` only when longer than two seconds and sum the qualifying duration once per call - `inst-record-dropouts`
-6. [ ] - `p1` - Sample memory, CPU and thermal state every ten seconds during capture and stop the sampler when capture ends; use the existing engine/native adapters rather than blocking the capture path - `inst-record-footprint`
-7. [ ] - `p1` - Record outputs-ready latency, retrieval/search latency, job durations, usage, tokens, runtime failures and API-key costs with their existing call/run correlations - `inst-record-other`
-8. [ ] - `p1` - DB: batch INSERT observations through the single writer without transcript text, prompt bodies, credentials or audio; log only ids and safe failure details - `inst-record-persist`
-9. [ ] - `p1` - **IF** a metric write fails, report it locally and preserve capture; do not make missing measurements look complete - `inst-record-fail`
-10. [ ] - `p1` - **RETURN** persisted observations and completeness information for the local checks; changing sampled stages affects future observations only - `inst-record-return`
+1. [x] - `p1` - Measure hypothesis and confirmed-text lag from engine speech timestamps to their publication; keep elapsed measurements separate from wall-clock observation dates - `inst-record-lag`
+2. [x] - `p1` - Record signals, retrieval, first token, full-card validation and merge stage durations for every tick under the default all-stages setting; share the tick id and attach its LLM run and agent where present - `inst-record-tick`
+3. [x] - `p1` - Preserve stages already measured for failed, late, skipped or dropped results and their outcomes; a stage that never ran is absent, not a zero-duration success - `inst-record-outcome`
+4. [x] - `p1` - Accept display measurements from M4 `card_shown`; use the copilot's core stamps for menu-bar-only cards, hidden-for-presenting cards and released queued cards; do not count both stamps as separate displays - `inst-record-shown`
+5. [x] - `p1` - DB: read gaps with reason interrupted, engine_restart, device_changed or stalled; include a gap in `dropout_ms` only when longer than two seconds and sum the qualifying duration once per call - `inst-record-dropouts`
+6. [x] - `p1` - Sample memory, CPU and thermal state every ten seconds during capture and stop the sampler when capture ends; use the existing engine/native adapters rather than blocking the capture path - `inst-record-footprint`
+7. [x] - `p1` - Record outputs-ready latency, retrieval/search latency, job durations, usage, tokens, runtime failures and API-key costs with their existing call/run correlations - `inst-record-other`
+8. [x] - `p1` - DB: batch INSERT observations through the single writer without transcript text, prompt bodies, credentials or audio; log only ids and safe failure details - `inst-record-persist`
+9. [x] - `p1` - **IF** a metric write fails, report it locally and preserve capture; do not make missing measurements look complete - `inst-record-fail`
+10. [x] - `p1` - **RETURN** persisted observations and completeness information for the local checks; changing sampled stages affects future observations only - `inst-record-return`
 
 ### Derive quality and usage rates
 

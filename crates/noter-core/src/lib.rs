@@ -33,6 +33,7 @@ mod log;
 mod maintenance;
 mod mcp;
 mod merge;
+mod metrics;
 mod models;
 mod native_ops;
 mod notices;
@@ -84,6 +85,7 @@ use hub::AnyHub;
 pub use hub::{StreamHub, StreamMsg, Subscribed, LAG_LIMIT};
 pub use knowledge::HttpMcp;
 pub use mcp::{McpRegistration, McpSession};
+pub use metrics::{Footprint, FootprintSample};
 pub use models::PinnedModels;
 pub use native_ops::{ClipboardText, LaunchRequest, NativeOps, SaveKind};
 pub use noter_jobs::{PowerSource, Request, Trigger};
@@ -175,6 +177,9 @@ pub struct CoreDeps {
     /// Build and runtime feature flags; the copilot stays off until the M4 latency gate
     /// (`cpt-noter-constraint-core-copilot-flag`).
     pub features: FeatureFlags,
+    /// Memory, CPU and thermal state for the ten-second sample during capture; nothing is
+    /// recorded until the host sets one.
+    pub footprint: Arc<dyn Footprint>,
 }
 
 impl CoreDeps {
@@ -199,6 +204,7 @@ impl CoreDeps {
             native_ops: Arc::new(native_ops::NoNativeOps),
             mcp_source: Arc::new(ScriptedMcp::default()),
             mcp_binary: None,
+            footprint: Arc::new(metrics::NoFootprint),
             features: FeatureFlags {
                 copilot: false,
                 council: false,
@@ -316,6 +322,8 @@ pub struct Core {
     cards: cards::Cards,
     /// The live call's copilot loop (FEATURE core-copilot).
     copilot: copilot::Copilot,
+    /// Lag buffer and the footprint sampler (FEATURE core-metrics-performance).
+    metrics: metrics::Metrics,
 }
 
 /// noter-core's own tables: settings and the glossary, calls and their capture data.
@@ -655,6 +663,7 @@ impl Core {
             ask_hub: std::sync::OnceLock::new(),
             cards: cards::Cards::default(),
             copilot: copilot::Copilot::default(),
+            metrics: metrics::Metrics::default(),
         };
         Core::discard_stale_mcp_configs(data_dir);
         core.check_index();

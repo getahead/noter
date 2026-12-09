@@ -331,6 +331,31 @@ impl Store {
         })
     }
 
+    /// Replaces a call's per-call measurement: the `metrics` rows of `call_id` named `name` are
+    /// deleted and `rows` inserted in one transaction, so a call that ends twice (a resumed
+    /// call) holds one total, not two.
+    pub fn replace_call_metric(
+        &self,
+        call_id: String,
+        name: &'static str,
+        rows: Vec<Insert>,
+    ) -> Result<(), CoreError> {
+        self.on_writer(move |conn| {
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(internal)?;
+            tx.execute(
+                "DELETE FROM metrics WHERE call_id = ?1 AND name = ?2",
+                params![call_id, name],
+            )
+            .map_err(internal)?;
+            for row in rows.iter().filter(|r| r.table == "metrics") {
+                row.execute(&tx)?;
+            }
+            tx.commit().map_err(internal)
+        })
+    }
+
     /// One update of the copilot's `cards` rows (stack state, outcome, feedback) without a change
     /// row: History has no card entity, and a card action that changes a user record (a pinned
     /// item) still goes through `write_with`. Any other statement is refused. Returns the rows

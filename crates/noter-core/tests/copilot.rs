@@ -1407,3 +1407,178 @@ async fn cpt_noter_seq_call_screen_catch_up_waits_behind_a_held_card_and_never_r
         e, CardEvent::Updated { card } if card.title == "Summary of the last minute"
     )));
 }
+
+// ---------------------------------------------------------------- metrics (P-1)
+
+/// Every `metrics` row as (name, stage, tick_id, call_id, value).
+type MetricRow = (String, String, Option<String>, Option<String>, f64);
+
+fn metric_rows(core: &Core) -> Vec<MetricRow> {
+    core.store()
+        .read(|c| {
+            let mut q = c.prepare(
+                "SELECT name, stage, tick_id, call_id, value FROM metrics ORDER BY ts, id",
+            )?;
+            let rows = q.query_map([], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })?;
+            rows.collect()
+        })
+        .unwrap()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_tick_records_its_stages_and_a_card_shown_once_without_any_text() {
+    let mut shown = card("agt_pm", "Hidden card title");
+    shown["body"] = json!("Hidden card body.");
+    let r = rig(&tick_line(&[shown], json!({})));
+    r.live(CouncilMode::Fused, &[PM]).await;
+    r.confirmed(0, "Secret transcript words about Berlin?");
+    settle(2_000).await;
+    let cards = r.cards();
+    assert!(!cards.is_empty(), "a card was shown");
+    // The window paints the card, then reports it again after a reload: one display.
+    for _ in 0..2 {
+        let painted = CardShownArgs {
+            card_id: cards[0].id.clone(),
+            shown_at: TimestampMs(NOW),
+        };
+        r.core.card_shown(&call_screen(), painted).await.unwrap();
+    }
+    let rows = metric_rows(&r.core);
+    let stages: Vec<&str> = rows
+        .iter()
+        .filter(|m| m.0 == "tick_stage")
+        .map(|m| m.1.as_str())
+        .collect();
+    for want in ["signals", "retrieval", "validation", "merge"] {
+        assert!(stages.contains(&want), "{want} missing from {stages:?}");
+    }
+    let tick = rows.iter().find(|m| m.0 == "tick_stage").unwrap().2.clone();
+    assert!(tick.is_some());
+    assert!(
+        rows.iter()
+            .filter(|m| m.0 == "tick_stage" || m.0 == "tick_outcome")
+            .all(|m| m.2 == tick && m.3.as_deref() == Some("call_live")),
+        "one tick id and the call on every stage row"
+    );
+    assert_eq!(
+        rows.iter().filter(|m| m.0 == "tick_outcome").count(),
+        1,
+        "one outcome per tick"
+    );
+    assert_eq!(
+        rows.iter().filter(|m| m.0 == "card_shown").count(),
+        1,
+        "two reports of one paint are one display"
+    );
+    let text: String = r
+        .core
+        .store()
+        .read(|c| {
+            c.query_row(
+                "SELECT group_concat(id || name || stage || component || unit || COALESCE(agent_id, '') \
+                 || COALESCE(tick_id, '') || COALESCE(call_id, ''), ' ') FROM metrics",
+                [],
+                |row| row.get(0),
+            )
+        })
+        .unwrap();
+    for words in ["Secret transcript", "Berlin", "Hidden card"] {
+        assert!(!text.contains(words));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dropout_is_a_gap_over_two_seconds_of_the_right_reason_summed_once_per_call() {
+    let r = rig("");
+    planning_call(&r.core);
+    let gap = |t0: i64, ms: i64, reason: &str| noter_db::Insert {
+        table: "gaps",
+        values: vec![
+            ("call_id", json!("call_live")),
+            ("t0_ms", json!(t0)),
+            ("t1_ms", json!(t0 + ms)),
+            ("reason", json!(reason)),
+        ],
+    };
+    r.core
+        .store()
+        .insert_batch(vec![
+            gap(0, 2_000, "interrupted"),
+            gap(10_000, 2_001, "engine_restart"),
+            gap(20_000, 3_000, "stalled"),
+            gap(30_000, 9_000, "paused"),
+        ])
+        .unwrap();
+    // A resumed call ends twice: the total is replaced, not added to.
+    testing::record_dropouts(&r.core, &call_id()).unwrap();
+    testing::record_dropouts(&r.core, &call_id()).unwrap();
+    let rows: Vec<Option<i64>> = r
+        .core
+        .store()
+        .read(|c| {
+            let mut q = c.prepare("SELECT dropout_ms FROM metrics WHERE name = 'dropout'")?;
+            let rows = q.query_map([], |row| row.get(0))?;
+            rows.collect()
+        })
+        .unwrap();
+    assert_eq!(
+        rows,
+        vec![Some(5_001)],
+        "2.001 s and 3 s count, 2 s and a pause do not"
+    );
+}
+
+/// A footprint source that counts its samples.
+struct Meter(Arc<std::sync::atomic::AtomicUsize>);
+
+impl noter_core::Footprint for Meter {
+    fn sample(&self) -> Option<noter_core::FootprintSample> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Some(noter_core::FootprintSample {
+            memory_mb: 512.0,
+            cpu_percent: 12.5,
+            thermal: 0,
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_footprint_is_sampled_every_ten_seconds_during_capture_and_stops_with_it() {
+    let samples = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let dir = tempfile::tempdir().unwrap();
+    let deps = CoreDeps {
+        footprint: Arc::new(Meter(samples.clone())),
+        ..CoreDeps::new(Arc::new(FixedClock::at(NOW)), Arc::new(Events::default()))
+    };
+    let core = Arc::new(Core::open(dir.path(), deps).expect("core opens"));
+    core.start_first_run();
+    planning_call(&core);
+    let mut c = core
+        .app_snapshot(&call_screen(), NoArgs {})
+        .await
+        .unwrap()
+        .capture;
+    c.phase = CapturePhase::Recording;
+    c.call_id = Some(call_id());
+    c.started_at = Some(TimestampMs(NOW));
+    testing::seed_capture(&core, c.clone()).await.unwrap();
+    settle(25_000).await;
+    let seen = samples.load(std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(seen, 2, "10 s and 20 s");
+    let memory = metric_rows(&core)
+        .iter()
+        .filter(|m| m.0 == "footprint" && m.1 == "memory_mb")
+        .count();
+    assert_eq!(memory, 2);
+    c.phase = CapturePhase::Stopped;
+    testing::seed_capture(&core, c).await.unwrap();
+    settle(60_000).await;
+    assert_eq!(samples.load(std::sync::atomic::Ordering::SeqCst), seen);
+    assert_eq!(
+        testing::samplers_running(&core),
+        0,
+        "no sampler outlives capture"
+    );
+}
