@@ -40,6 +40,7 @@ test.describe("agents ui: registry and editor", () => {
   test("agents ui: Add Agent › Security Reviewer is selected, off, with no data and Name focused", async ({ page }) => {
     await openAgents(page);
     await button(page, "Add Agent").click();
+    await expect(page.getByRole("menuitem")).toHaveText(["Security Reviewer", "QA", "Customer", "Finance", "Blank"]);
     await page.getByRole("menuitem", { name: "Security Reviewer" }).click();
     await expect.poll(() => sent(page, "agent_create")).toEqual([{ template: "security_reviewer" }]);
     const added = page.getByRole("listbox", { name: "Agents added by you" }).getByRole("option", { name: /Security reviewer/ });
