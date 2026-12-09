@@ -228,10 +228,14 @@ class NoterTestCase: XCTestCase {
     func openCallScreenWithCardTwo(file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
         app.launchEnvironment["NOTER_TEST_CLOCK"] = "fixed"
         launch()
-        press("n", file: file, line: line)
+        let openCall = window("Noter").buttons["Open Call Screen"]
+        XCTAssertTrue(openCall.waitForExistence(timeout: 30), "Today shows the live call", file: file, line: line)
+        openCall.click()
+        other.activate()
+        XCTAssertTrue(callWindow.waitForExistence(timeout: 10), "the call panel opened", file: file, line: line)
         let card = callWindow.staticTexts["Who owns the acceptance criteria for the reconnect handling?"].firstMatch
         let more = callWindow.buttons.matching(NSPredicate(format: "label MATCHES '[0-9]+ more'")).firstMatch
-        XCTAssertTrue(waitUntil(30) { card.exists || more.exists }, "the copilot stack loaded", file: file, line: line)
+        XCTAssertTrue(waitUntil(30) { card.exists || more.exists }, "the panel shows no card stack: \(callWindow.debugDescription)", file: file, line: line)
         if !card.exists { more.click() }
         XCTAssertTrue(card.waitForExistence(timeout: 5), "the panel shows the fixture's second card", file: file, line: line)
         return card
