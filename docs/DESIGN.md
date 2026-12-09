@@ -5127,7 +5127,7 @@ The playback bar replays the audio of a span with a little context, so evidence 
 
 #### Component — Copilot card stack
 
-- [ ] `p1` - **ID**: `cpt-noter-component-ui-copilot-card-stack`
+- [x] `p1` - **ID**: `cpt-noter-component-ui-copilot-card-stack`
 
 ##### Why this component exists
 
@@ -5227,7 +5227,7 @@ A key for a number with no card does nothing, and the status strip shows **No ca
 
 #### Component — Copilot card
 
-- [ ] `p1` - **ID**: `cpt-noter-component-ui-copilot-card`
+- [x] `p1` - **ID**: `cpt-noter-component-ui-copilot-card`
 
 ##### Why this component exists
 

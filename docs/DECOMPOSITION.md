@@ -1665,8 +1665,8 @@ Every state in a screen's or component's States table must match a prototype sta
 
 - **Design Components**:
 
-  - [ ] `p5` - `cpt-noter-component-ui-copilot-card-stack`
-  - [ ] `p5` - `cpt-noter-component-ui-copilot-card`
+  - [x] `p5` - `cpt-noter-component-ui-copilot-card-stack`
+  - [x] `p5` - `cpt-noter-component-ui-copilot-card`
   - [x] `p5` - `cpt-noter-component-ui-agent-badge`
   - [ ] `p5` - `cpt-noter-component-ui-context-chip`
 
