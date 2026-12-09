@@ -57,6 +57,7 @@ pub mod testing;
 mod today;
 mod transcript;
 mod tray;
+mod updates;
 mod util;
 
 use std::path::Path;
