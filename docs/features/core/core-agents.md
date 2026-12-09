@@ -323,4 +323,4 @@ The system **MUST** pass unit tests for share totals, revisions, ordering, built
 - [x] E2E `cpt-noter-seq-agents-add-agent`: create Security reviewer, select Incident, set 10 %, enable it, reject an over-budget edit without changing saved totals, and repair a missing key with a signed-in same-tool account and Undo.
 - [x] E2E `cpt-noter-seq-agents-tune-council`: remove Designer from 1:1 only, reorder, set fused live and parallel post-call, restore a missing built-in skill, turn a logged self-switch-off back on, and apply a live edit by the next tick within a minute while existing cards remain.
 - [x] Fused uses one shared model and effort; parallel preserves each agent's settings; disabled, unavailable and excluded agents cannot run. Flag-off and sensitive-without-local cases start no live sessions and never affect capture.
-- [ ] `just gate` passes.
+- [x] `just gate` passes.
