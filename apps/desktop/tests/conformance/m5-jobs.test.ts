@@ -2,7 +2,6 @@
 // switches, `not_found`, the accepted run and the `jobs:progress` payload
 // (docs/features/core/core-maintenance.md, acceptance criterion 4). Every step is ahead of its
 // milestone: it waits while the real core answers `not_implemented` (`ahead`).
-// @cpt-dod:cpt-noter-dod-core-maintenance-controls:p1
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ahead, ok, refused, until } from "../support/results";
