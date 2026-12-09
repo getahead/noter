@@ -36,6 +36,9 @@
 .ag-banners { display: grid; gap: 8px; }
 .ag-skill { display: grid; gap: 10px; }
 .ag-skill__bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ag-diff { margin: 0; padding: 8px; max-height: 240px; overflow: auto; border: 1px solid var(--sep); border-radius: 6px; font-size: 12px; }
+.ag-diff__add { background: color-mix(in srgb, currentColor 8%, transparent); }
+.ag-diff__del { background: var(--error-tint); }
 .ag-skill__acts { display: flex; gap: 8px; justify-content: flex-end; }
 .ag-money { width: 110px; }
 .e-form { display: grid; gap: 0; border: 1px solid var(--sep); border-radius: var(--r-card); overflow: hidden; }

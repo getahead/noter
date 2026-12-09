@@ -187,6 +187,22 @@ test.describe("agents ui: council and skill", () => {
     await button(page, "Save").click();
     await expect.poll(() => sent(page, "agent_skill_save")).toEqual([expect.objectContaining({ agent_id: "agt_architect", rev: 1, body_md: "# Architect\n\nNew stance" })]);
     await button(page, "Reset to Built-In").click();
-    await expect(page.getByText("Architect skill reset to built-in")).toBeVisible();
+    await expect(page.locator(".np-undo__msg", { hasText: "Architect skill reset to built-in" })).toBeVisible();
+  });
+  test("agents ui: the Skill view compares with built-in, imports through the core and goes back to a version", async ({ page }) => {
+    await openAgents(page);
+    await row(page, /^Architect/).click();
+    await page.getByRole("tab", { name: "Skill" }).click();
+    await button(page, "Compare with Built-In").click();
+    await expect(page.getByText("Same as the built-in skill.")).toBeVisible();
+    // The real core opens a native file panel a browser cannot drive: the import and the versions it creates run on the fake core.
+    if (process.env.NOTER_CORE === "stdio") return;
+    await button(page, "Choose File…").click();
+    await expect.poll(() => sent(page, "agent_skill_import")).toEqual([{ agent_id: "agt_architect" }]);
+    await expect(page.locator(".np-undo__msg", { hasText: "Architect skill imported" })).toBeVisible();
+    const versions = page.getByRole("combobox", { name: "Version" });
+    await versions.selectOption({ index: 1 });
+    await expect.poll(async () => (await sent(page, "agent_skill_version_get")).length).toBeGreaterThan(0);
+    await expect(button(page, "Save")).toBeEnabled();
   });
 });
