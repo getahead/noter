@@ -4,6 +4,9 @@
 //! the council a tick runs with comes from the agents feature.
 
 // @cpt-component:cpt-noter-component-core-copilot:p1
+// @cpt-dod:cpt-noter-dod-core-copilot-loop:p1
+// @cpt-dod:cpt-noter-dod-core-copilot-controls:p1
+// @cpt-principle:cpt-noter-principle-core-degrade:p1
 mod signals;
 mod tick;
 
@@ -201,9 +204,12 @@ fn provenance_of(
         .collect();
     let cited_facts = || facts.iter().filter(|f| ids.contains(&f.id.as_str()));
     match c.kind {
+        // The cited segment ids of an Ask resolve to this call's spans.
+        // @cpt-begin:cpt-noter-flow-core-copilot-solicited:p1:inst-request-stream
         CandidateKind::Ask | CandidateKind::Pin | CandidateKind::CatchUp => {
             this_call(cited_lines()).or_else(|| this_call(lines.iter().collect()))
         }
+        // @cpt-end:cpt-noter-flow-core-copilot-solicited:p1:inst-request-stream
         CandidateKind::Context => cited_facts()
             .filter_map(|f| f.source.clone())
             .find(|p| matches!(p, Provenance::PastCall { .. })),

@@ -298,6 +298,13 @@ mod tests {
     }
 
     #[test]
+    fn the_topic_shift_boundary_is_a_cosine_of_0_75() {
+        let with_cosine = |c: f32| [c, (1.0 - c * c).sqrt()];
+        assert!(!topic_shifted(&[1.0, 0.0], &with_cosine(0.76)));
+        assert!(topic_shifted(&[1.0, 0.0], &with_cosine(0.74)));
+    }
+
+    #[test]
     fn edit_distance_counts_character_edits() {
         assert_eq!(edit_distance("who owns it", "who owns it?"), 1);
         assert_eq!(edit_distance("", "abc"), 3);

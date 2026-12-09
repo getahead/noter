@@ -1291,3 +1291,107 @@ async fn outcomes_are_counted_by_card_kind_agent_and_call_type_for_a_window_or_t
         .unwrap();
     assert_eq!(last, rows);
 }
+
+// AC "Reload restores cards, earlier outcomes and accepted pins without duplication": a WebView
+// reload is a new subscribe; every one answers with the same stack and the pin is still one item.
+#[tokio::test]
+async fn a_webview_reload_restores_cards_outcomes_and_pins_without_duplicating_any() {
+    let w = world(true);
+    let a = w.admit(vec![cand("agt_a", "Pinned one")]).admitted[0]
+        .id
+        .clone();
+    let b = w.admit(vec![cand("agt_b", "Dismissed one")]).admitted[0]
+        .id
+        .clone();
+    w.admit(vec![cand("agt_c", "Still visible")]);
+    w.core
+        .card_pin(&ctx(), CardArgs { card_id: a.clone() })
+        .await
+        .unwrap();
+    w.core
+        .card_dismiss(&ctx(), CardArgs { card_id: b.clone() })
+        .await
+        .unwrap();
+    let rate = CardRateArgs {
+        card_id: a.clone(),
+        rating: Some(Rating::Up),
+    };
+    w.core.card_rate(&ctx(), rate).await.unwrap();
+    let shape = |s: &CardsSnapshot| {
+        let ids = |v: &[CardView]| v.iter().map(|c| c.id.clone()).collect::<Vec<_>>();
+        (
+            ids(&s.visible),
+            ids(&s.earlier),
+            s.pinned.iter().map(|i| i.id.clone()).collect::<Vec<_>>(),
+        )
+    };
+    let (first, _) = subscribe(&w).await;
+    let (second, _) = subscribe(&w).await;
+    assert_eq!(
+        shape(&first),
+        shape(&second),
+        "a reload shows the same stack"
+    );
+    assert_eq!(first.visible.len(), 1);
+    assert_eq!(first.pinned.len(), 1, "one accepted pin");
+    assert_eq!(
+        first.earlier.len(),
+        2,
+        "the pinned and the dismissed card are earlier"
+    );
+    let rated = second.earlier.iter().find(|c| c.id == a).unwrap();
+    assert_eq!(rated.rating, Some(Rating::Up), "ratings survive");
+    assert_eq!(w.text("SELECT COUNT(*) || '' FROM items"), Some("1".into()));
+    let rows = w
+        .core
+        .card_outcomes(noter_core::OutcomeScope::Since(TimestampMs(NOW - 1)))
+        .unwrap();
+    assert_eq!(
+        rows.iter().map(|r| r.shown).sum::<u32>(),
+        3,
+        "earlier outcomes still count"
+    );
+}
+
+// AC "confidence 0.6 boundary": a candidate at 0.6 is admitted, just under it is dropped.
+#[tokio::test]
+async fn a_card_at_confidence_0_6_is_admitted_and_one_just_under_it_is_dropped() {
+    let w = world(true);
+    let mut under = cand("agt_a", "Under");
+    under.confidence = 0.599;
+    let mut at = cand("agt_b", "At");
+    at.confidence = 0.6;
+    let out = w.admit(vec![under, at]);
+    assert_eq!(
+        out.dropped.iter().map(|d| d.1).collect::<Vec<_>>(),
+        [DropReason::LowConfidence]
+    );
+    assert_eq!(
+        out.admitted
+            .iter()
+            .map(|c| c.title.as_str())
+            .collect::<Vec<_>>(),
+        ["At"]
+    );
+}
+
+// AC "lag termination": a window that stops acknowledging the card stream is ended as lagged.
+#[tokio::test]
+async fn a_card_stream_that_is_never_acknowledged_ends_lagged() {
+    let w = world(true);
+    let card = w.admit(vec![cand("agt_a", "Rated")]).admitted[0].id.clone();
+    let (_, seen) = subscribe(&w).await;
+    for n in 0..noter_core::LAG_LIMIT {
+        let rating = if n % 2 == 0 { Some(Rating::Up) } else { None };
+        let rate = CardRateArgs {
+            card_id: card.clone(),
+            rating,
+        };
+        w.core.card_rate(&ctx(), rate).await.unwrap();
+    }
+    let ended = take(&seen).into_iter().find_map(|e| match e {
+        CardEvent::Ended { reason } => Some(reason),
+        _ => None,
+    });
+    assert_eq!(ended, Some(StreamEndReason::Lagged));
+}

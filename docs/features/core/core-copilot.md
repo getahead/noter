@@ -150,7 +150,7 @@ Backend presentation tests use scripted engine and runtime seams; native focus, 
 
 ### Request Catch-up or an answer
 
-- [ ] `p5` - **ID**: `cpt-noter-flow-core-copilot-solicited`
+- [x] `p5` - **ID**: `cpt-noter-flow-core-copilot-solicited`
 
 **Actor**: Primary user (call screen or native hotkey)
 
@@ -167,7 +167,7 @@ Backend presentation tests use scripted engine and runtime seams; native focus, 
 2. [x] - `p1` - Mark the request solicited and add it to the single-tick scheduler; **RETURN** `Ack` at once - `inst-request-ack`
 3. [x] - `p1` - **IF** Catch-up, prepare a Catch-up card from the last confirmed lines while the summary is pending; use the last minute for its short summary and the current question - `inst-request-placeholder`
 4. [x] - `p1` - Build scoped context and run the tick with the user's trigger; a solicited request bypasses the unsolicited 45 s rate and 12 s drop rules - `inst-request-tick`
-5. [ ] - `p1` - Stream the first line and later complete body and provenance as Added then Updated; Ask includes the question first and resolves cited segment ids to this call's spans - `inst-request-stream`
+5. [x] - `p1` - Stream the first line and later complete body and provenance as Added then Updated; Ask includes the question first and resolves cited segment ids to this call's spans - `inst-request-stream`
 6. [x] - `p1` - **IF** the stack is held, queue the result until release; never remove the held card to make room - `inst-request-held`
 
 ### Mute, resume and raise the budget
@@ -361,7 +361,7 @@ These are internal scheduler states, not new protocol variants. At most one tick
 
 ### Signals, council ticks and privacy
 
-- [ ] `p5` - **ID**: `cpt-noter-dod-core-copilot-loop`
+- [x] `p5` - **ID**: `cpt-noter-dod-core-copilot-loop`
 
 The system **MUST** build initial carry-forward context, detect signals, retrieve scoped topic facts, coalesce triggers into one tick, use current agent configuration, validate speculative results against confirmation and reset warm sessions every 15 ticks. Fused and parallel runs **MUST** pass the router and gate without live lookup tools; parallel agents missing 8 s are skipped for that tick. Sensitive and flag-off calls **MUST** start no forbidden sessions, and `context_chip_set` **MUST** return `feature_disabled` in v1.
 
@@ -397,7 +397,7 @@ The system **MUST** enforce confidence, provenance, duplicate, merge, rate and p
 
 ### Solicited help, controls and feedback
 
-- [ ] `p5` - **ID**: `cpt-noter-dod-core-copilot-controls`
+- [x] `p5` - **ID**: `cpt-noter-dod-core-copilot-controls`
 
 The system **MUST** deliver solicited Catch-up and Ask cards without the unsolicited time or rate drop, show confirmed lines while Catch-up is written, apply mute scopes and call budgets as wanted state, preserve capture through every degraded case, and release or restore native card keys with current eligibility. It **MUST** store first shown time, ratings, outcomes, merges and microphone-only used matches, with complete correlated tick timelines for later Performance views.
 
