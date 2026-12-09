@@ -116,10 +116,17 @@ test.describe("cpt-noter-seq-agents-add-agent", () => {
 });
 
 test("cpt-noter-seq-call-page-review-outputs — rate an agent's review, reopen the call, then clear the rating", async ({ scenario }) => {
-  const main = scenario.core("main");
+  let main = scenario.core("main");
   let call_id = W.LIVE_CALL;
   if (scenario.target === "stdio") {
-    ok(await main.captureStop({ call_id }));
+    // #1396: archive regeneration can finish even if the post-call job that writes the reviews failed.
+    const jobs = await scenario.events("jobs:progress");
+    expect(ok(await main.captureStop({ call_id })).phase).toBe("stopped");
+    const finished = await until(
+      () => jobs.all.find(({ run }) => run.call_id === call_id && run.kind === "post_call" && run.finished_at !== null),
+      "the stopped call's post-call job to finish",
+    );
+    expect(finished.run).toMatchObject({ status: "succeeded", error: null });
   } else {
     // The fake has no post-call worker. Give it a written review as the start of the rating flow.
     call_id = W.PAST_CALL;
@@ -135,9 +142,11 @@ test("cpt-noter-seq-call-page-review-outputs — rate an agent's review, reopen 
     });
   }
   const reviews = async () => ok(await main.outputsGet({ call_id })).sections.find((s) => s.kind === "role_reviews")?.reviews ?? [];
-  const review = await until(async () => (await reviews())[0], "the post-call role review");
-  const summary_id = review.summary_id;
+  const [review] = await reviews();
+  expect(review, "the completed call has a written role review").toBeDefined();
+  const summary_id = review!.summary_id;
   expect(ok(await main.roleReviewRate({ summary_id, rating: "up" }))).toMatchObject({ summary_id, rating: "up" });
+  main = scenario.reopen("main");
   expect((await reviews()).find((r) => r.summary_id === summary_id)?.rating).toBe("up");
   ok(await main.roleReviewRate({ summary_id, rating: null }));
   expect((await reviews()).find((r) => r.summary_id === summary_id)).toMatchObject({ rating: null });
