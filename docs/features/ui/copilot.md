@@ -361,7 +361,7 @@ The system **MUST** mirror wanted mute scope, per-agent mute, effective mode and
 ## 6. Acceptance Criteria
 
 - [ ] All four M4 stories and deferred card paths of the two M1 stories pass against the real core; fake-core runs do not count
-- [ ] No fourth numbered card, number reassignment while visible, duplicate pin, eviction of a held card or announcement of a late-dropped card
+- [x] No fourth numbered card, number reassignment while visible, duplicate pin, eviction of a held card or announcement of a late-dropped card
 - [ ] New cards never grow the floating panel; below 380 pt it shows one card and the more count; from 380 pt two, from 600 pt three
 - [ ] Global pin, dismiss and undo keep Teams key; mute, flag off and presenting release the card keys; dismiss keys default off
 - [ ] Catch-up streams confirmed lines before its summary; Answer keeps the quoted question; Esc returns focus without discarding the answer

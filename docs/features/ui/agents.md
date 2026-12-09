@@ -358,15 +358,15 @@ The system **MUST** load and save the role skill with its own revision, preserve
 
 ## 6. Acceptance Criteria
 
-- [ ] Both M4 story IDs pass with every named happy, error and other path against the real core; M3 account integration remains assigned to M3
-- [ ] Security reviewer is created off, with no data, Name focused; enabling it for Incident adds its cards only where configured
+- [x] Both M4 story IDs pass with every named happy, error and other path against the real core; M3 account integration remains assigned to M3
+- [x] Security reviewer is created off, with no data, Name focused; enabling it for Incident adds its cards only where configured
 - [x] Entering 30 at a total of 112 % retains the value and error; lowering Architect to 6 saves the valid final shares without losing either draft
-- [ ] All five runtime choices remain visible, unavailable ones disabled; account quick fixes and Undo use confirmed core changes; session expiry pauses only affected roles
-- [ ] Fused live and Parallel after the call are the defaults for new settings; supplied per-type choices remain intact, including the prototype's Interview override
+- [x] All five runtime choices remain visible, unavailable ones disabled; account quick fixes and Undo use confirmed core changes; session expiry pauses only affected roles
+- [x] Fused live and Parallel after the call are the defaults for new settings; supplied per-type choices remain intact, including the prototype's Interview override
 - [x] Council membership filtering toggles off with the same summary or **Show All**; changing a field preserves the filter and selection until their confirmed target leaves
-- [ ] Auto-disable notice appears once for its core change, the row keeps **Turn On**, and restoration does not globally enable an unrelated type or erase other settings
+- [x] Auto-disable notice appears once for its core change, the row keeps **Turn On**, and restoration does not globally enable an unrelated type or erase other settings
 - [x] Reorder works with drag, **Move Up/Down** and keyboard, with a full-order command and polite announcement; built-in removal is disabled
-- [ ] Skill get, save and reset use the correct revision; conflicts preserve text; missing-file restore works; versions, diff, Choose File and reset Undo have resolved core paths before delivery
+- [x] Skill get, save and reset use the correct revision; conflicts preserve text; missing-file restore works; versions, diff, Choose File and reset Undo have resolved core paths before delivery
 - [ ] Wide, Medium and Narrow, German +30 %, Cyrillic, dark appearance, Increase Contrast and Reduce motion meet the shared foundations and the prototype's appearance
 - [ ] Write failing tests before implementation; `just gate-fast` and `just gate` pass without lowered thresholds or edited screenshot baselines
 
