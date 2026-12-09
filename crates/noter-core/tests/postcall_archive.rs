@@ -564,6 +564,7 @@ async fn a_section_inserted_by_another_writer_first_is_merged_not_failed() {
         "SELECT agent_id FROM summaries WHERE kind = 'role_reviews' GROUP BY call_id, agent_id HAVING count(*) > 1",
     );
     assert!(twin_reviews.is_empty(), "{twin_reviews:?}");
+}
 
 /// Issue 1355: a PostCall and a Regeneration of one call never run together (one writer per call,
 /// and no doubled model cost): the second starts when the first has ended.
