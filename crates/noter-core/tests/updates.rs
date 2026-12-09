@@ -303,3 +303,76 @@ async fn a_failed_app_update_check_fails_the_run_and_installs_nothing() {
     assert_eq!(updater.checks.load(Ordering::SeqCst), 1);
     assert!(!updater.installed.load(Ordering::SeqCst));
 }
+
+/// A source and updater that keep every default (no smoke test, no app check).
+struct Plain(&'static str);
+
+impl ModelSource for Plain {
+    fn manifest(&self) -> Vec<BundleSpec> {
+        vec![BundleSpec {
+            name: "whisper-turbo".into(),
+            files: vec![BundleFile {
+                path: "model.bin".into(),
+                url: self.0.into(),
+                size_bytes: NEW.len() as u64,
+                sha256: hex(NEW),
+            }],
+            required_for_capture: false,
+        }]
+    }
+    fn fetch<'a>(
+        &'a self,
+        _: &'a BundleFile,
+        _: u64,
+        mut chunk: ChunkSink<'a>,
+    ) -> BoxFuture<'a, Result<(), FetchError>> {
+        Box::pin(async move {
+            chunk(NEW);
+            Ok(())
+        })
+    }
+}
+
+impl Updater for Plain {
+    fn ready(&self) -> Option<UpdateInfo> {
+        None
+    }
+    fn install(&self) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_model_off_the_allow_list_is_refused_and_leaves_the_working_bundle() {
+    let dir = tempfile::tempdir().unwrap();
+    install(dir.path(), "whisper-turbo", OLD);
+    let core = open(
+        dir.path(),
+        Arc::new(Plain("https://example.com/model.bin")),
+        Arc::new(Plain("")),
+    );
+    let row = run(&core, JobKind::ModelUpdate).await;
+    assert_eq!(row.status, JobRunStatus::Failed);
+    assert_eq!(live_bytes(dir.path(), "whisper-turbo"), OLD);
+    nothing_left_beside(dir.path());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_default_smoke_test_and_app_check_pass() {
+    let dir = tempfile::tempdir().unwrap();
+    install(dir.path(), "whisper-turbo", OLD);
+    let core = open(
+        dir.path(),
+        Arc::new(Plain("https://huggingface.co/whisper-turbo/model.bin")),
+        Arc::new(Plain("")),
+    );
+    assert_eq!(
+        run(&core, JobKind::ModelUpdate).await.status,
+        JobRunStatus::Succeeded
+    );
+    assert_eq!(live_bytes(dir.path(), "whisper-turbo"), NEW);
+    assert_eq!(
+        run(&core, JobKind::AppUpdate).await.status,
+        JobRunStatus::Succeeded
+    );
+}
