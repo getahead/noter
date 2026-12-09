@@ -65,10 +65,13 @@ describe("capture and jobs rules", () => {
 
   it("job_run_now waits while a call is live, except the post-call analysis (D2)", async () => {
     const main = s.core("main");
-    const blocked = await main.jobRunNow({ job_id: "job_evidence" });
-    if (pending(blocked)) return;
+    // Job ids belong to the core (the fake's differ from the real core's): read them from the list.
+    const list = await main.jobsList({});
+    if (pending(list)) return;
+    const idOf = (kind: string) => ok(list).jobs.find((j) => j.kind === kind)!.id;
+    const blocked = await main.jobRunNow({ job_id: idOf("evidence_collection") });
     expect(refused(blocked).code).toBe("job_blocked");
-    ok(await main.jobRunNow({ job_id: "job_post_call" }));
+    ok(await main.jobRunNow({ job_id: idOf("post_call") }));
   });
 });
 
