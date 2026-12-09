@@ -56,6 +56,9 @@ pub struct TickCandidate {
     /// normalized title counts as a duplicate.
     pub embedding: Option<Vec<f32>>,
     pub llm_run_id: Option<LlmRunId>,
+    /// The past decision a Context card cites, as it was stored: shown instead of the model's
+    /// phrasing when that arrives late.
+    pub raw_decision: Option<String>,
 }
 
 /// The tick a batch of candidates came from.
@@ -66,6 +69,8 @@ pub struct TickInfo {
     pub solicited: bool,
     /// When the triggering utterance ended.
     pub trigger_at: TimestampMs,
+    /// The call's topic moved after this tick started, so its Ask cards are obsolete.
+    pub topic_moved: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,6 +84,8 @@ pub enum DropReason {
     Late,
     /// Another unsolicited card was admitted in the last 45 s.
     RateLimited,
+    /// An unsolicited Ask whose topic moved on while the tick ran.
+    TopicMoved,
 }
 
 /// What [`Core::admit_cards`] did with a tick's candidates.
@@ -143,6 +150,8 @@ struct Stack {
     last_unsolicited: Option<i64>,
     /// The Catch-up card shown from confirmed lines while its summary is written.
     pending_catch_up: Option<CardId>,
+    /// The stored decision of each queued Context card, for the recheck after the wait.
+    raw: HashMap<CardId, String>,
     recent: Vec<Recent>,
     /// Shown times the core stamped, for the hook once the lock is released.
     stamped: Vec<(CardId, i64)>,
@@ -160,6 +169,7 @@ impl Stack {
             last: None,
             last_unsolicited: None,
             pending_catch_up: None,
+            raw: HashMap::new(),
             recent: Vec::new(),
             stamped: Vec::new(),
         }
@@ -613,8 +623,20 @@ impl Core {
         while stack.held.is_empty() && !stack.queue.is_empty() {
             let (id, trigger) = stack.queue.remove(0);
             let card = self.stored_card(&id)?.view;
+            let raw = stack.raw.remove(&id);
             // @cpt-begin:cpt-noter-algo-core-copilot-rank:p1:inst-rank-recheck
             let late = trigger.filter(|t| now - t > LATE_MS);
+            if let (Some(_), false, CardKind::Context, Some(raw)) =
+                (late, card.solicited, card.kind, raw)
+            {
+                self.update_card(
+                    "UPDATE cards SET title = ?2, body = NULL WHERE id = ?1",
+                    vec![
+                        json!(id.as_str()),
+                        json!(raw.chars().take(TITLE_MAX).collect::<String>()),
+                    ],
+                )?;
+            }
             if let (Some(trigger_at), false, CardKind::Answer) = (late, card.solicited, card.kind) {
                 self.update_card(
                     "UPDATE cards SET outcome = 'dropped_late' WHERE id = ?1",
@@ -742,7 +764,7 @@ impl Core {
         // @cpt-begin:cpt-noter-algo-core-copilot-rank:p1:inst-rank-order
         kept.sort_by_key(|(c, _)| uncited(&c.provenance));
         // @cpt-end:cpt-noter-algo-core-copilot-rank:p1:inst-rank-order
-        for (c, merged) in kept {
+        for (mut c, merged) in kept {
             if tick.solicited && c.kind == CardKind::CatchUp {
                 if let Some(view) =
                     self.complete_catch_up(call_id, stack, tick, &c, &merged, now)?
@@ -755,6 +777,19 @@ impl Core {
             let trigger_at = tick.trigger_at.0;
             // @cpt-begin:cpt-noter-algo-core-copilot-rank:p1:inst-rank-path
             let late = !tick.solicited && c.kind == CardKind::Answer && now - trigger_at > LATE_MS;
+            // An Ask whose topic moved is skipped before it can take the 45 s slot.
+            if !tick.solicited && c.kind == CardKind::Ask && tick.topic_moved {
+                out.dropped
+                    .push((c.agent.id.clone(), DropReason::TopicMoved));
+                continue;
+            }
+            // Phrasing that arrives late is replaced by the stored decision itself.
+            let phrasing_late =
+                !tick.solicited && c.kind == CardKind::Context && now - trigger_at > LATE_MS;
+            if let (true, Some(raw)) = (phrasing_late, c.raw_decision.take_if(|_| phrasing_late)) {
+                c.title = raw.chars().take(TITLE_MAX).collect();
+                c.body = None;
+            }
             // @cpt-end:cpt-noter-algo-core-copilot-rank:p1:inst-rank-path
             // @cpt-begin:cpt-noter-algo-core-copilot-rank:p1:inst-rank-rate
             if !late && !tick.solicited {
@@ -767,6 +802,9 @@ impl Core {
             }
             // @cpt-end:cpt-noter-algo-core-copilot-rank:p1:inst-rank-rate
             let queued = !late && !stack.held.is_empty();
+            if let (true, CardKind::Context, Some(raw)) = (queued, c.kind, &c.raw_decision) {
+                stack.raw.insert(id.clone(), raw.clone());
+            }
             let state = if queued { "queued" } else { "streaming" };
             self.insert_card(call_id, &id, (&c, &merged), tick, state, late, now)?;
             if late {
@@ -834,11 +872,13 @@ impl Core {
             lang,
             embedding: None,
             llm_run_id: None,
+            raw_decision: None,
         };
         let tick = TickInfo {
             tick_id: format!("catch_up_{}", id.as_str()),
             solicited: true,
             trigger_at: TimestampMs(now),
+            topic_moved: false,
         };
         // @cpt-begin:cpt-noter-flow-core-copilot-solicited:p1:inst-request-held
         let queued = !stack.held.is_empty();
