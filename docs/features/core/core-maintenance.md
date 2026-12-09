@@ -156,21 +156,21 @@ Keep the app usable without tending its database or models. A corrupted database
 
 ### Verify updates and backups
 
-- [ ] `p1` - **ID**: `cpt-noter-algo-core-maintenance-verify`
+- [x] `p1` - **ID**: `cpt-noter-algo-core-maintenance-verify`
 
 **Input**: App channel and model manifests, current database, backup settings.
 
 **Output**: A verified staged update or backup; the previous working version remains on failure.
 
 **Steps**:
-1. [ ] - `p1` - For app updates, use the native updater's signed release manifest for the selected stable or beta channel and the fixed download host list; stage verified downloads for next launch with release notes - `inst-verify-app`
-2. [ ] - `p1` - For model updates, compare the pinned manifest, download from allowed hosts and verify checksums before golden-set smoke testing - `inst-verify-model`
-3. [ ] - `p1` - **IF** verification or the smoke test fails, keep the previous model bundle and **RETURN** the failed run with its typed error - `inst-verify-reject`
-4. [ ] - `p1` - Keep the previous bundle until the new one passes; a changed embedding model schedules index rebuild and re-embedding - `inst-verify-promote`
-5. [ ] - `p1` - For the nightly backup, take a consistent snapshot with the SQLite backup API and check the snapshot with quick_check - `inst-verify-backup`
-6. [ ] - `p1` - **IF** the snapshot fails verification, retain earlier verified backups and **RETURN** a failed run - `inst-verify-bad-backup`
-7. [ ] - `p1` - Rotate only verified backups, keeping the configured count (seven by default); preserve per-call files regardless of audio retention - `inst-verify-rotate`
-8. [ ] - `p1` - **RETURN** success and counts; update checks and swaps are logged, backup progress belongs to the run - `inst-verify-return`
+1. [x] - `p1` - For app updates, use the native updater's signed release manifest for the selected stable or beta channel and the fixed download host list; stage verified downloads for next launch with release notes - `inst-verify-app`
+2. [x] - `p1` - For model updates, compare the pinned manifest, download from allowed hosts and verify checksums before golden-set smoke testing - `inst-verify-model`
+3. [x] - `p1` - **IF** verification or the smoke test fails, keep the previous model bundle and **RETURN** the failed run with its typed error - `inst-verify-reject`
+4. [x] - `p1` - Keep the previous bundle until the new one passes; a changed embedding model schedules index rebuild and re-embedding - `inst-verify-promote`
+5. [x] - `p1` - For the nightly backup, take a consistent snapshot with the SQLite backup API and check the snapshot with quick_check - `inst-verify-backup`
+6. [x] - `p1` - **IF** the snapshot fails verification, retain earlier verified backups and **RETURN** a failed run - `inst-verify-bad-backup`
+7. [x] - `p1` - Rotate only verified backups, keeping the configured count (seven by default); preserve per-call files regardless of audio retention - `inst-verify-rotate`
+8. [x] - `p1` - **RETURN** success and counts; update checks and swaps are logged, backup progress belongs to the run - `inst-verify-return`
 
 ### Recover and rebuild
 
