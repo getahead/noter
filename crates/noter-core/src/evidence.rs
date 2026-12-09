@@ -239,10 +239,14 @@ impl Core {
                     Logged {
                         entity_type: "item",
                         entity_id: id.clone(),
-                        field: Some("status".into()),
-                        before: Some(item.status),
-                        after: Some("closed_by_evidence".into()),
-                        delta: None,
+                        field: None,
+                        before: None,
+                        after: None,
+                        // Accepting sets both columns, undoing it restores both.
+                        delta: Some(json!({
+                            "status": [item.status, "closed_by_evidence"],
+                            "closed_by_evidence_id": [null, evidence_id.as_str()],
+                        })),
                     }
                 };
                 // @cpt-end:cpt-noter-algo-core-evidence-proposals-close:p1:inst-close-proposal-write

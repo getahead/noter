@@ -405,3 +405,70 @@ fn a_bitbucket_merge_closes_and_a_low_confidence_call_fact_is_stored_as_a_propos
     let out = core.close_on_evidence("itm_1", Rev(3), pr, run()).unwrap();
     assert!(matches!(out, CloseOutcome::Closed { .. }), "{out:?}");
 }
+
+#[tokio::test]
+async fn accepting_a_close_proposal_closes_the_item_with_its_evidence_and_undo_reopens_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, _) = open(dir.path());
+    seed(&core, "suggested", "open");
+    let CloseOutcome::Proposed {
+        change_id,
+        evidence_id,
+    } = core
+        .close_on_evidence("itm_1", Rev(3), jira_done(NOW - 1_000), run())
+        .unwrap()
+    else {
+        panic!("a suggested item gets a proposal");
+    };
+    let shown = core
+        .proposals_list(
+            &main_window(),
+            ProposalsListArgs {
+                kinds: vec![],
+                page: PageRequest {
+                    cursor: None,
+                    limit: None,
+                },
+            },
+        )
+        .await
+        .unwrap()
+        .rows[0]
+        .rev;
+    let out = core
+        .proposal_decide(
+            &main_window(),
+            ProposalDecideArgs {
+                proposal_id: change_id,
+                rev: shown,
+                decision: ProposalDecision::Accept,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(out.applied, 1);
+    assert_eq!(status(&core), "closed_by_evidence");
+    let pointer: String = core
+        .store()
+        .read(|c| {
+            c.query_row(
+                "SELECT closed_by_evidence_id FROM items WHERE id = 'itm_1'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(pointer, evidence_id.as_str());
+    // History undoes the acceptance: the item is open and points at nothing.
+    core.change_undo(
+        &main_window(),
+        UndoArgs {
+            target: UndoTarget::Change {
+                change_id: out.proposal.id,
+            },
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(status(&core), "open");
+}
