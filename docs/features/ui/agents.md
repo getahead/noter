@@ -115,7 +115,7 @@ Success criteria: a newly added Security reviewer is off until enabled, runs onl
 
 ### Choose or repair an agent runtime
 
-- [ ] `p5` - **ID**: `cpt-noter-flow-ui-agents-runtime`
+- [x] `p5` - **ID**: `cpt-noter-flow-ui-agents-runtime`
 
 **Actor**: Primary user
 
@@ -128,15 +128,15 @@ Success criteria: a newly added Security reviewer is off until enabled, runs onl
 - A runtime becomes unavailable during save: keep the confirmed runtime and offer the current fix; do not sign in automatically
 
 **Steps**:
-1. [ ] - `p1` - User opens **Runtime**; UI: group choices under **Your accounts**, **API keys**, **On this Mac**, marking unavailable choices **— not connected** - `inst-options`
-2. [ ] - `p1` - UI: show Claude Code on Claude account or Anthropic key, Codex on ChatGPT account or Codex key, and Local model on Ollama; model options come from availability - `inst-models`
-3. [ ] - `p1` - User selects an available runtime and a supported model, or chooses the supplied one-click account fix - `inst-select-runtime`
-4. [ ] - `p1` - API: `agent_update` with id, rev and the wanted runtime and model; apply the returned agent and `change_id` - `inst-update-runtime`
-5. [ ] - `p1` - UI: show the runtime change in AG-R0 with **Undo**; on an account, explain the account and plan and **Counts against the plan’s usage limits; the per-call budget share doesn’t apply.** - `inst-runtime-feedback`
-6. [ ] - `p1` - User chooses **Undo**; delegate `change_undo` to the history feature and reread the agent, preserving a separate unsaved skill draft - `inst-runtime-undo`
-7. [ ] - `p1` - **IF** no account fix is available: **Open Settings** navigates to **Models & Runtimes**; **Sign In with Claude…** or **Sign In with ChatGPT…** opens the accounts feature's sheet - `inst-open-accounts`
-8. [ ] - `p1` - Core: sends account, settings or agent changes after connection or sign-out; API: `agents_get` refreshes availability and row warnings - `inst-availability`
-9. [ ] - `p1` - **RETURN** a confirmed runtime or a visible paused agent with its fix - `inst-return-runtime`
+1. [x] - `p1` - User opens **Runtime**; UI: group choices under **Your accounts**, **API keys**, **On this Mac**, marking unavailable choices **— not connected** - `inst-options`
+2. [x] - `p1` - UI: show Claude Code on Claude account or Anthropic key, Codex on ChatGPT account or Codex key, and Local model on Ollama; model options come from availability - `inst-models`
+3. [x] - `p1` - User selects an available runtime and a supported model, or chooses the supplied one-click account fix - `inst-select-runtime`
+4. [x] - `p1` - API: `agent_update` with id, rev and the wanted runtime and model; apply the returned agent and `change_id` - `inst-update-runtime`
+5. [x] - `p1` - UI: show the runtime change in AG-R0 with **Undo**; on an account, explain the account and plan and **Counts against the plan’s usage limits; the per-call budget share doesn’t apply.** - `inst-runtime-feedback`
+6. [x] - `p1` - User chooses **Undo**; delegate `change_undo` to the history feature and reread the agent, preserving a separate unsaved skill draft - `inst-runtime-undo`
+7. [x] - `p1` - **IF** no account fix is available: **Open Settings** navigates to **Models & Runtimes**; **Sign In with Claude…** or **Sign In with ChatGPT…** opens the accounts feature's sheet - `inst-open-accounts`
+8. [x] - `p1` - Core: sends account, settings or agent changes after connection or sign-out; API: `agents_get` refreshes availability and row warnings - `inst-availability`
+9. [x] - `p1` - **RETURN** a confirmed runtime or a visible paused agent with its fix - `inst-return-runtime`
 
 ### Tune the council and restore a switched-off role
 
@@ -257,27 +257,27 @@ Success criteria: a newly added Security reviewer is off until enabled, runs onl
 
 ### Agents page and editor
 
-- [ ] `p5` - **ID**: `cpt-noter-state-ui-agents-editor`
+- [x] `p5` - **ID**: `cpt-noter-state-ui-agents-editor`
 
 **States**: LOADING, COUNCIL, SETTINGS, SKILL_LOADING, SKILL_READY, SKILL_MISSING, FIELD_INVALID, SAVING, READ_ERROR
 
 **Initial State**: LOADING
 
 **Transitions**:
-1. [ ] - `p1` - **FROM** LOADING **TO** COUNCIL **WHEN** the registry loads with no selected agent - `inst-loaded`
-2. [ ] - `p1` - **FROM** LOADING **TO** SETTINGS **WHEN** an agent deep link resolves in the registry - `inst-deep-link`
-3. [ ] - `p1` - **FROM** LOADING **TO** READ_ERROR **WHEN** the read fails; Try Again returns to LOADING - `inst-read-error`
-4. [ ] - `p1` - **FROM** COUNCIL or SETTINGS **TO** SETTINGS **WHEN** an agent is selected or created successfully - `inst-select`
-5. [ ] - `p1` - **FROM** SETTINGS **TO** FIELD_INVALID **WHEN** the current draft fails field or total-share validation - `inst-invalid`
-6. [ ] - `p1` - **FROM** SETTINGS or FIELD_INVALID **TO** SAVING **WHEN** valid wanted fields are submitted - `inst-submit`
-7. [ ] - `p1` - **FROM** SAVING **TO** SETTINGS **WHEN** the latest save succeeds; invalid or rejected drafts stay FIELD_INVALID with their reason - `inst-save-result`
-8. [ ] - `p1` - **FROM** SETTINGS **TO** SKILL_LOADING **WHEN** the user selects Skill - `inst-open-skill`
-9. [ ] - `p1` - **FROM** SKILL_LOADING **TO** SKILL_READY **WHEN** a present skill loads - `inst-skill-loaded`
-10. [ ] - `p1` - **FROM** SKILL_LOADING **TO** SKILL_MISSING **WHEN** the core reports missing - `inst-skill-missing`
-11. [ ] - `p1` - **FROM** SKILL_MISSING **TO** SKILL_READY **WHEN** a core-backed restore succeeds - `inst-skill-restored`
-12. [ ] - `p1` - **FROM** SKILL_READY **TO** SKILL_READY **WHEN** save or reset succeeds; failures keep the draft and inline error in the Skill view - `inst-skill-save`
-13. [ ] - `p1` - **FROM** SETTINGS, FIELD_INVALID, SKILL_READY or SKILL_MISSING **TO** COUNCIL **WHEN** Council is selected; retain drafts by agent - `inst-select-council`
-14. [ ] - `p1` - **FROM** any selected-agent state **TO** COUNCIL **WHEN** the selected agent is removed by a confirmed mutation or event - `inst-removed`
+1. [x] - `p1` - **FROM** LOADING **TO** COUNCIL **WHEN** the registry loads with no selected agent - `inst-loaded`
+2. [x] - `p1` - **FROM** LOADING **TO** SETTINGS **WHEN** an agent deep link resolves in the registry - `inst-deep-link`
+3. [x] - `p1` - **FROM** LOADING **TO** READ_ERROR **WHEN** the read fails; Try Again returns to LOADING - `inst-read-error`
+4. [x] - `p1` - **FROM** COUNCIL or SETTINGS **TO** SETTINGS **WHEN** an agent is selected or created successfully - `inst-select`
+5. [x] - `p1` - **FROM** SETTINGS **TO** FIELD_INVALID **WHEN** the current draft fails field or total-share validation - `inst-invalid`
+6. [x] - `p1` - **FROM** SETTINGS or FIELD_INVALID **TO** SAVING **WHEN** valid wanted fields are submitted - `inst-submit`
+7. [x] - `p1` - **FROM** SAVING **TO** SETTINGS **WHEN** the latest save succeeds; invalid or rejected drafts stay FIELD_INVALID with their reason - `inst-save-result`
+8. [x] - `p1` - **FROM** SETTINGS **TO** SKILL_LOADING **WHEN** the user selects Skill - `inst-open-skill`
+9. [x] - `p1` - **FROM** SKILL_LOADING **TO** SKILL_READY **WHEN** a present skill loads - `inst-skill-loaded`
+10. [x] - `p1` - **FROM** SKILL_LOADING **TO** SKILL_MISSING **WHEN** the core reports missing - `inst-skill-missing`
+11. [x] - `p1` - **FROM** SKILL_MISSING **TO** SKILL_READY **WHEN** a core-backed restore succeeds - `inst-skill-restored`
+12. [x] - `p1` - **FROM** SKILL_READY **TO** SKILL_READY **WHEN** save or reset succeeds; failures keep the draft and inline error in the Skill view - `inst-skill-save`
+13. [x] - `p1` - **FROM** SETTINGS, FIELD_INVALID, SKILL_READY or SKILL_MISSING **TO** COUNCIL **WHEN** Council is selected; retain drafts by agent - `inst-select-council`
+14. [x] - `p1` - **FROM** any selected-agent state **TO** COUNCIL **WHEN** the selected agent is removed by a confirmed mutation or event - `inst-removed`
 
 Live-call notice, runtime warnings, council-list filter and narrow push navigation are independent view conditions; changing them does not discard the selected agent's draft.
 
