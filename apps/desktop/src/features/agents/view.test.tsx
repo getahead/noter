@@ -10,7 +10,7 @@ import { pageFor } from "../shell/pages";
 import { agentsState, resetAgents, setAgents } from "./actions";
 import { AgentEditor, type AgentEditorProps } from "./AgentEditor";
 import { AgentRow, type AgentRowProps } from "./AgentRow";
-import { AgentsPage } from "./AgentsPage";
+import { AgentsPage, OffNotice, OffNotices } from "./AgentsPage";
 import { AgentsToolbar } from "./AgentsToolbar";
 import { CouncilPane } from "./CouncilPane";
 import { agent, view } from "./model.test";
@@ -144,6 +144,25 @@ describe("Agents page (cpt-noter-state-ui-agents-editor)", () => {
     (find(tree, (p) => p.label === "Back").props.onAction as () => void)();
     (find(tree, (p) => p.className === "ag-council" || String(p.className).startsWith("ag-council")).props.onClick as () => void)();
     expect(agentsState().selected).toBe("council");
+  });
+});
+
+describe("switched-off notices (cpt-noter-algo-ui-agents-auto-off-notice)", () => {
+  const off = agent({ id: "d", name: "Designer", status: { type: "switched_off", call_type: "planning", after_calls: 10, dismissed_pct: 82, change_id: "chg_1", acknowledged: false } });
+  it("names the agent and the core's dismissed percent; Undo closes the notice and sends the change", () => {
+    setAgents({ types });
+    const onUndo = vi.fn();
+    const onClose = vi.fn();
+    const h = renderToString(<OffNotices notices={[off, agent({ id: "x" })]} onUndo={onUndo} onClose={onClose} />);
+    expect(h).toContain("Designer switched itself off for Planning calls");
+    expect(h).toContain("82 % of its cards in the last 10 Planning calls were dismissed");
+    const list = rendered(OffNotices, { notices: [off], onUndo, onClose });
+    (find(list, (p) => typeof p.onClose === "function").props.onClose as () => void)();
+    expect(onClose).toHaveBeenCalledWith(off);
+    const one = rendered(OffNotice, { agent: off, type: "planning", after: 10, pct: 82, onUndo, onClose });
+    (find(one, (p) => !!p.banner).props.banner as { actions: { onAction: () => void }[] }).actions[0]!.onAction();
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(onUndo).toHaveBeenCalledTimes(1);
   });
 });
 

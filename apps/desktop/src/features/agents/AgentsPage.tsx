@@ -115,7 +115,7 @@ export function AgentsPage() {
   return (
     <div className="ag-page">
       {/* @cpt-begin:cpt-noter-algo-ui-agents-auto-off-notice:p1:inst-return-notice */}
-      {notices.map((a) => a.status.type === "switched_off" && <OffNotice key={`${a.id}/${a.status.call_type}`} agent={a} type={a.status.call_type} after={a.status.after_calls} pct={a.status.dismissed_pct} onUndo={() => void undoSwitchOff(bridge, a)} onClose={() => setNotices((n) => n.filter((x) => x !== a))} />)}
+      <OffNotices notices={notices} onUndo={(a) => void undoSwitchOff(bridge, a)} onClose={(a) => setNotices((n) => n.filter((x) => x !== a))} />
       {/* @cpt-end:cpt-noter-algo-ui-agents-auto-off-notice:p1:inst-return-notice */}
       {s.notice && <InlineBanner banner={{ id: "ag-notice", severity: "error", text: s.notice }} onDismiss={() => setAgents({ notice: null })} />}
       {s.status === "ERROR" && <InlineBanner banner={{ id: "ag-read", severity: "error", text: t("agents.read_error"), actions: [{ label: t("action.try_again"), onAction: () => void loadAgents(bridge) }] }} />}
@@ -197,8 +197,13 @@ export function AgentsPage() {
   );
 }
 
-/** AG-R0's one-time notice; Undo goes through the core's change (`undoSwitchOff`). */
-function OffNotice({ agent, type, after, pct, onUndo, onClose }: { agent: AgentView; type: string; after: number; pct: number; onUndo: () => void; onClose: () => void }) {
+/** AG-R0's one-time notices of the agents the core switched off; Undo goes through the core's change (`undoSwitchOff`). */
+export function OffNotices({ notices, onUndo, onClose }: { notices: AgentView[]; onUndo: (a: AgentView) => void; onClose: (a: AgentView) => void }) {
+  return <>{notices.map((a) => a.status.type === "switched_off" && <OffNotice key={`${a.id}/${a.status.call_type}`} agent={a} type={a.status.call_type} after={a.status.after_calls} pct={a.status.dismissed_pct} onUndo={() => onUndo(a)} onClose={() => onClose(a)} />)}</>;
+}
+
+/** One notice. */
+export function OffNotice({ agent, type, after, pct, onUndo, onClose }: { agent: AgentView; type: string; after: number; pct: number; onUndo: () => void; onClose: () => void }) {
   const title = t("agents.switched_off_notice", { name: agent.name, type: callTypeLabel(type) });
   const text = t("agents.switched_off_context", { pct, count: after, type: callTypeLabel(type) });
   return <InlineBanner banner={{ id: elementId("ag-off", agent.id), severity: "info", title, text, actions: [{ label: t("agents.undo"), onAction: () => (onClose(), onUndo()) }] }} onDismiss={onClose} />;
