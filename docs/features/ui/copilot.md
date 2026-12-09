@@ -362,9 +362,9 @@ The system **MUST** mirror wanted mute scope, per-agent mute, effective mode and
 
 - [ ] All four M4 stories and deferred card paths of the two M1 stories pass against the real core; fake-core runs do not count
 - [x] No fourth numbered card, number reassignment while visible, duplicate pin, eviction of a held card or announcement of a late-dropped card
-- [ ] New cards never grow the floating panel; below 380 pt it shows one card and the more count; from 380 pt two, from 600 pt three
+- [x] New cards never grow the floating panel; below 380 pt it shows one card and the more count; from 380 pt two, from 600 pt three
 - [ ] Global pin, dismiss and undo keep Teams key; mute, flag off and presenting release the card keys; dismiss keys default off
-- [ ] Catch-up streams confirmed lines before its summary; Answer keeps the quoted question; Esc returns focus without discarding the answer
+- [x] Catch-up streams confirmed lines before its summary; Answer keeps the quoted question; Esc returns focus without discarding the answer
 - [ ] Muted, budget-paused, local fallback, sensitive-off, flag-off and single-agent layouts match the prototype; capture continues through copilot failures
 - [ ] Keyboard, VoiceOver, Reduce motion, dark appearance, Increase Contrast and mixed Russian/German/English card language match the shared foundations
 - [ ] Contract gaps in section 7 have an agreed core path and real-core tests before their affected UI is called delivered; no local simulation is accepted as persistence
