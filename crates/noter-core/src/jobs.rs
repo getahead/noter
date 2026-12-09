@@ -104,6 +104,7 @@ impl Core {
         crate::storage_move::register(self);
         crate::knowledge::register(self);
         crate::retrieval::register(self);
+        crate::maintenance::register(self);
         if let Err(e) = self.recover_archive_files() {
             self.log(object(json!({"level":"error", "module":"postcall", "code":"transcript_file", "message_len":e.message.len()})));
         }
