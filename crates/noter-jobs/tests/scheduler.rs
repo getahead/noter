@@ -398,7 +398,8 @@ async fn during_a_live_call_only_the_previous_calls_post_call_runs() {
     r.live(false, None);
     settle().await;
     assert_eq!(r.status(&archive), JobRunStatus::Running);
-    assert_eq!(r.status(&regen), JobRunStatus::Running);
+    // One writer per call: the regeneration waits for the post-call still running.
+    assert_eq!(r.status(&regen), JobRunStatus::Queued);
     assert_eq!(r.started.recv().await.unwrap().0, JobKind::ArchivePass);
 }
 
@@ -528,7 +529,7 @@ async fn runs_start_in_priority_order() {
         Request::for_call(
             JobKind::Regeneration,
             Trigger::OnDemand,
-            &CallId::new("call_1"),
+            &CallId::new("call_2"),
         ),
         Request::new(JobKind::ModelDownload, Trigger::OnDemand),
         r.post_call("call_1"),
@@ -604,6 +605,15 @@ async fn cpt_noter_seq_call_page_review_outputs_prefers_active_work_then_the_las
         &call,
     ));
     settle().await;
+    // One writer per call: the post-call runs and the regeneration waits behind it; the newer
+    // unfinished run is the one shown.
+    assert_eq!(r.run(&post).status, JobRunStatus::Running);
+    assert_eq!(r.run(&regen).status, JobRunStatus::Queued);
+    assert_eq!(processing().id, regen);
+
+    r.clock.0.store(2_000, Ordering::SeqCst);
+    r.step(JobKind::PostCall, Step::Done);
+    settle().await;
     assert_eq!(processing().id, regen);
 
     r.step(
@@ -611,15 +621,11 @@ async fn cpt_noter_seq_call_page_review_outputs_prefers_active_work_then_the_las
         Step::Fail(ErrorCode::RuntimeUnavailable),
     );
     settle().await;
-    assert_eq!(processing().id, post);
-
-    r.clock.0.store(2_000, Ordering::SeqCst);
-    r.step(JobKind::PostCall, Step::Done);
-    settle().await;
     r.go(r.post_call("another_call"));
+    // Nothing of this call is active now: the last completion shows, the failed regeneration.
     let finished = processing();
-    assert_eq!(finished.status, JobRunStatus::Succeeded);
-    assert_eq!(finished.id, post);
+    assert_eq!(finished.status, JobRunStatus::Failed);
+    assert_eq!(finished.id, regen);
 }
 
 #[tokio::test(start_paused = true)]
@@ -847,10 +853,10 @@ async fn restart_fails_unfinished_runs_and_queues_a_retry() {
         })
         .unwrap();
     assert_eq!(retry_subject.as_deref(), Some("call_1"));
-    // The queued run was never started: it is still queued and now runs.
+    // The queued run was never started: it waits behind the retried post-call of its call.
     assert_eq!(
         runs.iter().find(|x| x.id == queued).unwrap().status,
-        JobRunStatus::Running
+        JobRunStatus::Queued
     );
 }
 
