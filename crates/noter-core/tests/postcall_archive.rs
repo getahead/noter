@@ -566,6 +566,34 @@ async fn a_section_inserted_by_another_writer_first_is_merged_not_failed() {
     assert!(twin_reviews.is_empty(), "{twin_reviews:?}");
 }
 
+/// Issue 1355: a PostCall and a Regeneration of one call never run together (one writer per call,
+/// and no doubled model cost): the second starts when the first has ended.
+#[tokio::test(start_paused = true)]
+async fn a_regeneration_waits_while_the_post_call_of_the_same_call_runs() {
+    let script = [
+        vec![r#"{"on": "post-call", "after_ms": 10000}"#],
+        vec![r#"{"on": "post-call"}"#; 20],
+    ]
+    .concat()
+    .join("\n");
+    let r = open(&script, true).await;
+    seed_call(&r.core, CALL, 3);
+    let post_call = trigger(&r.core, JobKind::PostCall, CALL);
+    let regen = trigger(&r.core, JobKind::Regeneration, CALL);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let status = |run: &JobRunId| {
+        let runs = r.core.scheduler().runs().unwrap();
+        runs.into_iter().find(|x| &x.id == run).unwrap().status
+    };
+    assert_eq!(status(&post_call), JobRunStatus::Running);
+    assert_eq!(status(&regen), JobRunStatus::Queued, "one writer per call");
+
+    let regen = settle(&r.core, &regen).await;
+
+    assert_eq!(status(&post_call), JobRunStatus::Succeeded);
+    assert_eq!(regen.status, JobRunStatus::Succeeded, "{regen:?}");
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_cancelled_regeneration_installs_nothing() {
     let slow = r#"{"on": "post-call", "after_ms": 30000}"#;

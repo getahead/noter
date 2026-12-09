@@ -725,7 +725,7 @@ impl Inner {
                         if e.archive_rerun_rev.is_some() {
                             !writing.contains(call)
                         } else if matches!(e.row.kind, JobKind::PostCall | JobKind::Regeneration) {
-                            !reruns.contains(call)
+                            !reruns.contains(call) && !writing.contains(call)
                         } else {
                             true
                         }
@@ -743,6 +743,14 @@ impl Inner {
                     e.row.started_at.0,
                     e.row.id.clone(),
                 )
+            });
+            // Two writers of one call's outputs never start in one pass; the next waits its turn.
+            let mut writer_calls = std::collections::HashSet::new();
+            ready.retain(|e| {
+                !matches!(e.row.kind, JobKind::PostCall | JobKind::Regeneration)
+                    || e.subject
+                        .as_ref()
+                        .map_or(true, |call| writer_calls.insert(call.clone()))
             });
             // @cpt-end:cpt-noter-algo-core-jobs-scheduler-admit:p1:inst-admit-priority
             ready
