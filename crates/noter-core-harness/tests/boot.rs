@@ -567,9 +567,8 @@ async fn world_set_holds_card_keys_for_another_app_and_lets_them_go() {
     r.finish().await;
 }
 
-// cpt-noter-seq-call-screen-read-copilot-state, cpt-noter-seq-menu-bar-mute-copilot: the fixture's
-// visible cards are on the live call's stack, a card key pins one, and world_set sets the status
-// fields the stories read (budget at the cap, muted) and adds a card.
+// cpt-noter-seq-floating-panel-display-unplugged: the live clock can advance while the test
+// reads and changes the displays.
 #[tokio::test]
 async fn changing_displays_keeps_the_live_cards_and_their_numbers() {
     let mut r = start().await;
@@ -630,6 +629,9 @@ async fn a_card_key_only_reaches_a_chord_the_core_registered() {
     r.finish().await;
 }
 
+// cpt-noter-seq-call-screen-read-copilot-state, cpt-noter-seq-menu-bar-mute-copilot: the fixture's
+// visible cards are on the live call's stack, a card key pins one, and world_set sets the status
+// fields the stories read (budget at the cap, muted) and adds a card.
 #[tokio::test]
 async fn the_copilot_harness_controls_drive_the_real_core() {
     let mut r = start().await;
