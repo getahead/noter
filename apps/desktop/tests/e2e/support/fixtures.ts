@@ -21,7 +21,7 @@ import type { CommandName, CoreError } from "../../../src/core/bindings";
 import { pageExercised } from "./app";
 import { registerJsonModules } from "../../support/json-modules";
 import { isLaterMilestone } from "../../support/milestones";
-import type { Scenario, World } from "../../support/scenario";
+import type { Scenario, ScenarioOptions, World } from "../../support/scenario";
 
 // The fake core imports the fixture world as JSON; see json-modules.ts. The scenario module
 // (and with it the fake) is therefore imported lazily, after the hook is in place.
@@ -31,7 +31,7 @@ const target = process.env.NOTER_CORE === "stdio" ? "stdio" : "fake";
 const outDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..", "..", "coverage", "e2e");
 const appRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
-export const test = base.extend<{ scenario: Scenario; pageLog: void }, { commandLog: Map<string, Set<CommandName>> }>({
+export const test = base.extend<{ scenarioOptions: ScenarioOptions; scenario: Scenario; pageLog: void }, { commandLog: Map<string, Set<CommandName>> }>({
   commandLog: [
     // eslint-disable-next-line no-empty-pattern
     async ({}, use, workerInfo) => {
@@ -58,9 +58,10 @@ export const test = base.extend<{ scenario: Scenario; pageLog: void }, { command
     },
     { auto: true },
   ],
-  scenario: async ({ commandLog }, use, testInfo) => {
+  scenarioOptions: [{}, { option: true }],
+  scenario: async ({ commandLog, scenarioOptions }, use, testInfo) => {
     const { openScenario } = await import("../../support/scenario");
-    const scenario = openScenario();
+    const scenario = openScenario(scenarioOptions);
     await use(scenario);
     await scenario.dispose();
     // Only flows that passed count as exercising their commands.
