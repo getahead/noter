@@ -3999,7 +3999,7 @@ export type WriterInfo = {
 // ───────────────────────── contract surface ─────────────────────────
 
 // @cpt-interface:cpt-noter-interface-ui-core-ipc:p1
-export const CONTRACT_VERSION = "2.44";
+export const CONTRACT_VERSION = "2.45";
 
 export type Result<T, E = CoreError> = { status: "ok"; data: T } | { status: "error"; error: E };
 
@@ -4038,19 +4038,19 @@ export const COMMANDS = {
   audio_stop: { group: "transcript", stability: "frozen", windows: ["call-screen", "main"], channel: false },
   audio_delete: { group: "transcript", stability: "frozen", windows: ["main"], channel: false },
   audio_delete_older: { group: "transcript", stability: "frozen", windows: ["main"], channel: false },
-  cards_subscribe: { group: "copilot", stability: "draft", windows: ["call-screen", "main"], channel: true },
-  card_pin: { group: "copilot", stability: "draft", windows: ["call-screen"], channel: false },
-  card_dismiss: { group: "copilot", stability: "draft", windows: ["call-screen"], channel: false },
-  card_unpin: { group: "copilot", stability: "draft", windows: ["call-screen"], channel: false },
-  card_undo_last: { group: "copilot", stability: "draft", windows: ["call-screen"], channel: false },
-  card_set_held: { group: "copilot", stability: "draft", windows: ["call-screen"], channel: false },
-  card_rate: { group: "copilot", stability: "draft", windows: ["call-screen", "main"], channel: false },
-  card_shown: { group: "copilot", stability: "draft", windows: ["call-screen"], channel: false },
-  copilot_catch_up: { group: "copilot", stability: "draft", windows: ["call-screen"], channel: false },
-  copilot_ask_about_call: { group: "copilot", stability: "draft", windows: ["call-screen"], channel: false },
-  copilot_mute: { group: "copilot", stability: "draft", windows: ["call-screen", "main"], channel: false },
-  copilot_mute_agent: { group: "copilot", stability: "draft", windows: ["call-screen"], channel: false },
-  copilot_raise_budget: { group: "copilot", stability: "draft", windows: ["call-screen"], channel: false },
+  cards_subscribe: { group: "copilot", stability: "frozen", windows: ["call-screen", "main"], channel: true },
+  card_pin: { group: "copilot", stability: "frozen", windows: ["call-screen"], channel: false },
+  card_dismiss: { group: "copilot", stability: "frozen", windows: ["call-screen"], channel: false },
+  card_unpin: { group: "copilot", stability: "frozen", windows: ["call-screen"], channel: false },
+  card_undo_last: { group: "copilot", stability: "frozen", windows: ["call-screen"], channel: false },
+  card_set_held: { group: "copilot", stability: "frozen", windows: ["call-screen"], channel: false },
+  card_rate: { group: "copilot", stability: "frozen", windows: ["call-screen", "main"], channel: false },
+  card_shown: { group: "copilot", stability: "frozen", windows: ["call-screen"], channel: false },
+  copilot_catch_up: { group: "copilot", stability: "frozen", windows: ["call-screen"], channel: false },
+  copilot_ask_about_call: { group: "copilot", stability: "frozen", windows: ["call-screen"], channel: false },
+  copilot_mute: { group: "copilot", stability: "frozen", windows: ["call-screen", "main"], channel: false },
+  copilot_mute_agent: { group: "copilot", stability: "frozen", windows: ["call-screen"], channel: false },
+  copilot_raise_budget: { group: "copilot", stability: "frozen", windows: ["call-screen"], channel: false },
   context_chip_set: { group: "copilot", stability: "draft", windows: ["call-screen"], channel: false },
   items_list: { group: "items", stability: "frozen", windows: ["main"], channel: false },
   item_get: { group: "items", stability: "frozen", windows: ["main", "call-screen"], channel: false },
@@ -4114,25 +4114,25 @@ export const COMMANDS = {
   voice_profile_create: { group: "people", stability: "frozen", windows: ["main"], channel: false },
   voice_profile_delete: { group: "people", stability: "frozen", windows: ["main"], channel: false },
   voice_profile_rematch: { group: "people", stability: "frozen", windows: ["main"], channel: false },
-  agents_get: { group: "agents", stability: "draft", windows: ["main", "settings", "first-run"], channel: false },
-  agent_create: { group: "agents", stability: "draft", windows: ["main"], channel: false },
-  agent_update: { group: "agents", stability: "draft", windows: ["main"], channel: false },
-  agents_reorder: { group: "agents", stability: "draft", windows: ["main"], channel: false },
-  agents_set_shares: { group: "agents", stability: "draft", windows: ["main"], channel: false },
-  agent_remove: { group: "agents", stability: "draft", windows: ["main"], channel: false },
-  agent_skill_get: { group: "agents", stability: "draft", windows: ["main"], channel: false },
-  agent_skill_save: { group: "agents", stability: "draft", windows: ["main"], channel: false },
-  agent_skill_reset: { group: "agents", stability: "draft", windows: ["main"], channel: false },
-  agent_skill_versions: { group: "agents", stability: "draft", windows: ["main"], channel: false },
-  agent_skill_version_get: { group: "agents", stability: "draft", windows: ["main"], channel: false },
-  agent_skill_import: { group: "agents", stability: "draft", windows: ["main"], channel: false },
-  agent_switched_off_ack: { group: "agents", stability: "draft", windows: ["main"], channel: false },
-  council_set_mode: { group: "agents", stability: "draft", windows: ["main"], channel: false },
-  role_review_rate: { group: "agents", stability: "draft", windows: ["main"], channel: false },
+  agents_get: { group: "agents", stability: "frozen", windows: ["main", "settings", "first-run"], channel: false },
+  agent_create: { group: "agents", stability: "frozen", windows: ["main"], channel: false },
+  agent_update: { group: "agents", stability: "frozen", windows: ["main"], channel: false },
+  agents_reorder: { group: "agents", stability: "frozen", windows: ["main"], channel: false },
+  agents_set_shares: { group: "agents", stability: "frozen", windows: ["main"], channel: false },
+  agent_remove: { group: "agents", stability: "frozen", windows: ["main"], channel: false },
+  agent_skill_get: { group: "agents", stability: "frozen", windows: ["main"], channel: false },
+  agent_skill_save: { group: "agents", stability: "frozen", windows: ["main"], channel: false },
+  agent_skill_reset: { group: "agents", stability: "frozen", windows: ["main"], channel: false },
+  agent_skill_versions: { group: "agents", stability: "frozen", windows: ["main"], channel: false },
+  agent_skill_version_get: { group: "agents", stability: "frozen", windows: ["main"], channel: false },
+  agent_skill_import: { group: "agents", stability: "frozen", windows: ["main"], channel: false },
+  agent_switched_off_ack: { group: "agents", stability: "frozen", windows: ["main"], channel: false },
+  council_set_mode: { group: "agents", stability: "frozen", windows: ["main"], channel: false },
+  role_review_rate: { group: "agents", stability: "frozen", windows: ["main"], channel: false },
   settings_get: { group: "settings_and_credentials", stability: "frozen", windows: ["main", "settings", "first-run"], channel: false },
   settings_update: { group: "settings_and_credentials", stability: "frozen", windows: ["settings", "first-run"], channel: false },
   settings_unignore_app: { group: "settings_and_credentials", stability: "frozen", windows: ["settings"], channel: false },
-  storage_move: { group: "settings_and_credentials", stability: "draft", windows: ["settings"], channel: false },
+  storage_move: { group: "settings_and_credentials", stability: "frozen", windows: ["settings"], channel: false },
   hotkeys_list: { group: "settings_and_credentials", stability: "frozen", windows: ["settings"], channel: false },
   hotkey_set: { group: "settings_and_credentials", stability: "frozen", windows: ["settings"], channel: false },
   hotkeys_reset: { group: "settings_and_credentials", stability: "frozen", windows: ["settings"], channel: false },
@@ -4659,7 +4659,7 @@ export type EventName = keyof EventPayloads;
 export const EVENTS = {
   "capture:state": { stability: "frozen" },
   "capture:detected": { stability: "frozen" },
-  "copilot:status": { stability: "draft" },
+  "copilot:status": { stability: "frozen" },
   "degraded:changed": { stability: "frozen" },
   "banners:changed": { stability: "frozen" },
   "entity:changed": { stability: "frozen" },
@@ -5145,8 +5145,8 @@ export function createCore(transport: Transport) {
     settingsUpdate: (args: SettingsUpdateArgs) => call("settings_update", args),
     settingsUnignoreApp: (args: AppIdArgs) => call("settings_unignore_app", args),
     /**
-     * Move the storage folder. Draft: available only if the engine ships unsandboxed (open question Q4);
-     * with a sandboxed engine audio and models stay in the App Group container.
+     * Move the storage folder (frozen at the M4 freeze; Q4: available only if the engine ships
+     * unsandboxed, with a sandboxed engine audio and models stay in the App Group container).
      */
     storageMove: (args: StorageMoveArgs) => call("storage_move", args),
     hotkeysList: (args: NoArgs) => call("hotkeys_list", args),

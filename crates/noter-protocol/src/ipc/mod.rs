@@ -386,29 +386,29 @@ commands! {
     /// Delete Old Audio… sheet.
     audio_delete_older(DeleteOldAudioArgs) -> DeleteAudioResult [Transcript, Frozen, Main];
 
-    // ── Copilot (draft until the M4 latency gate) ─────────────────────────
+    // ── Copilot (frozen at the M4 freeze, except `context_chip_set`) ─────────────────────────
     /// Visible and earlier cards, pinned items and status, then the card stream.
     /// The main window reads any call's cards with it (Call page, Agent Reviews); a call that is
     /// not live has no stream (`subscription_id` is null).
-    cards_subscribe(CardsSubscribeArgs, channel: CardMsg) -> CardsSnapshot [Copilot, Draft, CallScreen | Main];
-    card_pin(CardArgs) -> CardMutation [Copilot, Draft, CallScreen];
-    card_dismiss(CardArgs) -> CardMutation [Copilot, Draft, CallScreen];
+    cards_subscribe(CardsSubscribeArgs, channel: CardMsg) -> CardsSnapshot [Copilot, Frozen, CallScreen | Main];
+    card_pin(CardArgs) -> CardMutation [Copilot, Frozen, CallScreen];
+    card_dismiss(CardArgs) -> CardMutation [Copilot, Frozen, CallScreen];
     /// Unpin a pinned card; the item the pin created is removed.
-    card_unpin(CardArgs) -> CardMutation [Copilot, Draft, CallScreen];
+    card_unpin(CardArgs) -> CardMutation [Copilot, Frozen, CallScreen];
     /// Undo the last card action (⌃⌥⌘Z equivalent from the panel), within 30 s; then `undo_expired`.
-    card_undo_last(CallIdArgs) -> CardMutation [Copilot, Draft, CallScreen];
+    card_undo_last(CallIdArgs) -> CardMutation [Copilot, Frozen, CallScreen];
     /// Hovered, focused or expanded: the core never expires a held card.
-    card_set_held(CardHeldArgs) -> Ack [Copilot, Draft, CallScreen];
-    card_rate(CardRateArgs) -> CardMutation [Copilot, Draft, CallScreen | Main];
+    card_set_held(CardHeldArgs) -> Ack [Copilot, Frozen, CallScreen];
+    card_rate(CardRateArgs) -> CardMutation [Copilot, Frozen, CallScreen | Main];
     /// The UI reports when a card was painted (completes the latency measurement).
-    card_shown(CardShownArgs) -> Ack [Copilot, Draft, CallScreen];
+    card_shown(CardShownArgs) -> Ack [Copilot, Frozen, CallScreen];
     /// Catch Me Up: a solicited catch-up card arrives on the card stream.
-    copilot_catch_up(CallIdArgs) -> Ack [Copilot, Draft, CallScreen];
+    copilot_catch_up(CallIdArgs) -> Ack [Copilot, Frozen, CallScreen];
     /// Ask About This Call…: the answer arrives as a solicited card.
-    copilot_ask_about_call(AskAboutCallArgs) -> Ack [Copilot, Draft, CallScreen];
-    copilot_mute(MuteArgs) -> CopilotStatus [Copilot, Draft, CallScreen | Main];
-    copilot_mute_agent(AgentMuteArgs) -> CopilotStatus [Copilot, Draft, CallScreen];
-    copilot_raise_budget(RaiseBudgetArgs) -> CopilotStatus [Copilot, Draft, CallScreen];
+    copilot_ask_about_call(AskAboutCallArgs) -> Ack [Copilot, Frozen, CallScreen];
+    copilot_mute(MuteArgs) -> CopilotStatus [Copilot, Frozen, CallScreen | Main];
+    copilot_mute_agent(AgentMuteArgs) -> CopilotStatus [Copilot, Frozen, CallScreen];
+    copilot_raise_budget(RaiseBudgetArgs) -> CopilotStatus [Copilot, Frozen, CallScreen];
     /// v1.x screen context chips: returns `feature_disabled` in v1.
     context_chip_set(ContextChipArgs) -> ContextChipView [Copilot, Draft, CallScreen];
 
@@ -511,41 +511,41 @@ commands! {
     voice_profile_delete(PersonIdArgs) -> VoiceProfileView [People, Frozen, Main];
     voice_profile_rematch(PersonIdArgs) -> VoiceRematch [People, Frozen, Main];
 
-    // ── Agents (draft until the council gate) ─────────────────────────────
-    agents_get(NoArgs) -> AgentsView [Agents, Draft, Main | Settings | FirstRun];
-    agent_create(AgentCreateArgs) -> AgentMutation [Agents, Draft, Main];
+    // ── Agents (frozen at the M4 freeze review; the Copilot group stays draft) ─────────────────────────────
+    agents_get(NoArgs) -> AgentsView [Agents, Frozen, Main | Settings | FirstRun];
+    agent_create(AgentCreateArgs) -> AgentMutation [Agents, Frozen, Main];
     /// Edit an agent, including its runtime choice (PM-58). Takes effect at the next tick.
-    agent_update(AgentUpdateArgs) -> AgentMutation [Agents, Draft, Main];
-    agents_reorder(AgentsReorderArgs) -> AgentsView [Agents, Draft, Main];
+    agent_update(AgentUpdateArgs) -> AgentMutation [Agents, Frozen, Main];
+    agents_reorder(AgentsReorderArgs) -> AgentsView [Agents, Frozen, Main];
     /// Saves several agents' budget shares, all or nothing: the total after the whole set must
     /// stay within 100 %, so lowering one share can make room for raising another.
-    agents_set_shares(AgentSharesArgs) -> AgentSharesMutation [Agents, Draft, Main];
+    agents_set_shares(AgentSharesArgs) -> AgentSharesMutation [Agents, Frozen, Main];
     /// Only added agents; built-in ones can be disabled, not removed.
-    agent_remove(AgentIdArgs) -> DeleteResult [Agents, Draft, Main];
-    agent_skill_get(AgentIdArgs) -> AgentSkill [Agents, Draft, Main];
-    agent_skill_save(AgentSkillSaveArgs) -> AgentSkill [Agents, Draft, Main];
-    agent_skill_reset(AgentIdArgs) -> AgentSkill [Agents, Draft, Main];
+    agent_remove(AgentIdArgs) -> DeleteResult [Agents, Frozen, Main];
+    agent_skill_get(AgentIdArgs) -> AgentSkill [Agents, Frozen, Main];
+    agent_skill_save(AgentSkillSaveArgs) -> AgentSkill [Agents, Frozen, Main];
+    agent_skill_reset(AgentIdArgs) -> AgentSkill [Agents, Frozen, Main];
     /// Newest first; the diff against built-in uses the newest `built_in` version.
-    agent_skill_versions(AgentIdArgs) -> AgentSkillVersions [Agents, Draft, Main];
-    agent_skill_version_get(AgentSkillVersionArgs) -> AgentSkillVersionBody [Agents, Draft, Main];
+    agent_skill_versions(AgentIdArgs) -> AgentSkillVersions [Agents, Frozen, Main];
+    agent_skill_version_get(AgentSkillVersionArgs) -> AgentSkillVersionBody [Agents, Frozen, Main];
     /// Choose File…: the core opens the native panel and stores the file as the current skill;
     /// closing the panel is `cancelled`.
-    agent_skill_import(AgentIdArgs) -> AgentSkill [Agents, Draft, Main];
+    agent_skill_import(AgentIdArgs) -> AgentSkill [Agents, Frozen, Main];
     /// The one-time notice was shown. Idempotent, not undoable; publishes the agent.
-    agent_switched_off_ack(AgentCallTypeArgs) -> AgentView [Agents, Draft, Main];
-    council_set_mode(CouncilModeArgs) -> AgentsView [Agents, Draft, Main];
+    agent_switched_off_ack(AgentCallTypeArgs) -> AgentView [Agents, Frozen, Main];
+    council_set_mode(CouncilModeArgs) -> AgentsView [Agents, Frozen, Main];
     /// The thumbs on an agent's review (Call page, Agent Reviews): a toggle, `null` clears. It
     /// counts in the agent's useful share with its card ratings. Not undoable.
-    role_review_rate(RoleReviewRateArgs) -> RoleReview [Agents, Draft, Main];
+    role_review_rate(RoleReviewRateArgs) -> RoleReview [Agents, Frozen, Main];
 
     // ── Settings and credentials ──────────────────────────────────────────
     settings_get(NoArgs) -> Settings [SettingsAndCredentials, Frozen, Main | Settings | FirstRun];
     /// Replace one section (wanted state).
     settings_update(SettingsUpdateArgs) -> Settings [SettingsAndCredentials, Frozen, Settings | FirstRun];
     settings_unignore_app(AppIdArgs) -> Settings [SettingsAndCredentials, Frozen, Settings];
-    /// Move the storage folder. Draft: available only if the engine ships unsandboxed (open question Q4);
-    /// with a sandboxed engine audio and models stay in the App Group container.
-    storage_move(StorageMoveArgs) -> JobAccepted [SettingsAndCredentials, Draft, Settings];
+    /// Move the storage folder (frozen at the M4 freeze; Q4: available only if the engine ships
+    /// unsandboxed, with a sandboxed engine audio and models stay in the App Group container).
+    storage_move(StorageMoveArgs) -> JobAccepted [SettingsAndCredentials, Frozen, Settings];
     hotkeys_list(NoArgs) -> HotkeyList [SettingsAndCredentials, Frozen, Settings];
     hotkey_set(HotkeySetArgs) -> HotkeyList [SettingsAndCredentials, Frozen, Settings];
     /// Restore Defaults: every app hotkey back to its default shortcut.
@@ -650,7 +650,7 @@ events! {
     /// The record prompt's detection appeared, changed or went away.
     CAPTURE_DETECTED = "capture:detected" => DetectionChanged [Frozen];
     /// Copilot status for every window (menu bar mirrors are native).
-    COPILOT_STATUS = "copilot:status" => CopilotStatus [Draft];
+    COPILOT_STATUS = "copilot:status" => CopilotStatus [Frozen];
     /// Full current set of degraded states.
     DEGRADED_CHANGED = "degraded:changed" => DegradedSet [Frozen];
     /// Full current set of app banners.

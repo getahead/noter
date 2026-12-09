@@ -64,7 +64,7 @@ Give the user a useful question, answer or past decision while it still matters,
 **Principles**: `cpt-noter-principle-core-degrade`; the existing snapshot-then-stream and egress rules apply at their owning boundaries.
 
 **Delivers**:
-- Commands frozen at the M4 gate (draft today): `cards_subscribe`, `card_pin`, `card_dismiss`, `card_unpin`, `card_undo_last`, `card_set_held`, `card_rate`, `card_shown`, `copilot_catch_up`, `copilot_ask_about_call`, `copilot_mute`, `copilot_mute_agent`, `copilot_raise_budget`, `context_chip_set`.
+- Commands frozen at the M4 freeze: `cards_subscribe`, `card_pin`, `card_dismiss`, `card_unpin`, `card_undo_last`, `card_set_held`, `card_rate`, `card_shown`, `copilot_catch_up`, `copilot_ask_about_call`, `copilot_mute`, `copilot_mute_agent`, `copilot_raise_budget` (`context_chip_set` stays draft, v1.x).
 - Channel: `CardMsg`; whole-state event: `copilot:status`.
 - DESIGN.md stories (M4): `cpt-noter-seq-call-screen-pin-card`, `cpt-noter-seq-call-screen-catch-up`, `cpt-noter-seq-call-screen-read-copilot-state`, `cpt-noter-seq-menu-bar-mute-copilot`.
 - The tick half of DESIGN-core `cpt-noter-seq-core-live-tick`; the transcript half is M1.
