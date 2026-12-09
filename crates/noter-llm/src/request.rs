@@ -3,8 +3,8 @@ use std::sync::Arc;
 use noter_protocol::error::RuntimeUnavailableReason;
 use noter_protocol::model::settings::AuditWhat;
 use noter_protocol::skills::{
-    AskAnswerOutput, CouncilTickOutput, HandoffPromptOutput, PostCallOutput,
-    ReconcileJudgementOutput, RoleReviewOutput,
+    AskAnswerOutput, CouncilTickOutput, FusedRoleReviewsOutput, HandoffPromptOutput,
+    PostCallOutput, ReconcileJudgementOutput, RoleReviewOutput,
 };
 use noter_protocol::{
     AgentId, AuditId, CallId, CoreError, Effort, LlmRunId, PrivacyMode, RuntimeChoice, TimestampMs,
@@ -18,16 +18,19 @@ pub enum Skill {
     PostCall,
     CouncilTick,
     RoleReview,
+    /// The fused post-call council: every role's review in one run.
+    RoleReviewsFused,
     Handoff,
     AskAnswer,
     Reconcile,
 }
 
 impl Skill {
-    pub const ALL: [Skill; 6] = [
+    pub const ALL: [Skill; 7] = [
         Skill::PostCall,
         Skill::CouncilTick,
         Skill::RoleReview,
+        Skill::RoleReviewsFused,
         Skill::Handoff,
         Skill::AskAnswer,
         Skill::Reconcile,
@@ -38,6 +41,7 @@ impl Skill {
             Skill::PostCall => "post-call",
             Skill::CouncilTick => "council-tick",
             Skill::RoleReview => "role-review",
+            Skill::RoleReviewsFused => "role-reviews-fused",
             Skill::Handoff => "handoff",
             Skill::AskAnswer => "ask-answer",
             Skill::Reconcile => "reconcile",
@@ -57,6 +61,9 @@ impl Skill {
                 include_str!("../../../contracts/skills/council-tick.schema.json")
             }
             Skill::RoleReview => include_str!("../../../contracts/skills/role-review.schema.json"),
+            Skill::RoleReviewsFused => {
+                include_str!("../../../contracts/skills/role-reviews-fused.schema.json")
+            }
             Skill::Handoff => include_str!("../../../contracts/skills/handoff.schema.json"),
             Skill::AskAnswer => include_str!("../../../contracts/skills/ask-answer.schema.json"),
             Skill::Reconcile => include_str!("../../../contracts/skills/reconcile.schema.json"),
@@ -74,6 +81,7 @@ impl Skill {
             Skill::PostCall => shape::<PostCallOutput>(output),
             Skill::CouncilTick => shape::<CouncilTickOutput>(output),
             Skill::RoleReview => shape::<RoleReviewOutput>(output),
+            Skill::RoleReviewsFused => shape::<FusedRoleReviewsOutput>(output),
             Skill::Handoff => shape::<HandoffPromptOutput>(output),
             Skill::AskAnswer => shape::<AskAnswerOutput>(output),
             Skill::Reconcile => shape::<ReconcileJudgementOutput>(output),

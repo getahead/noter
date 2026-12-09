@@ -21,7 +21,8 @@ use noter_protocol::ipc::event_names;
 use noter_protocol::model::settings::{AuditWhat, SummaryLanguage};
 use noter_protocol::model::*;
 use noter_protocol::skills::{
-    ExtractedItem, ParticipantNotes, PostCallOutput, RoleReviewOutput, SuggestedCallType,
+    ExtractedItem, FusedRoleReviewsOutput, ParticipantNotes, PostCallOutput, RoleReviewOutput,
+    SuggestedCallType,
 };
 use noter_protocol::*;
 use serde_json::{json, Value};
@@ -1412,36 +1413,46 @@ impl Core {
         let kind = SectionKind::RoleReviews;
         self.postcall.set(call, kind, SectionState::Writing);
         self.progress(call, kind, SectionState::Writing);
-        // shortcut: fused mode runs one request per agent too; send them as one fused request
-        // when the router takes several role skills in one run.
+        // Fused: one request for the whole council; parallel: one run per agent.
         let mut runs = tokio::task::JoinSet::new();
-        for agent in council.agents {
+        if council.mode == CouncilMode::Fused {
             let (core, call, packet) = (core.clone(), call.clone(), packet.clone());
-            runs.spawn(async move {
-                let review = core.review(&call, &agent, &packet).await;
-                (agent, review)
-            });
+            let agents = council.agents.clone();
+            runs.spawn(async move { core.review_fused(&call, &agents, &packet).await });
+        } else {
+            for agent in council.agents {
+                let (core, call, packet) = (core.clone(), call.clone(), packet.clone());
+                runs.spawn(async move {
+                    let review = core.review(&call, &agent, &packet).await;
+                    review.map(|g| vec![(agent, g)])
+                });
+            }
         }
         let mut rows = vec![];
         let mut failure = None;
         while let Some(joined) = runs.join_next().await {
-            let Ok((agent, review)) = joined else {
+            let Ok(done) = joined else {
                 continue;
             };
-            match review.map(|g| self.review_rows(call, &agent, &g)) {
-                Ok(Ok(review)) => rows.extend(review),
-                Ok(Err(e)) => {
-                    self.log(object(json!({
-                        "level": "warn", "module": "postcall", "code": e.code,
-                        "agent": agent.agent.id
-                    })));
-                    failure.get_or_insert(e.code);
+            match done {
+                Ok(reviews) => {
+                    for (agent, generated) in reviews {
+                        match self.review_rows(call, &agent, &generated) {
+                            Ok(review) => rows.extend(review),
+                            Err(e) => {
+                                self.log(object(json!({
+                                    "level": "warn", "module": "postcall", "code": e.code,
+                                    "agent": agent.agent.id
+                                })));
+                                failure.get_or_insert(e.code);
+                            }
+                        }
+                    }
                 }
                 Err(None) => return Err(Stop::Cancelled),
                 Err(Some(code)) => {
                     self.log(object(json!({
-                        "level": "warn", "module": "postcall", "code": code,
-                        "agent": agent.agent.id
+                        "level": "warn", "module": "postcall", "code": code
                     })));
                     failure.get_or_insert(code);
                 }
@@ -1468,17 +1479,21 @@ impl Core {
         // @cpt-end:cpt-noter-algo-core-agents-effective:p1:inst-write-reviews
     }
 
-    /// One agent's review through the router: its skill leads the packet and leaves with it,
-    /// redacted like the lines; the gate checks the review's schema and evidence.
-    async fn review(
+    /// The review request of `agents` through the router: their skills lead the packet and
+    /// leave with it, redacted like the lines. One agent runs on its own runtime, model, effort
+    /// and permitted tools; a fused council runs on the first agent's (one shared model and
+    /// effort) with no tools, since the roles' permitted tools cannot be told apart in one run.
+    fn review_request(
         &self,
         call: &CallId,
-        agent: &CouncilAgent,
+        agents: &[&CouncilAgent],
         packet: &Packet,
-    ) -> Result<Generated, Option<ErrorCode>> {
+        fused: bool,
+    ) -> Result<(RunRequest, Lang), Option<ErrorCode>> {
         let rx = self
             .run_privacy(vec![call.clone()])
             .map_err(|e| Some(e.code))?;
+        let lead = agents.first().ok_or(Some(ErrorCode::Internal))?;
         let mut packet = packet.clone();
         let source = if rx.borrow().sensitive {
             SourceClass::Sensitive
@@ -1488,26 +1503,46 @@ impl Core {
         for item in &mut packet.items {
             item.source = source;
         }
-        packet.items.insert(
-            0,
-            PacketItem {
-                id: format!("skill_{}", agent.agent.id),
-                source,
-                text: agent.skill_md.clone(),
-            },
-        );
+        let skills = agents.iter().map(|a| PacketItem {
+            id: format!("skill_{}", a.agent.id),
+            source,
+            text: a.skill_md.clone(),
+        });
+        packet.items.splice(0..0, skills);
         let lang = packet.context.language.clone().unwrap_or(Lang::En);
-        let version = format!("role-{}", agent.skill_rev.0);
-        let mut req = RunRequest::new(Skill::RoleReview, &version, packet, TaskKind::PostCall, rx);
+        let version = format!("role-{}", lead.skill_rev.0);
+        let skill = if fused {
+            Skill::RoleReviewsFused
+        } else {
+            Skill::RoleReview
+        };
+        let mut req = RunRequest::new(skill, &version, packet, TaskKind::PostCall, rx);
         req.call_id = Some(call.clone());
-        req.agent_id = Some(agent.agent.id.clone());
-        req.settings.configured = Some(agent.agent.runtime);
-        req.settings.local_only = agent.agent.runtime == RuntimeChoice::Local;
-        req.settings.model = Some(agent.agent.model.clone());
-        req.settings.effort = agent.agent.effort;
+        req.agent_id = (!fused).then(|| lead.agent.id.clone());
+        req.settings.configured = Some(lead.agent.runtime);
+        req.settings.local_only = agents
+            .iter()
+            .any(|a| a.agent.runtime == RuntimeChoice::Local);
+        req.settings.model = Some(lead.agent.model.clone());
+        req.settings.effort = lead.agent.effort;
         // After the call the agent's own permitted tools apply; live ticks get none (`select`).
-        req.settings.tools = agent.agent.tools.clone();
+        req.settings.tools = if fused {
+            vec![]
+        } else {
+            lead.agent.tools.clone()
+        };
         req.settings.pseudonyms = lock(&self.settings).privacy.pseudonymise_names;
+        Ok((req, lang))
+    }
+
+    /// One agent's review (parallel mode).
+    async fn review(
+        &self,
+        call: &CallId,
+        agent: &CouncilAgent,
+        packet: &Packet,
+    ) -> Result<Generated, Option<ErrorCode>> {
+        let (req, lang) = self.review_request(call, &[agent], packet, false)?;
         let done = self.llm().run_once(req).await.map_err(|f| code_of(&f))?;
         let out: RoleReviewOutput =
             serde_json::from_value(done.output).map_err(|_| Some(ErrorCode::Internal))?;
@@ -1519,6 +1554,43 @@ impl Core {
             llm_run_id: Some(done.provenance.llm_run_id.as_str().to_owned()),
             items: vec![],
         })
+    }
+
+    /// Every agent's review from one request (fused mode): one run id and cost, one review per
+    /// requested role.
+    async fn review_fused(
+        &self,
+        call: &CallId,
+        agents: &[CouncilAgent],
+        packet: &Packet,
+    ) -> Result<Vec<(CouncilAgent, Generated)>, Option<ErrorCode>> {
+        let all: Vec<&CouncilAgent> = agents.iter().collect();
+        let (req, lang) = self.review_request(call, &all, packet, true)?;
+        let done = self.llm().run_once(req).await.map_err(|f| code_of(&f))?;
+        let out: FusedRoleReviewsOutput =
+            serde_json::from_value(done.output).map_err(|_| Some(ErrorCode::Internal))?;
+        let wanted: Vec<&str> = agents.iter().map(|a| a.agent.id.as_str()).collect();
+        out.check_roles(&wanted)
+            .map_err(|_| Some(ErrorCode::OutputInvalid))?;
+        let run = done.provenance.llm_run_id.as_str().to_owned();
+        Ok(agents
+            .iter()
+            .filter_map(|a| {
+                let review = out
+                    .reviews
+                    .iter()
+                    .find(|r| r.agent == a.agent.id.as_str())?;
+                let generated = Generated {
+                    title: None,
+                    call_type: None,
+                    body_md: plain(review.review_md.trim()),
+                    lang: lang.clone(),
+                    llm_run_id: Some(run.clone()),
+                    items: vec![],
+                };
+                Some((a.clone(), generated))
+            })
+            .collect())
     }
 
     /// The rows of one review: a new generated version, and the agent's section pointing at it.

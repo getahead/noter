@@ -26,20 +26,27 @@ struct World {
     core: Arc<Core>,
     events: Arc<Events>,
     cli: ScriptedAccountCli,
+    llm: Scripted,
 }
 
 fn open(dir: &Path) -> World {
     let events = Arc::new(Events::default());
     let cli = ScriptedAccountCli::new();
+    let llm = Scripted::new();
     let deps = CoreDeps {
-        llm: Adapters::scripted(&Scripted::new()),
+        llm: Adapters::scripted(&llm),
         secrets: Arc::new(MemorySecrets::default()),
         account_cli: Arc::new(cli.clone()),
         ..CoreDeps::new(Arc::new(FixedClock::at(1_790_000_000_000)), events.clone())
     };
     let core = Arc::new(Core::open(dir, deps).expect("core opens"));
     core.start_first_run();
-    World { core, events, cli }
+    World {
+        core,
+        events,
+        cli,
+        llm,
+    }
 }
 
 fn from(label: WindowLabel) -> CommandCtx {
@@ -1199,6 +1206,88 @@ async fn the_registry_is_read_from_main_settings_and_first_run_and_changed_from_
     .unwrap();
     assert_eq!(created["agent"]["name"], "Customer");
     assert!(created["change_id"].is_string());
+}
+
+/// Runs the post-call job of `call` and returns its role reviews.
+async fn post_call_reviews(w: &World, call: &str) -> Vec<RoleReview> {
+    postcall_common::seed_live_call(&w.core, call, 3, 1_790_000_000_000, None);
+    let req = noter_core::Request::for_call(
+        JobKind::PostCall,
+        noter_core::Trigger::AfterCall,
+        &CallId::new(call),
+    );
+    let run = w.core.scheduler().trigger(req).unwrap().expect("queued");
+    for _ in 0..200 {
+        let status = w.core.scheduler().runs().unwrap();
+        let status = status.iter().find(|r| r.id == run).map(|r| r.status);
+        if matches!(status, Some(JobRunStatus::Succeeded | JobRunStatus::Failed)) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let outputs = w
+        .core
+        .outputs_get(
+            &main(),
+            CallIdArgs {
+                call_id: CallId::new(call),
+            },
+        )
+        .await
+        .unwrap();
+    outputs.sections.last().unwrap().reviews.clone()
+}
+
+fn received(w: &World, skill: &str) -> usize {
+    w.llm.received().iter().filter(|r| r.skill == skill).count()
+}
+
+#[tokio::test]
+async fn a_fused_post_call_council_makes_one_request_and_a_parallel_one_makes_one_per_agent() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = open(dir.path());
+    testing::set_copilot_flag(&w.core, true);
+    sign_in(&w, AccountProvider::Chatgpt).await;
+    for agent in [
+        "agt_teamlead",
+        "agt_pm",
+        "agt_architect",
+        "agt_frontend",
+        "agt_backend",
+        "agt_designer",
+    ] {
+        let patch = AgentPatch {
+            runtime: Some(RuntimeChoice::ChatgptAccount),
+            ..AgentPatch::default()
+        };
+        update(&w, agent, patch).await.unwrap();
+    }
+    let set = |mode| CouncilModeArgs {
+        call_type: ct("planning"),
+        live: CouncilMode::Off,
+        post_call: mode,
+    };
+    w.core
+        .council_set_mode(&main(), set(CouncilMode::Parallel))
+        .await
+        .unwrap();
+    let parallel = post_call_reviews(&w, "call_par").await;
+    assert!(parallel.len() > 1, "several agents can review");
+    assert_eq!(received(&w, "role-review"), parallel.len());
+    assert_eq!(received(&w, "role-reviews-fused"), 0);
+
+    w.core
+        .council_set_mode(&main(), set(CouncilMode::Fused))
+        .await
+        .unwrap();
+    let fused = post_call_reviews(&w, "call_fus").await;
+    assert_eq!(received(&w, "role-reviews-fused"), 1, "one shared request");
+    assert_eq!(
+        received(&w, "role-review"),
+        parallel.len(),
+        "no per-agent request"
+    );
+    assert_eq!(fused.len(), parallel.len());
 }
 
 #[tokio::test]
