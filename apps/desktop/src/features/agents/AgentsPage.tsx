@@ -75,7 +75,9 @@ export function AgentsPage() {
   const focusRow = (id: string) => globalThis.document?.getElementById(rowId(id))?.focus();
   const move = async (a: AgentView, delta: -1 | 1) => {
     const next = moved(order, a.id, delta);
+    // @cpt-begin:cpt-noter-flow-ui-agents-order-remove:p1:inst-return-order
     if (next && (await reorder(bridge, next, a.id, say))) focusRow(a.id);
+    // @cpt-end:cpt-noter-flow-ui-agents-order-remove:p1:inst-return-order
   };
   const openSettings = () => void bridge.core.windowNavigate({ target: { type: "settings", pane: "models_and_runtimes" } });
   // ↑/↓ select, Space switches, ⌥⌘↑/↓ reorder
@@ -112,7 +114,9 @@ export function AgentsPage() {
   );
   return (
     <div className="ag-page">
-      {notices.map((a) => a.status.type === "switched_off" && <OffNotice key={`${a.id}/${a.status.call_type}`} agent={a} type={a.status.call_type} after={a.status.after_calls} onUndo={() => void undoSwitchOff(bridge, a)} onClose={() => setNotices((n) => n.filter((x) => x !== a))} />)}
+      {/* @cpt-begin:cpt-noter-algo-ui-agents-auto-off-notice:p1:inst-return-notice */}
+      <OffNotices notices={notices} onUndo={(a) => void undoSwitchOff(bridge, a)} onClose={(a) => setNotices((n) => n.filter((x) => x !== a))} />
+      {/* @cpt-end:cpt-noter-algo-ui-agents-auto-off-notice:p1:inst-return-notice */}
       {s.notice && <InlineBanner banner={{ id: "ag-notice", severity: "error", text: s.notice }} onDismiss={() => setAgents({ notice: null })} />}
       {s.status === "ERROR" && <InlineBanner banner={{ id: "ag-read", severity: "error", text: t("agents.read_error"), actions: [{ label: t("action.try_again"), onAction: () => void loadAgents(bridge) }] }} />}
       <div className={`ag-split${pushed ? " is-pushed" : ""}`} data-component="cpt-noter-component-screen-agents" data-state={sel ? s.pane : "council"}>
@@ -148,7 +152,9 @@ export function AgentsPage() {
           {/* @cpt-begin:cpt-noter-flow-ui-agents-council:p1:inst-turn-on-feedback */}
           {s.turnedOn && <InlineStatus key={`${s.turnedOn.id}/${s.turnedOn.type}`} text={t("agents.turned_on", { type: callTypeLabel(s.turnedOn.type) })} ms={2500} onExpire={() => setAgents({ turnedOn: null })} />}
           {/* @cpt-end:cpt-noter-flow-ui-agents-council:p1:inst-turn-on-feedback */}
+          {/* @cpt-begin:cpt-noter-algo-ui-agents-auto-off-notice:p1:inst-rule */}
           <div className="ag-foot">{t("agents.footnote")}</div>
+          {/* @cpt-end:cpt-noter-algo-ui-agents-auto-off-notice:p1:inst-rule */}
         </div>
         <div className="ag-pane" data-region="AG-R3">
           <PushButton cls="ag-back" label={t("agents.back")} size="small" variant="quiet" icon="back" onAction={() => setPushed(false)} />
@@ -191,9 +197,14 @@ export function AgentsPage() {
   );
 }
 
-/** AG-R0's one-time notice; Undo goes through the core's change (`undoSwitchOff`). */
-function OffNotice({ agent, type, after, onUndo, onClose }: { agent: AgentView; type: string; after: number; onUndo: () => void; onClose: () => void }) {
+/** AG-R0's one-time notices of the agents the core switched off; Undo goes through the core's change (`undoSwitchOff`). */
+export function OffNotices({ notices, onUndo, onClose }: { notices: AgentView[]; onUndo: (a: AgentView) => void; onClose: (a: AgentView) => void }) {
+  return <>{notices.map((a) => a.status.type === "switched_off" && <OffNotice key={`${a.id}/${a.status.call_type}`} agent={a} type={a.status.call_type} after={a.status.after_calls} pct={a.status.dismissed_pct} onUndo={() => onUndo(a)} onClose={() => onClose(a)} />)}</>;
+}
+
+/** One notice. */
+export function OffNotice({ agent, type, after, pct, onUndo, onClose }: { agent: AgentView; type: string; after: number; pct: number; onUndo: () => void; onClose: () => void }) {
   const title = t("agents.switched_off_notice", { name: agent.name, type: callTypeLabel(type) });
-  const text = t("agents.switched_off_context", { count: after, type: callTypeLabel(type) });
+  const text = t("agents.switched_off_context", { pct, count: after, type: callTypeLabel(type) });
   return <InlineBanner banner={{ id: elementId("ag-off", agent.id), severity: "info", title, text, actions: [{ label: t("agents.undo"), onAction: () => (onClose(), onUndo()) }] }} onDismiss={onClose} />;
 }

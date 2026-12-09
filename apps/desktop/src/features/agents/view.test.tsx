@@ -10,7 +10,7 @@ import { pageFor } from "../shell/pages";
 import { agentsState, resetAgents, setAgents } from "./actions";
 import { AgentEditor, type AgentEditorProps } from "./AgentEditor";
 import { AgentRow, type AgentRowProps } from "./AgentRow";
-import { AgentsPage } from "./AgentsPage";
+import { AgentsPage, OffNotice, OffNotices } from "./AgentsPage";
 import { AgentsToolbar } from "./AgentsToolbar";
 import { CouncilPane } from "./CouncilPane";
 import { agent, view } from "./model.test";
@@ -147,6 +147,25 @@ describe("Agents page (cpt-noter-state-ui-agents-editor)", () => {
   });
 });
 
+describe("switched-off notices (cpt-noter-algo-ui-agents-auto-off-notice)", () => {
+  const off = agent({ id: "d", name: "Designer", status: { type: "switched_off", call_type: "planning", after_calls: 10, dismissed_pct: 82, change_id: "chg_1", acknowledged: false } });
+  it("names the agent and the core's dismissed percent; Undo closes the notice and sends the change", () => {
+    setAgents({ types });
+    const onUndo = vi.fn();
+    const onClose = vi.fn();
+    const h = renderToString(<OffNotices notices={[off, agent({ id: "x" })]} onUndo={onUndo} onClose={onClose} />);
+    expect(h).toContain("Designer switched itself off for Planning calls");
+    expect(h).toContain("82 % of its cards in the last 10 Planning calls were dismissed");
+    const list = rendered(OffNotices, { notices: [off], onUndo, onClose });
+    (find(list, (p) => typeof p.onClose === "function").props.onClose as () => void)();
+    expect(onClose).toHaveBeenCalledWith(off);
+    const one = rendered(OffNotice, { agent: off, type: "planning", after: 10, pct: 82, onUndo, onClose });
+    (find(one, (p) => !!p.banner).props.banner as { actions: { onAction: () => void }[] }).actions[0]!.onAction();
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(onUndo).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("agent row (cpt-noter-component-ui-agent-list-row)", () => {
   const props = (o: Partial<AgentRowProps>): AgentRowProps => ({ agent: agent(), runtimes: view([]).runtimes, selected: false, tabbable: false, typeLabel: (id) => (id === "one_on_one" ? "1:1" : id), onSelect: vi.fn(), onToggle: vi.fn(), onFix: vi.fn(), onOpenSettings: vi.fn(), onTurnOn: vi.fn(), onKey: vi.fn(), onDrop: vi.fn(), ...o });
   it("labels the row with name, state, hit rate and runtime; a paused row offers the fix or Open Settings", () => {
@@ -192,6 +211,10 @@ describe("agent editor (cpt-noter-component-ui-agent-editor)", () => {
     expect(h).toContain("Noter library");
     expect(h).toContain("skills/a/SKILL.md");
     expect(h).toContain('<optgroup label="Your accounts">');
+  });
+  it("FIELD_INVALID: any failed field, not only the share, puts the editor in validation-error; a form error does not", () => {
+    for (const field of ["name", "runtime", "model"] as const) expect(renderToString(<AgentEditor {...props({ draft: { name: " " }, error: { field, text: "x" } })} />)).toContain('data-state="validation-error"');
+    expect(renderToString(<AgentEditor {...props({ error: { field: "form", text: "x" } })} />)).toContain('data-state="default"');
   });
   it("sends each field change; Name is local until Return; a form error offers Save Again", () => {
     const p = props({ error: { field: "form", text: "This agent changed elsewhere. Review your change and save it again." }, draft: { name: "A" } });

@@ -2093,7 +2093,7 @@ export const en = {
   "agents.moved": "Moved {name} to position {pos} of {count}",
   "agents.switched_off": "Switched itself off for {type} calls",
   "agents.switched_off_notice": "{name} switched itself off for {type} calls",
-  "agents.switched_off_context": "At least 80 % of its cards in the last {count} {type} calls were dismissed.",
+  "agents.switched_off_context": "{pct} % of its cards in the last {count} {type} calls were dismissed.",
   "agents.turn_on": "Turn On",
   "agents.turned_on": "Turned on for {type} calls",
   "agents.undo": "Undo",

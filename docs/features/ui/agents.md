@@ -88,7 +88,7 @@ Success criteria: a newly added Security reviewer is off until enabled, runs onl
 
 ### Add and configure an agent
 
-- [ ] `p5` - **ID**: `cpt-noter-flow-ui-agents-add-edit`
+- [x] `p5` - **ID**: `cpt-noter-flow-ui-agents-add-edit`
 
 **Actor**: Primary user
 
@@ -101,17 +101,17 @@ Success criteria: a newly added Security reviewer is off until enabled, runs onl
 - `conflict` preserves the draft and reads the latest revision; `runtime_unavailable` offers its named fix; a failed create never adds a local row
 
 **Steps**:
-1. [ ] - `p1` - User opens **Agents** from the sidebar or ⌘7; API: `agents_get`; after 300 ms show skeleton rows until the read resolves - `inst-open`
-2. [ ] - `p1` - UI: render **Council**, grouped rows, order caption and AG-R4 percentages footnote; hide **Added by you** while empty - `inst-list`
-3. [ ] - `p1` - User chooses **Security Reviewer**, **QA**, **Customer**, **Finance** or **Blank** from **Add Agent**; API: `agent_create` with that template - `inst-create`
-4. [ ] - `p1` - UI: after the core returns the new off agent, select it under **Added by you**, show **No data yet**, open **Settings** and focus **Name**; section 7 records the current fake's wrong default - `inst-select-new`
-5. [ ] - `p1` - UI: runtime and model come from the returned agent and availability, including the account-first preference; never infer an account from a remembered email - `inst-runtime-default`
-6. [ ] - `p1` - User edits **Name**, **Runtime**, **Model**, **Effort**, **Budget share**, **Tools** or **Runs on**; the skill path and **Stance** remain read-only here - `inst-edit`
-7. [ ] - `p1` - Algorithm: validate and save wanted field values through `cpt-noter-algo-ui-agents-save-fields`; preserve unsaved drafts per agent when selection changes - `inst-save-fields`
-8. [ ] - `p1` - User enables the row with its switch or Space; API: `agent_update` with id, current rev and wanted enabled true - `inst-enable`
-9. [ ] - `p1` - UI: render the returned revision and notify the council summary; during capture show **Changes apply within a minute** - `inst-applied`
-10. [ ] - `p1` - **IF** the read or write fails with a retryable error: show an inline **Try Again** action; keep previous confirmed rows and drafts, with no automatic mutation retry - `inst-failure`
-11. [ ] - `p1` - **RETURN** the core-owned agent selected in its editor - `inst-return-add`
+1. [x] - `p1` - User opens **Agents** from the sidebar or ⌘7; API: `agents_get`; after 300 ms show skeleton rows until the read resolves - `inst-open`
+2. [x] - `p1` - UI: render **Council**, grouped rows, order caption and AG-R4 percentages footnote; hide **Added by you** while empty - `inst-list`
+3. [x] - `p1` - User chooses **Security Reviewer**, **QA**, **Customer**, **Finance** or **Blank** from **Add Agent**; API: `agent_create` with that template - `inst-create`
+4. [x] - `p1` - UI: after the core returns the new off agent, select it under **Added by you**, show **No data yet**, open **Settings** and focus **Name**; section 7 records the current fake's wrong default - `inst-select-new`
+5. [x] - `p1` - UI: runtime and model come from the returned agent and availability, including the account-first preference; never infer an account from a remembered email - `inst-runtime-default`
+6. [x] - `p1` - User edits **Name**, **Runtime**, **Model**, **Effort**, **Budget share**, **Tools** or **Runs on**; the skill path and **Stance** remain read-only here - `inst-edit`
+7. [x] - `p1` - Algorithm: validate and save wanted field values through `cpt-noter-algo-ui-agents-save-fields`; preserve unsaved drafts per agent when selection changes - `inst-save-fields`
+8. [x] - `p1` - User enables the row with its switch or Space; API: `agent_update` with id, current rev and wanted enabled true - `inst-enable`
+9. [x] - `p1` - UI: render the returned revision and notify the council summary; during capture show **Changes apply within a minute** - `inst-applied`
+10. [x] - `p1` - **IF** the read or write fails with a retryable error: show an inline **Try Again** action; keep previous confirmed rows and drafts, with no automatic mutation retry - `inst-failure`
+11. [x] - `p1` - **RETURN** the core-owned agent selected in its editor - `inst-return-add`
 
 ### Choose or repair an agent runtime
 
@@ -167,7 +167,7 @@ Success criteria: a newly added Security reviewer is off until enabled, runs onl
 
 ### Reorder and remove agents
 
-- [ ] `p5` - **ID**: `cpt-noter-flow-ui-agents-order-remove`
+- [x] `p5` - **ID**: `cpt-noter-flow-ui-agents-order-remove`
 
 **Actor**: Primary user
 
@@ -180,18 +180,18 @@ Success criteria: a newly added Security reviewer is off until enabled, runs onl
 - The list changes during reorder or removal: refetch, retain selection if it still exists, and do not resend stale order automatically
 
 **Steps**:
-1. [ ] - `p1` - User selects an agent and drags its grip, chooses **Move Up** or **Move Down**, or presses the reorder chord - `inst-move`
-2. [ ] - `p1` - UI: form one complete ordered list of agent ids, each once, keeping **Council** pinned outside the order and preserving group presentation - `inst-full-order`
-3. [ ] - `p1` - API: `agents_reorder` with the complete list; apply the returned order before announcing position and restoring focus to the moved row - `inst-reorder`
-4. [ ] - `p1` - User chooses **Remove Agent…** for an added agent; show the native destructive alert **Remove “Security reviewer”?** with **Its skill file moves to the Trash. Past cards and reviews keep its name.** - `inst-remove-alert`
-5. [ ] - `p1` - **IF** Cancel, Escape or default Return is used: close the alert without mutation - `inst-cancel-remove`
-6. [ ] - `p1` - **IF** Remove is chosen: API `agent_remove` with its id; after success remove the row, select **Council** and hide an empty **Added by you** group - `inst-remove`
-7. [ ] - `p1` - **IF** a mutation fails: restore confirmed order or row, show its inline error and reread when needed - `inst-remove-error`
-8. [ ] - `p1` - **RETURN** the confirmed registry and accessible row focus - `inst-return-order`
+1. [x] - `p1` - User selects an agent and drags its grip, chooses **Move Up** or **Move Down**, or presses the reorder chord - `inst-move`
+2. [x] - `p1` - UI: form one complete ordered list of agent ids, each once, keeping **Council** pinned outside the order and preserving group presentation - `inst-full-order`
+3. [x] - `p1` - API: `agents_reorder` with the complete list; apply the returned order before announcing position and restoring focus to the moved row - `inst-reorder`
+4. [x] - `p1` - User chooses **Remove Agent…** for an added agent; show the native destructive alert **Remove “Security reviewer”?** with **Its skill file moves to the Trash. Past cards and reviews keep its name.** - `inst-remove-alert`
+5. [x] - `p1` - **IF** Cancel, Escape or default Return is used: close the alert without mutation - `inst-cancel-remove`
+6. [x] - `p1` - **IF** Remove is chosen: API `agent_remove` with its id; after success remove the row, select **Council** and hide an empty **Added by you** group - `inst-remove`
+7. [x] - `p1` - **IF** a mutation fails: restore confirmed order or row, show its inline error and reread when needed - `inst-remove-error`
+8. [x] - `p1` - **RETURN** the confirmed registry and accessible row focus - `inst-return-order`
 
 ### Edit, restore and compare a skill
 
-- [ ] `p5` - **ID**: `cpt-noter-flow-ui-agents-skill`
+- [x] `p5` - **ID**: `cpt-noter-flow-ui-agents-skill`
 
 **Actor**: Primary user
 
@@ -204,15 +204,15 @@ Success criteria: a newly added Security reviewer is off until enabled, runs onl
 - Empty skill or `conflict`: retain typed text and explain the field error; do not overwrite a newer file
 
 **Steps**:
-1. [ ] - `p1` - User selects an agent and **Skill**; API: `agent_skill_get` with agent id; show loading and then its body, path and current revision - `inst-get-skill`
-2. [ ] - `p1` - **IF** `missing` is true: show the missing-file banner and no fabricated skill text - `inst-missing`
-3. [ ] - `p1` - User edits Markdown; the prompt editor provides its existing save and cancel controls, keyboard path and dirty-state handling - `inst-edit-skill`
-4. [ ] - `p1` - API: `agent_skill_save` with agent id, skill revision and nonblank body; apply the returned skill revision on success - `inst-save-skill`
-5. [ ] - `p1` - **IF** save fails: preserve draft and last saved body; a conflict reads the latest skill for review before another deliberate save - `inst-skill-failure`
-6. [ ] - `p1` - User chooses **Restore from Built-In** or, for a built-in agent, **Reset to Built-In**; API: `agent_skill_reset` with the agent id, without a confirmation alert - `inst-reset`
-7. [ ] - `p1` - UI: show returned built-in text and reset feedback with **Undo**; retain the previous edit through the core's version history, subject to the contract gap in section 7 - `inst-reset-result`
-8. [ ] - `p1` - User chooses a skill version or **Choose File…**; the version, comparison and native file-import paths require the core support described in section 7; never open arbitrary paths from the WebView - `inst-versions-file`
-9. [ ] - `p1` - **RETURN** the saved skill or an intact editable draft and visible error - `inst-return-skill`
+1. [x] - `p1` - User selects an agent and **Skill**; API: `agent_skill_get` with agent id; show loading and then its body, path and current revision - `inst-get-skill`
+2. [x] - `p1` - **IF** `missing` is true: show the missing-file banner and no fabricated skill text - `inst-missing`
+3. [x] - `p1` - User edits Markdown; the prompt editor provides its existing save and cancel controls, keyboard path and dirty-state handling - `inst-edit-skill`
+4. [x] - `p1` - API: `agent_skill_save` with agent id, skill revision and nonblank body; apply the returned skill revision on success - `inst-save-skill`
+5. [x] - `p1` - **IF** save fails: preserve draft and last saved body; a conflict reads the latest skill for review before another deliberate save - `inst-skill-failure`
+6. [x] - `p1` - User chooses **Restore from Built-In** or, for a built-in agent, **Reset to Built-In**; API: `agent_skill_reset` with the agent id, without a confirmation alert - `inst-reset`
+7. [x] - `p1` - UI: show returned built-in text and reset feedback with **Undo**; retain the previous edit through the core's version history, subject to the contract gap in section 7 - `inst-reset-result`
+8. [x] - `p1` - User chooses a skill version or **Choose File…**; the version, comparison and native file-import paths require the core support described in section 7; never open arbitrary paths from the WebView - `inst-versions-file`
+9. [x] - `p1` - **RETURN** the saved skill or an intact editable draft and visible error - `inst-return-skill`
 
 ## 3. Processes / Business Logic (CDSL)
 
@@ -239,19 +239,19 @@ Success criteria: a newly added Security reviewer is off until enabled, runs onl
 
 ### Announce an agent switched off by the core
 
-- [ ] `p5` - **ID**: `cpt-noter-algo-ui-agents-auto-off-notice`
+- [x] `p5` - **ID**: `cpt-noter-algo-ui-agents-auto-off-notice`
 
 **Input**: agent status, affected call type, core History change and page-visit notice state
 
 **Output**: one AG-R0 notice, a persistent row warning and Undo/Turn On paths
 
 **Steps**:
-1. [ ] - `p1` - **IF** the core reports switched_off: render **Switched itself off for 1:1 calls** · **Turn On** on the row; do not change global enabled state or other call types - `inst-warning`
-2. [ ] - `p1` - **IF** the core's auto-disable change has not been announced: show **Designer switched itself off for 1:1 calls** in AG-R0 and its supplied dismissal context, with **Undo** - `inst-once`
-3. [ ] - `p1` - UI: keep the AG-R4 explanation of useful-or-used percentages over 20 calls and the 80 % dismissed threshold over the last 10 calls; never calculate the disable decision in React - `inst-rule`
-4. [ ] - `p1` - **IF** the user chooses Undo: send the original change id through History's undo flow, then refresh agents and membership - `inst-undo`
-5. [ ] - `p1` - **IF** Turn On succeeds: clear the warning from confirmed status, tick the affected **Runs on** field and show the 2.5-second inline status - `inst-restored`
-6. [ ] - `p1` - **RETURN** one-time feedback and the still-current row state; missing notice identity and context are a contract gap in section 7 - `inst-return-notice`
+1. [x] - `p1` - **IF** the core reports switched_off: render **Switched itself off for 1:1 calls** · **Turn On** on the row; do not change global enabled state or other call types - `inst-warning`
+2. [x] - `p1` - **IF** the core's auto-disable change has not been announced: show **Designer switched itself off for 1:1 calls** in AG-R0 and its supplied dismissal context, with **Undo** - `inst-once`
+3. [x] - `p1` - UI: keep the AG-R4 explanation of useful-or-used percentages over 20 calls and the 80 % dismissed threshold over the last 10 calls; never calculate the disable decision in React - `inst-rule`
+4. [x] - `p1` - **IF** the user chooses Undo: send the original change id through History's undo flow, then refresh agents and membership - `inst-undo`
+5. [x] - `p1` - **IF** Turn On succeeds: clear the warning from confirmed status, tick the affected **Runs on** field and show the 2.5-second inline status - `inst-restored`
+6. [x] - `p1` - **RETURN** one-time feedback and the still-current row state; missing notice identity and context are a contract gap in section 7 - `inst-return-notice`
 
 ## 4. States (CDSL)
 
@@ -360,12 +360,12 @@ The system **MUST** load and save the role skill with its own revision, preserve
 
 - [ ] Both M4 story IDs pass with every named happy, error and other path against the real core; M3 account integration remains assigned to M3
 - [ ] Security reviewer is created off, with no data, Name focused; enabling it for Incident adds its cards only where configured
-- [ ] Entering 30 at a total of 112 % retains the value and error; lowering Architect to 6 saves the valid final shares without losing either draft
+- [x] Entering 30 at a total of 112 % retains the value and error; lowering Architect to 6 saves the valid final shares without losing either draft
 - [ ] All five runtime choices remain visible, unavailable ones disabled; account quick fixes and Undo use confirmed core changes; session expiry pauses only affected roles
 - [ ] Fused live and Parallel after the call are the defaults for new settings; supplied per-type choices remain intact, including the prototype's Interview override
-- [ ] Council membership filtering toggles off with the same summary or **Show All**; changing a field preserves the filter and selection until their confirmed target leaves
+- [x] Council membership filtering toggles off with the same summary or **Show All**; changing a field preserves the filter and selection until their confirmed target leaves
 - [ ] Auto-disable notice appears once for its core change, the row keeps **Turn On**, and restoration does not globally enable an unrelated type or erase other settings
-- [ ] Reorder works with drag, **Move Up/Down** and keyboard, with a full-order command and polite announcement; built-in removal is disabled
+- [x] Reorder works with drag, **Move Up/Down** and keyboard, with a full-order command and polite announcement; built-in removal is disabled
 - [ ] Skill get, save and reset use the correct revision; conflicts preserve text; missing-file restore works; versions, diff, Choose File and reset Undo have resolved core paths before delivery
 - [ ] Wide, Medium and Narrow, German +30 %, Cyrillic, dark appearance, Increase Contrast and Reduce motion meet the shared foundations and the prototype's appearance
 - [ ] Write failing tests before implementation; `just gate-fast` and `just gate` pass without lowered thresholds or edited screenshot baselines

@@ -40,6 +40,7 @@ test.describe("agents ui: registry and editor", () => {
   test("agents ui: Add Agent › Security Reviewer is selected, off, with no data and Name focused", async ({ page }) => {
     await openAgents(page);
     await button(page, "Add Agent").click();
+    await expect(page.getByRole("menuitem")).toHaveText(["Security Reviewer", "QA", "Customer", "Finance", "Blank"]);
     await page.getByRole("menuitem", { name: "Security Reviewer" }).click();
     await expect.poll(() => sent(page, "agent_create")).toEqual([{ template: "security_reviewer" }]);
     const added = page.getByRole("listbox", { name: "Agents added by you" }).getByRole("option", { name: /Security reviewer/ });
@@ -91,6 +92,7 @@ test.describe("agents ui: registry and editor", () => {
     await button(page, "Move Down").click();
     await expect.poll(() => sent(page, "agents_reorder")).toEqual([{ order: ["agt_architect", "agt_pm", "agt_designer", "agt_backend", "agt_frontend", "agt_teamlead"] }]);
     await expect(page.getByRole("listbox", { name: "Built-in agents" }).getByRole("option").nth(1)).toHaveAttribute("aria-label", /^Product manager/);
+    await expect(row(page, /^Product manager/)).toBeFocused(); // focus returns to the moved row
   });
 
   test("agents ui: an added agent is removed only after the native alert; built-ins cannot be", async ({ page }) => {
@@ -170,6 +172,7 @@ test.describe("agents ui: council and skill", () => {
   test("agents ui: a switched-off agent is announced once; Turn On restores only that call type", async ({ page }) => {
     await openAgents(page, switchedOff);
     await expect(page.getByText("Product manager switched itself off for 1:1 calls")).toBeVisible();
+    await expect(page.getByText("82 % of its cards in the last 10 1:1 calls were dismissed")).toBeVisible(); // the core's dismissed_pct, not a fixed threshold
     const pm = row(page, /^Product manager/);
     await expect(pm).toContainText("Switched itself off for 1:1 calls");
     await pm.getByRole("link", { name: "Turn On" }).click();
@@ -189,6 +192,30 @@ test.describe("agents ui: council and skill", () => {
     await button(page, "Reset to Built-In").click();
     await expect(page.locator(".np-undo__msg", { hasText: "Architect skill reset to built-in" })).toBeVisible();
   });
+  test("agents ui: a slow first read shows skeleton rows after 300 ms, then the registry", async ({ page }) => {
+    await openWindow(page, "main", { world: W.idle, latency: 5000, latencyFor: "agents_get" }); // a wide window: the skeleton shows from 300 ms until the read answers
+    await expect(async () => {
+      await page.keyboard.press("Meta+Digit7");
+      await expect(page.getByRole("heading", { name: "Agents", level: 1 })).toBeVisible({ timeout: 1000 });
+    }).toPass();
+    await expect(page.locator(".e-skel")).toHaveCount(5);
+    await expect(button(page, "Council")).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator(".e-skel")).toHaveCount(0);
+  });
+
+  test("agents ui: an unsaved skill draft survives selecting another agent", async ({ page }) => {
+    await openAgents(page);
+    await row(page, /^Architect/).click();
+    await page.getByRole("tab", { name: "Skill" }).click();
+    await page.getByRole("textbox", { name: "Skill for Architect" }).fill("# Architect\n\nUnsaved stance");
+    await row(page, /^Product manager/).click();
+    await row(page, /^Architect/).click();
+    await page.getByRole("tab", { name: "Skill" }).click();
+    await expect(page.getByRole("textbox", { name: "Skill for Architect" })).toHaveValue("# Architect\n\nUnsaved stance");
+    await expect(button(page, "Save")).toBeEnabled();
+    expect(await sent(page, "agent_skill_save")).toEqual([]);
+  });
+
   test("agents ui: the Skill view compares with built-in, imports through the core and goes back to a version", async ({ page }) => {
     await openAgents(page);
     await row(page, /^Architect/).click();
@@ -206,3 +233,32 @@ test.describe("agents ui: council and skill", () => {
     await expect(button(page, "Save")).toBeEnabled();
   });
 });
+
+// Cyrillic (+40 %) and German (+30 %) pseudo-strings: no clipped button, tab, form label or table header on the Council
+// or an agent's Settings (agent names truncate by design, with a help tag, so options are not checked).
+for (const mode of ["cyrillic", "german"] as const) {
+  test(`agents ui: ${mode} pseudo-localisation clips no label on the Council or an agent's Settings`, async ({ page }) => {
+    await openWindow(page, `main&pseudo=${mode}`, { world: W.idle });
+    const screen = page.locator('[data-component="cpt-noter-component-screen-agents"]');
+    await expect(async () => {
+      await page.keyboard.press("Meta+Digit7");
+      await expect(screen).toBeVisible({ timeout: 1000 });
+    }).toPass();
+    const clipped = () =>
+      // the text's own box against the element's: a small button's enlarged hit area (::after) must not count as overflow
+      page.$$eval('[data-component="cpt-noter-component-screen-agents"] :is(button, [role="tab"], .e-form__label, th)', (els) =>
+        els
+          .filter((el) => {
+            const text = document.createRange();
+            text.selectNodeContents(el);
+            const box = text.getBoundingClientRect();
+            return box.width > el.clientWidth + 1 || box.height > el.clientHeight + 1;
+          })
+          .map((el) => (el.textContent ?? "").trim() || el.getAttribute("aria-label") || el.tagName),
+      );
+    expect(await clipped(), "clipped on the Council").toEqual([]);
+    await page.locator('[role="option"]').first().click();
+    await expect(page.locator(".e-form")).toBeVisible();
+    expect(await clipped(), "clipped on Settings").toEqual([]);
+  });
+}
