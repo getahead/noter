@@ -5,6 +5,7 @@
 //! `RunCtx::commit_batch`, where it pauses, resumes or stops. Handlers never hold the SQLite
 //! writer: each batch is one short writer job.
 
+mod controls;
 mod rows;
 
 use noter_db::lock;
