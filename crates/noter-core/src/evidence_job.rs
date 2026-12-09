@@ -315,31 +315,17 @@ impl EvidenceTools for CliTools {
                     })
                 }
                 EvidenceTool::Gh => {
-                    let default = Self::run(
-                        "gh",
-                        [
-                            "repo",
-                            "view",
-                            "--json",
-                            "defaultBranchRef",
-                            "-q",
-                            ".defaultBranchRef.name",
-                        ]
-                        .map(String::from)
-                        .to_vec(),
-                    )
-                    .await?;
+                    // No repository is needed: search finds the pull requests, then each one and
+                    // its repository are read by URL and name (the app runs outside any checkout).
                     let out = Self::run(
                         "gh",
                         [
-                            "pr",
-                            "list",
-                            "--state",
-                            "merged",
-                            "--search",
-                            &format!("{key} in:title,body"),
+                            "search",
+                            "prs",
+                            &key,
+                            "--merged",
                             "--json",
-                            "title,url,mergedAt,baseRefName",
+                            "url,title,repository",
                             "--limit",
                             "20",
                         ]
@@ -347,25 +333,57 @@ impl EvidenceTools for CliTools {
                         .to_vec(),
                     )
                     .await?;
-                    let prs: Vec<serde_json::Value> =
+                    let hits: Vec<serde_json::Value> =
                         serde_json::from_str(&out).map_err(|_| ToolError::Unreachable)?;
-                    Ok(prs
-                        .iter()
-                        .filter_map(|p| {
-                            Some(Fact {
-                                source: EvidenceSource::Github,
-                                reference: p["url"].as_str()?.to_string(),
-                                summary: p["title"].as_str()?.to_string(),
-                                dated_at: TimestampMs(iso_ms(p["mergedAt"].as_str()?)?),
-                                confidence: ConfidenceLevel::High,
-                                completion: Completion::MergedPr {
-                                    default_branch: p["baseRefName"].as_str()
-                                        == Some(default.trim()),
-                                },
-                                key: Some(key.clone()),
-                            })
-                        })
-                        .collect())
+                    let mut facts = Vec::new();
+                    for hit in &hits {
+                        let (Some(url), Some(title), Some(repo)) = (
+                            hit["url"].as_str(),
+                            hit["title"].as_str(),
+                            hit["repository"]["nameWithOwner"].as_str(),
+                        ) else {
+                            continue;
+                        };
+                        let pr = Self::run(
+                            "gh",
+                            ["pr", "view", url, "--json", "mergedAt,baseRefName"]
+                                .map(String::from)
+                                .to_vec(),
+                        )
+                        .await?;
+                        let default = Self::run(
+                            "gh",
+                            [
+                                "repo",
+                                "view",
+                                repo,
+                                "--json",
+                                "defaultBranchRef",
+                                "-q",
+                                ".defaultBranchRef.name",
+                            ]
+                            .map(String::from)
+                            .to_vec(),
+                        )
+                        .await?;
+                        let pr: serde_json::Value =
+                            serde_json::from_str(&pr).map_err(|_| ToolError::Unreachable)?;
+                        let Some(at) = pr["mergedAt"].as_str().and_then(iso_ms) else {
+                            continue;
+                        };
+                        facts.push(Fact {
+                            source: EvidenceSource::Github,
+                            reference: url.to_string(),
+                            summary: title.to_string(),
+                            dated_at: TimestampMs(at),
+                            confidence: ConfidenceLevel::High,
+                            completion: Completion::MergedPr {
+                                default_branch: pr["baseRefName"].as_str() == Some(default.trim()),
+                            },
+                            key: Some(key.clone()),
+                        });
+                    }
+                    Ok(facts)
                 }
             }
         })
