@@ -1066,6 +1066,27 @@ async fn the_undo_chord_is_held_with_the_card_keys_and_undoes_the_last_pin() {
     );
 }
 
+// cpt-noter-algo-core-copilot-signals (inst-signal-topic): a shift is a comparison with the
+// preceding topic, so the first topic vector of a call retrieves facts but expires nothing.
+#[tokio::test(start_paused = true)]
+async fn the_first_topic_vector_is_not_a_shift_and_keeps_the_shown_cards() {
+    let script = tick_line(&[card("agt_pm", "Who signs off the scope?")], json!({}));
+    let engine_dir = tempfile::tempdir().unwrap();
+    let engine = ScriptedEngine::new().with_container(engine_dir.path());
+    let r = rig_with_engine(&script, true, engine);
+    r.live(CouncilMode::Fused, &[PM]).await;
+    r.confirmed(0, "Who signs off the scope?");
+    settle(500).await;
+    assert_eq!(r.cards().len(), 1);
+    settle(26_000).await;
+    assert_eq!(r.cards().len(), 1, "the first scan keeps the card");
+    // The scripted engine's vectors are hashes of the window text; this line moves the window's
+    // cosine to 0.64, under the 0.75 shift threshold.
+    r.confirmed(30_000, "Totally different subject now.");
+    settle(26_000).await;
+    assert!(r.cards().is_empty(), "a real shift still expires it");
+}
+
 // cpt-noter-seq-call-screen-catch-up (Other path — Ask about this call): Ask About This Call…
 // and ⌃⌥⌘A bring the call window up with its Ask field focused, only while the copilot runs.
 #[tokio::test(start_paused = true)]

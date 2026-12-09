@@ -766,6 +766,7 @@ impl Core {
             let Some(live) = slot.as_mut().filter(|l| l.generation == generation) else {
                 return;
             };
+            let had_topic = live.topic.is_some();
             let shifted = match (&live.topic, &vector) {
                 (Some(before), Some(now)) => signals::topic_shifted(before, now),
                 (None, Some(_)) => true,
@@ -784,7 +785,10 @@ impl Core {
                 let facts = self.topic_facts(&call_id, &text, vector, sensitive);
                 // @cpt-begin:cpt-noter-algo-core-copilot-signals:p1:inst-signal-topic-change
                 // The card half expires unheld cards of the old topic and keeps held ones.
-                let _ = self.expire_topic_cards(&call_id);
+                // The first vector has no preceding topic to leave: facts only.
+                if had_topic {
+                    let _ = self.expire_topic_cards(&call_id);
+                }
                 // @cpt-end:cpt-noter-algo-core-copilot-signals:p1:inst-signal-topic-change
                 // @cpt-end:cpt-noter-algo-core-copilot-signals:p1:inst-signal-retrieve
                 let mut slot = lock(&self.copilot.live);
