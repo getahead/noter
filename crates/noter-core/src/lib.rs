@@ -68,7 +68,10 @@ use serde_json::{json, Map, Value};
 
 use app::WholeState;
 pub use capture::{CaptureEvent, Surfaces};
-pub use cards::{Admission, CardShownHook, DropReason, TickCandidate, TickInfo};
+pub use cards::{
+    Admission, CardOutcomeRow, CardShownHook, DropReason, OutcomeScope, TickCandidate, TickInfo,
+    USED_MATCH,
+};
 pub use first_run::{
     detection, BoxFuture, BundleFile, BundleSpec, CalendarAttendee, CalendarEvent, ChunkSink,
     EnvironmentReading, FetchError, ModelSource, NativeServices, Updater,

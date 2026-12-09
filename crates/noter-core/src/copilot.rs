@@ -36,9 +36,9 @@ const WINDOW_MS: u32 = 180_000;
 const TOPIC_EVERY: Duration = Duration::from_secs(25);
 /// Periodic work joins a tick no more often than this.
 const PERIODIC_MS: i64 = 45_000;
-/// A warm session is reset after this many turns (the router's `SESSION_TICKS`).
 /// Confirmed lines a Catch-up card shows while its summary is written.
 const CATCH_UP_LINES: usize = 3;
+/// A warm session is reset after this many turns (the router's `SESSION_TICKS`).
 const SESSION_TICKS: u32 = 15;
 /// A parallel agent later than this is skipped for the tick.
 const PARALLEL_WINDOW: Duration = Duration::from_secs(8);
@@ -675,6 +675,10 @@ impl Core {
     // @cpt-seq:cpt-noter-seq-core-live-tick:p1
     // @cpt-algo:cpt-noter-algo-core-copilot-signals:p1
     pub(crate) fn copilot_lines(&self, call_id: &CallId, lines: &[SegmentView]) {
+        // The user's own words may use a shown card; never under the loop's lock.
+        for line in lines {
+            let _ = self.mark_cards_used(call_id, line.channel, &line.text, crate::USED_MATCH);
+        }
         let now = self.deps.clock.now().0;
         let mut slot = lock(&self.copilot.live);
         let Some(live) = slot.as_mut().filter(|l| l.call_id == *call_id && !l.paused) else {
