@@ -109,6 +109,11 @@ impl Downloads {
         true
     }
 
+    /// The manifest and the models folder, unless a first-run download is using it.
+    pub(crate) fn idle_target(&self) -> Option<(Vec<BundleSpec>, PathBuf)> {
+        (!self.running).then(|| (self.specs.clone(), self.dir.clone()))
+    }
+
     pub(crate) fn status(&self) -> ModelsStatus {
         ModelsStatus {
             total_mb: self
@@ -190,14 +195,14 @@ fn dir_len(dir: &Path) -> u64 {
 }
 
 /// A relative path that stays inside the bundle's folder.
-fn inside_bundle(path: &str) -> bool {
+pub(crate) fn inside_bundle(path: &str) -> bool {
     !path.is_empty()
         && Path::new(path)
             .components()
             .all(|c| matches!(c, std::path::Component::Normal(_)))
 }
 
-fn sha256_hex(path: &Path) -> std::io::Result<String> {
+pub(crate) fn sha256_hex(path: &Path) -> std::io::Result<String> {
     let mut hasher = Sha256::new();
     let mut file = std::fs::File::open(path)?;
     // sha2 0.11 hashers are not `io::Write`: feed them with `update`, which works on 0.10 too.
@@ -805,7 +810,7 @@ impl Core {
 /// A file of a bundle could not be written: `disk_full` only when the disk is full (the UI
 /// shows the disk banner for it); anything else, such as a folder macOS will not let the app
 /// write, is `internal`.
-fn write_error(e: &std::io::Error) -> (&'static str, ErrorCode) {
+pub(crate) fn write_error(e: &std::io::Error) -> (&'static str, ErrorCode) {
     if e.raw_os_error() == Some(ENOSPC) {
         ("disk_full", ErrorCode::DiskFull)
     } else {

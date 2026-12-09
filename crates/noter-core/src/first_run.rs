@@ -106,6 +106,17 @@ pub trait ModelSource: Send + Sync {
         from_byte: u64,
         chunk: ChunkSink<'a>,
     ) -> BoxFuture<'a, Result<(), FetchError>>;
+    /// Runs the staged bundle through the golden-set smoke test before an update replaces the
+    /// working one (`staged` holds the bundle's files).
+    // shortcut: no golden set exists yet, so every staged bundle passes; the engine-backed
+    // source implements it when the golden set lands.
+    fn smoke_test<'a>(
+        &'a self,
+        _bundle: &'a BundleSpec,
+        _staged: &'a std::path::Path,
+    ) -> BoxFuture<'a, Result<(), CoreError>> {
+        Box::pin(async { Ok(()) })
+    }
 }
 
 /// The app updater (`tauri-plugin-updater` in the app).
@@ -114,6 +125,13 @@ pub trait Updater: Send + Sync {
     fn ready(&self) -> Option<UpdateInfo>;
     /// Installs the downloaded update without relaunching.
     fn install(&self) -> BoxFuture<'_, Result<(), CoreError>>;
+    /// Checks the selected channel's signed manifest and stages a verified download for the next
+    /// launch; a failed check or signature is an error and leaves the running version alone.
+    // shortcut: the Tauri updater does its own check on a timer and does not implement this yet,
+    // so the daily job finds nothing; wire it with the app lane.
+    fn check(&self) -> BoxFuture<'_, Result<Option<UpdateInfo>, CoreError>> {
+        Box::pin(async { Ok(None) })
+    }
     /// Relaunches Noter after an install and the core's shutdown.
     fn relaunch(&self) {}
 }
