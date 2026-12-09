@@ -143,8 +143,8 @@ export function ActivityView(p: ActivityViewProps) {
             <div className="pc-hist__group" data-region="AC-R3">
               <h3 className="pc-hist__day">{t("activity.waiting")}</h3>
               <ul className="pc-hist__list">
-                {sections.proposals.map((r) => (
-                  <li key={r.id} className="pc-chg ac-prop" tabIndex={-1} data-component="cpt-noter-component-ui-proposal-row" data-variant="full">
+                {sections.proposals.map((r, i) => (
+                  <li key={r.id} className="pc-chg ac-prop" tabIndex={i === 0 && !sections.failures.length ? 0 : -1} data-component="cpt-noter-component-ui-proposal-row" data-variant="full">
                     <span />
                     <div className="pc-chg__main">
                       <span className="pc-chg__what">{r.title}</span>

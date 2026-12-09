@@ -26,6 +26,12 @@ describe("ActivityView (cpt-noter-flow-ui-activity-browse)", () => {
     expect(out).toContain("21 records");
     expect(out).toContain("Export Log…");
   });
+  it("exactly one row is the tab stop, whichever section comes first", () => {
+    const stops = (sections: ActivityViewProps["sections"]) => (html({ sections }).match(/<li[^>]*tabindex="0"/g) ?? []).length;
+    expect(stops({ failures: [run], proposals: [proposal], changes: [change] })).toBe(1);
+    expect(stops({ failures: [], proposals: [proposal], changes: [change] })).toBe(1);
+    expect(stops({ failures: [], proposals: [], changes: [change] })).toBe(1);
+  });
   it("empty, filtered and loading states each have their own text", () => {
     const none = { failures: [], proposals: [], changes: [] };
     expect(html({ state: "EMPTY", sections: none })).toContain("Nothing has changed yet");
