@@ -48,6 +48,38 @@ test.describe("cpt-noter-dod-ui-copilot-status mute, budget and flag layouts", (
     shot(page, "sensitive-off", (w) => void (w.app.degraded.states = [{ type: "copilot_off", call_id: W.LIVE_CALL, reason: "sensitive_no_local_model" }])));
 });
 
+test.describe("cpt-noter-dod-ui-copilot-status local fallback and flag-off layouts", () => {
+  test("local fallback: switched to the local model", async ({ page }) =>
+    shot(page, "local-fallback", (w) => void Object.assign(w.copilot, { mode: "switched_to_local" })));
+  test("flag off: the copilot is off", async ({ page }) => shot(page, "flag-off", W.copilotOff));
+});
+
+// AC "Keyboard, VoiceOver, Reduce motion, dark appearance, Increase Contrast and mixed Russian/German/English card
+// language": the council in the four appearance states and under Reduce motion, and cards in three languages.
+const APPEARANCES = {
+  dark: { colorScheme: "dark", contrast: "no-preference" },
+  "light-contrast": { colorScheme: "light", contrast: "more" },
+  "dark-contrast": { colorScheme: "dark", contrast: "more" },
+} as const;
+
+test.describe("cpt-noter-dod-ui-copilot-cards appearance and language", () => {
+  for (const [name, media] of Object.entries(APPEARANCES)) {
+    test(`council in ${name}`, async ({ page }) => {
+      await page.emulateMedia(media);
+      await shot(page, `council-${name}`);
+    });
+  }
+  test("council under Reduce motion", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await shot(page, "council-reduce-motion");
+  });
+  test("mixed Russian, German and English cards", async ({ page }) =>
+    shot(page, "mixed-languages", (w) => {
+      const titles = ["Кто отвечает за ширину ящика?", "Wer ist für die Breite der Schublade zuständig?", "Who owns the drawer width?"];
+      w.cards.filter((c) => c.number !== null).slice(0, 3).forEach((c, i) => Object.assign(c, { lang: (["ru", "de", "en"] as const)[i], title: titles[i] }));
+    }));
+});
+
 test.describe("cpt-noter-dod-ui-copilot-actions floating and collapsed", () => {
   test("floating: the council line, legend and the cards the height fits", async ({ page }) => shot(page, "floating", () => {}, { layout: "floating" }));
   test("collapsed: the newest card's peek", async ({ page }) => shot(page, "collapsed", () => {}, { layout: "floating", collapsed: true }));
