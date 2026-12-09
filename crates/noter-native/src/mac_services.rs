@@ -24,8 +24,8 @@ use objc2_foundation::{
 };
 
 use crate::services::{
-    is_battery_power, pasteboard_entries, ClipboardText, LaunchSystem, PanelRequest, WindowState,
-    ITERM_APP,
+    is_battery_power, pasteboard_entries, ClipboardText, LaunchSystem, OpenRequest, PanelRequest,
+    WindowState, ITERM_APP,
 };
 
 #[link(name = "IOKit", kind = "framework")]
@@ -271,24 +271,58 @@ pub fn present_panel(req: &PanelRequest) -> Option<PathBuf> {
         };
         panel.setCanCreateDirectories(true);
         panel.setNameFieldStringValue(&NSString::from_str(&req.suggested_name));
-        if modal {
-            let _ = tx.send(chosen(&panel, panel.runModal()));
-            return;
-        }
-        let answer = panel.clone();
-        let handler = RcBlock::new(move |response: NSModalResponse| {
-            let _ = tx.send(chosen(&answer, response));
-        });
-        match req.parent {
-            // SAFETY: `ParentWindow::from_raw` requires a live NSWindow.
-            Some(parent) => panel.beginSheetModalForWindow_completionHandler(
-                unsafe { &*(parent.as_ptr() as *const NSWindow) },
-                &handler,
-            ),
-            None => panel.beginWithCompletionHandler(&handler),
-        }
+        show(&panel, req.parent, modal, tx);
     })?;
     rx.recv().ok().flatten()
+}
+
+/// Shows the open panel for one existing file and waits for the answer, like [`present_panel`].
+pub fn present_open_panel(req: &OpenRequest) -> Option<PathBuf> {
+    let req = req.clone();
+    let (tx, rx) = mpsc::channel();
+    let modal = MainThreadMarker::new().is_some();
+    on_main(move |mtm| {
+        let open = NSOpenPanel::openPanel(mtm);
+        open.setCanChooseDirectories(false);
+        open.setCanChooseFiles(true);
+        open.setAllowsMultipleSelection(false);
+        if !req.extensions.is_empty() {
+            let types: Vec<Retained<NSString>> = req
+                .extensions
+                .iter()
+                .map(|e| NSString::from_str(e))
+                .collect();
+            #[allow(deprecated)]
+            open.setAllowedFileTypes(Some(&NSArray::from_retained_slice(&types)));
+        }
+        show(&Retained::into_super(open), req.parent, modal, tx);
+    })?;
+    rx.recv().ok().flatten()
+}
+
+/// Runs the panel app-modal on the main thread, else as a sheet on `parent` (or free).
+fn show(
+    panel: &Retained<NSSavePanel>,
+    parent: Option<crate::services::ParentWindow>,
+    modal: bool,
+    tx: mpsc::Sender<Option<PathBuf>>,
+) {
+    if modal {
+        let _ = tx.send(chosen(panel, panel.runModal()));
+        return;
+    }
+    let answer = panel.clone();
+    let handler = RcBlock::new(move |response: NSModalResponse| {
+        let _ = tx.send(chosen(&answer, response));
+    });
+    match parent {
+        // SAFETY: `ParentWindow::from_raw` requires a live NSWindow.
+        Some(parent) => panel.beginSheetModalForWindow_completionHandler(
+            unsafe { &*(parent.as_ptr() as *const NSWindow) },
+            &handler,
+        ),
+        None => panel.beginWithCompletionHandler(&handler),
+    }
 }
 
 // ── window server ──────────────────────────────────────────────────────────
