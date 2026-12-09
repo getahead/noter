@@ -16,3 +16,5 @@
 .pc-info__row { display: flex; align-items: center; gap: 6px; }
 .pc-chip { display: inline-flex; align-items: center; gap: 6px; }
 .pc-chip__dot { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--sel-unemph); font: 600 9px/1 var(--font); }
+/* The search field keeps room for its whole placeholder: with the Agent Reviews view the control is wider, so the title block (ellipsis, help tag) gives way instead (as on Ask, AK-R1). */
+[data-region="PC-R1"] .np-toolbar__searchhost { min-width: 256px; }

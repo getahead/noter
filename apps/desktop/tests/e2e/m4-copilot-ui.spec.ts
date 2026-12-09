@@ -359,6 +359,25 @@ test.describe("copilot ui — Agent Reviews (call-page-agent-reviews)", () => {
     await expect(cards.locator(".cw-num")).toHaveCount(0);
   });
 
+  test("UI — other path: with the Agent Reviews view the toolbar's search keeps its width and shows its whole placeholder at 1280 px", async ({ page }) => {
+    if (!FAKE) return;
+    await openReviews(page);
+    await expect(page.locator('[data-region="PC-R1"]').getByRole("tab", { name: "Agent Reviews" })).toBeVisible();
+    const host = page.locator('[data-region="PC-R1"] .np-toolbar__searchhost');
+    const width = (await host.boundingBox())!.width;
+    expect(width).toBeGreaterThanOrEqual(180); // the title block gives way before the search field does
+    const input = host.locator("input");
+    // the placeholder's text set as the value, in the field's own font and spacing: how far it overflows the field
+    const overflow = await input.evaluate((el: HTMLInputElement) => {
+      const keep = el.value;
+      el.value = el.placeholder;
+      const over = el.scrollWidth - el.clientWidth;
+      el.value = keep;
+      return over;
+    });
+    expect(overflow, "pixels the placeholder overflows").toBeLessThanOrEqual(0);
+  });
+
   test("UI — other path: Useful sends role_review_rate for that review, a second press clears it", async ({ page }) => {
     if (!FAKE) return;
     await openReviews(page);
