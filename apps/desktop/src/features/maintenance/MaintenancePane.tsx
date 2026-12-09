@@ -18,7 +18,6 @@ import { backupsValid, jobState, latestRun, timeValid, type JobState } from "./m
 const STATE_KEY = { IDLE: "maintenance.state.IDLE", OFF: "maintenance.state.OFF", WAITING: "maintenance.state.WAITING", RUNNING: "maintenance.state.RUNNING", PAUSED: "maintenance.state.PAUSED", SUCCEEDED: "maintenance.state.SUCCEEDED", FAILED: "maintenance.state.FAILED", CANCELLED: "maintenance.state.CANCELLED" } as const;
 const EVIDENCE = [["jira", "maintenance.jira"], ["bitbucket", "maintenance.bitbucket"], ["github", "maintenance.github"], ["later_calls", "maintenance.later_calls"]] as const;
 
-// @cpt-dod:cpt-noter-dod-ui-activity-maintenance:p6
 export function MaintenancePane({ bridge, settings }: PaneProps) {
   const [list, setList] = useState<JobList | null>(null);
   const [failed, setFailed] = useState(false);
