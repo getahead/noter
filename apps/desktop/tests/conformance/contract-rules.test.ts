@@ -65,6 +65,9 @@ describe("capture and jobs rules", () => {
 
   it("job_run_now waits while a call is live, except the post-call analysis (D2)", async () => {
     const main = s.core("main");
+    // A seeded live call holds no work back on the real core (it is a state to show): start a capture.
+    await s.change(W.idle);
+    ok(await main.captureStart({ source: "today", sensitive: false }));
     // Job ids belong to the core (the fake's differ from the real core's): read them from the list.
     const list = await main.jobsList({});
     if (pending(list)) return;
