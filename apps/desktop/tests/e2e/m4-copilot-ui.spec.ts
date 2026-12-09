@@ -112,6 +112,22 @@ test.describe("copilot ui — pin a card (call-screen-pin-card)", () => {
   });
 });
 
+test.describe("copilot ui — mixed card languages (call-screen-read-copilot-state)", () => {
+  test("UI — other path: a Russian, a German and an English card each carry their own language, so VoiceOver reads each in its voice", async ({ page }) => {
+    if (!FAKE) return; // the copilot is the fake world's here; qa's m4-copilot-loop.spec.ts proves the real core
+    const titles = ["Кто отвечает за ширину ящика?", "Wer ist für die Breite der Schublade zuständig?", "Who owns the drawer width?"];
+    await openCall(page, (w) => {
+      const numbered = w.cards.filter((c) => c.number !== null).slice(0, 3);
+      (["ru", "de", "en"] as const).forEach((code, i) => Object.assign(numbered[i]!, { lang: code, title: titles[i] }));
+    });
+    for (const [i, code] of (["ru", "de", "en"] as const).entries()) {
+      const card = cardsIn(page).nth(i);
+      await expect(card).toHaveAttribute("lang", code);
+      await expect(card).toContainText(titles[i]!);
+    }
+  });
+});
+
 test.describe("copilot ui — catch up and ask (call-screen-catch-up)", () => {
   test("UI — happy path: Catch Me Up sends copilot_catch_up once and the Catch-up card arrives on top", async ({ page }) => {
     if (!FAKE) return; // the copilot is the fake world\'s here; qa\'s m4-copilot-loop.spec.ts proves the real core
