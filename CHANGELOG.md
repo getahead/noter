@@ -1,5 +1,66 @@
 # Changelog
 
+## [0.32.0](https://github.com/getahead/noter/compare/v0.31.1...v0.32.0) (2026-12-09)
+
+
+### Features
+
+* **core:** add the metrics and metric_rollups tables ([#1431](https://github.com/getahead/noter/issues/1431)) ([8949a84](https://github.com/getahead/noter/commit/8949a841c1f4fe91e77629d3e426ccb2ab31d2ab))
+* **core:** mark mic-matched cards used and count card outcomes by kind, agent and call type ([#1372](https://github.com/getahead/noter/issues/1372)) ([1ff4e11](https://github.com/getahead/noter/commit/1ff4e11000a98e1ee626a0d8a63b279834238d24))
+* **core:** resolve a card's provenance by kind and prove the rank steps ([#1347](https://github.com/getahead/noter/issues/1347)) ([1e2d28a](https://github.com/getahead/noter/commit/1e2d28acfa3f11c15ceb156c1604ed5d86f168a7))
+* **core:** script open-panel answers in the harness so agent_skill_import can succeed ([#1357](https://github.com/getahead/noter/issues/1357)) ([ae71fde](https://github.com/getahead/noter/commit/ae71fde370617c7d89aa3f7fdf87527f6e564f52))
+* **core:** seed the shaman batch scenarios through a new harness.scenario control ([#1446](https://github.com/getahead/noter/issues/1446)) ([e13b5c8](https://github.com/getahead/noter/commit/e13b5c8789c537085a74289ac69c5e72294a0ec3))
+* **core:** show a catch-up card from the last lines while its summary is written ([#1345](https://github.com/getahead/noter/issues/1345)) ([dd2bddc](https://github.com/getahead/noter/commit/dd2bddcea25b825133903efef0294dea9bc9e500))
+* **core:** switch a call to local when the cloud key is refused and retry after ten minutes ([#1344](https://github.com/getahead/noter/issues/1344)) ([d7e51e7](https://github.com/getahead/noter/commit/d7e51e769ed0239236de70a737424a6039025535))
+* **core:** the evidence table, proposals_list and real proposals:counts ([#1433](https://github.com/getahead/noter/issues/1433)) ([a3a828d](https://github.com/getahead/noter/commit/a3a828d9680a14d7e6eaedb5deda4ff7f1fb586a))
+* **core:** the fused post-call council makes one request for all its roles ([#1382](https://github.com/getahead/noter/issues/1382)) ([ee235f3](https://github.com/getahead/noter/commit/ee235f341c8c5e6a98cc76c5477089156689fe81))
+* **core:** the rank path rule for late context cards and obsolete ask cards ([#1370](https://github.com/getahead/noter/issues/1370)) ([e8a9f5d](https://github.com/getahead/noter/commit/e8a9f5d47631320cd9f8ec52713713495ea4b427))
+* **core:** the storage move job with the stored media root and its checks ([#1379](https://github.com/getahead/noter/issues/1379)) ([79d09d0](https://github.com/getahead/noter/commit/79d09d06eab6afe59cebdf917403fb3a27a79896))
+* **desktop:** add the activity page that reads today's log, waiting proposals and failures ([#1429](https://github.com/getahead/noter/issues/1429)) ([9b41d02](https://github.com/getahead/noter/commit/9b41d0264e093d8437cc0cd764b5cbd6f4048e5f))
+* **desktop:** show the open panel for a skill import on the focused window ([#1411](https://github.com/getahead/noter/issues/1411)) ([3099a06](https://github.com/getahead/noter/commit/3099a066d930b23896f2b35729637b1e0eab09de))
+* freeze the Agents and Copilot command groups, storage_move and copilot:status ([#1425](https://github.com/getahead/noter/issues/1425)) ([6a1e7ad](https://github.com/getahead/noter/commit/6a1e7adaefea7bcb95882f97d0e27976474efbc8))
+* let the engine launcher move its data folder for the next engine ([#1366](https://github.com/getahead/noter/issues/1366)) ([4ea1d64](https://github.com/getahead/noter/commit/4ea1d64506e7aa9a71013889bf7f16d9e3967a4d))
+* log a failed post-call or regeneration run with the table a refused write meant ([#1390](https://github.com/getahead/noter/issues/1390)) ([65b93c7](https://github.com/getahead/noter/commit/65b93c7368434aed5cca5fd56a64454498c363b6))
+* **native:** add an open panel for choosing one file ([#1392](https://github.com/getahead/noter/issues/1392)) ([073ab81](https://github.com/getahead/noter/commit/073ab81159e21172e5e2294ad390742df8cbb8ea))
+* **protocol:** add the storage move job kind ([#1363](https://github.com/getahead/noter/issues/1363)) ([77bf53b](https://github.com/getahead/noter/commit/77bf53b6b5ac0ba1b795e5fd98e3b0dafe2f51ad))
+* the agent deep link, runtime undo marker and availability returns ([#1353](https://github.com/getahead/noter/issues/1353)) ([1fefd1e](https://github.com/getahead/noter/commit/1fefd1e022279e37789654730a0477847fa63831))
+* the job commands over the scheduler ([#1428](https://github.com/getahead/noter/issues/1428)) ([017b3b7](https://github.com/getahead/noter/commit/017b3b7d6523a9759bacea4f3cce889cdba59ea0))
+* the verified backup and integrity check jobs ([#1444](https://github.com/getahead/noter/issues/1444)) ([a71dcfe](https://github.com/getahead/noter/commit/a71dcfe2f4b323de9e8e976c0b400602310f01a5))
+* **ui:** add the council dod marker and the filtered-list and live Parallel shots ([#1397](https://github.com/getahead/noter/issues/1397)) ([f4d5567](https://github.com/getahead/noter/commit/f4d5567408e03ed4d74290fa9fc50b6cd4b2a556))
+* **ui:** close the agents flows with markers, tests and the row overflow fix ([#1364](https://github.com/getahead/noter/issues/1364)) ([0e391d8](https://github.com/getahead/noter/commit/0e391d8ca91412ad7a9c4ba48b9de7dd380cf68a))
+* **ui:** save budget shares as one set with one undo batch ([#1342](https://github.com/getahead/noter/issues/1342)) ([3ada913](https://github.com/getahead/noter/commit/3ada9131fe2f9d18806f90854406a0086f5624a4))
+* **ui:** skill versions, diff against built-in, file import and reset undo ([#1351](https://github.com/getahead/noter/issues/1351)) ([fd51986](https://github.com/getahead/noter/commit/fd519866d62108fe438b39196fa5b8fd33fa1a9e))
+* verified app and model updates that keep the working version on failure ([#1455](https://github.com/getahead/noter/issues/1455)) ([eafa73e](https://github.com/getahead/noter/commit/eafa73eda284dd095d3a5460743a8d8a1667a651))
+
+
+### Bug fixes
+
+* **core:** keep shown cards when the first topic vector arrives ([#1383](https://github.com/getahead/noter/issues/1383)) ([8bc63f4](https://github.com/getahead/noter/commit/8bc63f4553cd4006fcd02b156ee2927143283ca1))
+* **core:** preserve transcripts when interrupted calls expire ([#1341](https://github.com/getahead/noter/issues/1341)) ([51cf892](https://github.com/getahead/noter/commit/51cf892d53cffe10285dee0b2e4bce4b7afc9a6d))
+* **core:** register the global undo chord with the card keys during capture ([#1373](https://github.com/getahead/noter/issues/1373)) ([b4849e7](https://github.com/getahead/noter/commit/b4849e71c22a9ae36bb199d776f50ec0b1a09c00))
+* **core:** switch an agent off after a call when its cards were mostly dismissed ([#1407](https://github.com/getahead/noter/issues/1407)) ([adff6db](https://github.com/getahead/noter/commit/adff6dbd9d46fa8fea3095dba483d8271bb9d105))
+* **core:** the watched folder re-reads after a dropped-events notice ([#1409](https://github.com/getahead/noter/issues/1409)) ([0580625](https://github.com/getahead/noter/commit/05806252ddc938bee87a98bea613ab8afef2db71))
+* **deps:** bump five npm dependencies ([#1328](https://github.com/getahead/noter/issues/1328)) ([d8b7bd9](https://github.com/getahead/noter/commit/d8b7bd9774ee30b75dcaa310e28d70ab29511ae2))
+* **deps:** Bump zip from 9.8.1 to 9.9.0 in the cargo-minor group across 1 directory ([#1330](https://github.com/getahead/noter/issues/1330)) ([0d1f95d](https://github.com/getahead/noter/commit/0d1f95d14d942b09cf55e956ac69406c31d71edd))
+* **export:** preserve previous files and report missing audio ([#1422](https://github.com/getahead/noter/issues/1422)) ([b61fab3](https://github.com/getahead/noter/commit/b61fab39da62dc237ae8a327ceee66340b107653)), closes [#1335](https://github.com/getahead/noter/issues/1335) [#1339](https://github.com/getahead/noter/issues/1339)
+* keep resending a watched-folder sync until the closing run is reaped ([#1389](https://github.com/getahead/noter/issues/1389)) ([09f0e0c](https://github.com/getahead/noter/commit/09f0e0cebc2bf18e80bab0906ab86c03bd42149a))
+* let world_set hold card keys for another app through the real registration path ([#1426](https://github.com/getahead/noter/issues/1426)) ([ac20b7d](https://github.com/getahead/noter/commit/ac20b7dc9687007ddab177fb40a2485b1e40f64f))
+* merge a post-call section onto the row another writer inserted first instead of failing the run ([#1400](https://github.com/getahead/noter/issues/1400)) ([737fbc5](https://github.com/getahead/noter/commit/737fbc5a460363c817ca67d4513a344637a9d923))
+* never start a post-call and a regeneration of one call together ([#1402](https://github.com/getahead/noter/issues/1402)) ([4d128b6](https://github.com/getahead/noter/commit/4d128b6c5c42151f7f9b3fcf030d007089ca43b9))
+* the ask after a catch-up keeps an answer citing a line from before it ([#1367](https://github.com/getahead/noter/issues/1367)) ([0b94c4f](https://github.com/getahead/noter/commit/0b94c4f062e06fbb096478644e9a89ad515eed85))
+* the switched-off agent notice acknowledges once and undoes by change id ([#1343](https://github.com/getahead/noter/issues/1343)) ([4859458](https://github.com/getahead/noter/commit/4859458c73a6abe31130d987ab9ed18415df9471))
+* **today:** correct review sources and weekly due items ([#1430](https://github.com/getahead/noter/issues/1430)) ([2d98022](https://github.com/getahead/noter/commit/2d98022f33a960f135eb648e81478dc58677bad8)), closes [#1338](https://github.com/getahead/noter/issues/1338) [#1340](https://github.com/getahead/noter/issues/1340)
+* **today:** keep local sections when Calendar fails ([#1423](https://github.com/getahead/noter/issues/1423)) ([73e191b](https://github.com/getahead/noter/commit/73e191b3700baed19d0ac90807a74c683d0ec175)), closes [#1337](https://github.com/getahead/noter/issues/1337)
+* **ui:** keep the call page search field wide enough for its placeholder ([#1378](https://github.com/getahead/noter/issues/1378)) ([a56f479](https://github.com/getahead/noter/commit/a56f4795ab1fac162991129034a7f485ca07eec3))
+* **ui:** offer Open Settings under Runtime in the agent editor and tick the registry and skill DoD ([#1391](https://github.com/getahead/noter/issues/1391)) ([08da82e](https://github.com/getahead/noter/commit/08da82eef8aafc590a888aa08895643dfe917a79))
+* **ui:** show the Settings cap on the Agents council and close its flow and five ACs ([#1374](https://github.com/getahead/noter/issues/1374)) ([b33d591](https://github.com/getahead/noter/commit/b33d5910fdf3b16e22335b0dde0aaef04076613e))
+
+
+### Performance
+
+* the copilot_merge_rank scenario for the council merge and rank ([#1393](https://github.com/getahead/noter/issues/1393)) ([f839fb2](https://github.com/getahead/noter/commit/f839fb2fcb0110b70f2e3be8231f09a1b1271f99))
+* the copilot_tick_scripted scenario for one live tick end to end ([#1403](https://github.com/getahead/noter/issues/1403)) ([13e1c9f](https://github.com/getahead/noter/commit/13e1c9f52234b855e7103569e5a3d6a044211087))
+
 ## [0.31.1](https://github.com/getahead/noter/compare/v0.31.0...v0.31.1) (2026-12-03)
 
 
