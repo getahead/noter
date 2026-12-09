@@ -41,6 +41,7 @@ mod playback;
 mod postcall;
 mod privacy;
 mod profiles;
+mod proposals;
 mod recovery;
 mod retrieval;
 mod self_test;
@@ -466,6 +467,12 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "metrics and roll-ups",
         sql: include_str!("../migrations/0022_metrics.sql"),
     },
+    Migration {
+        owner: "noter-core",
+        version: 23,
+        name: "evidence",
+        sql: include_str!("../migrations/0023_evidence.sql"),
+    },
 ];
 
 impl Core {
@@ -602,7 +609,7 @@ impl Core {
             Some(binary) => llm.with_tool_host(Arc::new(mcp.host()), binary.clone()),
             None => llm,
         };
-        let (jobs, capture_guard) = jobs::build(store.clone(), &deps);
+        let (jobs, capture_guard) = jobs::build(store.clone(), &deps, this.clone());
         let core = Core {
             deps,
             store,
@@ -652,6 +659,7 @@ impl Core {
         core.start_hotkeys().map_err(BootError::Load)?;
         core.retry_audio_removals();
         core.seed_agents().map_err(BootError::Load)?;
+        core.load_proposal_counts();
         core.init_call_window();
         core.refresh_tray();
         Ok(core)
