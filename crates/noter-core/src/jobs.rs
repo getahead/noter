@@ -69,6 +69,7 @@ pub(crate) fn build(
         JobKind::Regeneration,
         JobKind::ModelDownload,
         JobKind::CliInstall,
+        JobKind::StorageMove,
     ] {
         scheduler.register(kind, Arc::new(NoOp));
     }
@@ -100,6 +101,7 @@ impl Core {
         );
         crate::postcall::register(self);
         crate::credentials::register(self);
+        crate::storage_move::register(self);
         crate::knowledge::register(self);
         crate::retrieval::register(self);
         if let Err(e) = self.recover_archive_files() {

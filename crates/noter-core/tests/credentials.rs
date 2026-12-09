@@ -1,5 +1,5 @@
 //! FEATURE cpt-noter-feature-core-credentials-privacy, slice 1: `api_key_remove`, the Privacy
-//! pane's `audit_list` and `audit_export`, the `storage_move` guard, `account_signin_prepare`
+//! pane's `audit_list` and `audit_export`, `account_signin_prepare`
 //! and `cli_install` on the scripted account CLI and the in-memory Keychain stand-in.
 
 use std::path::{Path, PathBuf};
@@ -524,25 +524,6 @@ async fn a_cancelled_save_panel_writes_nothing_and_a_bad_range_is_refused() {
         .await
         .unwrap_err();
     assert_eq!(err.code, ErrorCode::InvalidInput);
-}
-
-// ── storage_move ──────────────────────────────────────────────
-
-#[tokio::test]
-async fn storage_move_does_not_ship() {
-    let dir = tempfile::tempdir().unwrap();
-    let w = open(dir.path(), None);
-    let err = w
-        .core
-        .storage_move(
-            &settings(),
-            StorageMoveArgs {
-                path: Some("/Volumes/Big/noter".into()),
-            },
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(err.code, ErrorCode::NotImplemented);
 }
 
 // ── account_signin_prepare ────────────────────────────────────

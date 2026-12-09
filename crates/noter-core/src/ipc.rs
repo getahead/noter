@@ -1146,12 +1146,10 @@ impl CoreApi for Core {
     async fn storage_move(
         &self,
         _ctx: &CommandCtx,
-        _args: StorageMoveArgs,
+        args: StorageMoveArgs,
     ) -> Result<JobAccepted, CoreError> {
         // @cpt-begin:cpt-noter-flow-core-credentials-privacy-storage:p1:inst-storage-guard
-        // Q4: ADR-0004 unsandboxed the engine, so a move is now possible, but it stays a draft
-        // outside this milestone (TL-29).
-        Err(CoreError::new(ErrorCode::NotImplemented, "storage_move"))
+        self.start_storage_move(args).await
         // @cpt-end:cpt-noter-flow-core-credentials-privacy-storage:p1:inst-storage-guard
     }
 

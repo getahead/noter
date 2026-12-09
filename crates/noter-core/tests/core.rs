@@ -159,7 +159,8 @@ async fn the_scope_check_runs_before_the_core() {
         None,
     )
     .await;
-    assert_eq!(later.unwrap_err().code, ErrorCode::NotImplemented);
+    // A draft command is dispatched like any other: with no host panel the choice is cancelled.
+    assert_eq!(later.unwrap_err().code, ErrorCode::Cancelled);
 }
 
 #[tokio::test]
