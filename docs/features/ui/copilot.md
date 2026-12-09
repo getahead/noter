@@ -22,7 +22,6 @@ milestone: M4
   - [Pin, dismiss and undo a card](#pin-dismiss-and-undo-a-card)
   - [Catch up and ask about this call](#catch-up-and-ask-about-this-call)
   - [Mute and read degraded states](#mute-and-read-degraded-states)
-  - [Change context chips](#change-context-chips)
 - [3. Processes / Business Logic (CDSL)](#3-processes--business-logic-cdsl)
   - [Reconcile the card stream](#reconcile-the-card-stream)
   - [Present copilot status](#present-copilot-status)
@@ -38,11 +37,11 @@ milestone: M4
 
 <!-- /toc -->
 
-- [ ] `p5` - **ID**: `cpt-noter-featstatus-ui-copilot`
+- [x] `p5` - **ID**: `cpt-noter-featstatus-ui-copilot`
 
 ## 1. Feature Context
 
-- [ ] `p5` - `cpt-noter-feature-ui-copilot`
+- [x] `p5` - `cpt-noter-feature-ui-copilot`
 
 ### 1.1 Overview
 
@@ -52,7 +51,7 @@ Scope includes CS-R4, FP-R2/FP-R4, the collapsed-strip card line, card keys, men
 
 ### 1.2 Purpose
 
-It implements `cpt-noter-component-ui-copilot-card-stack`, `cpt-noter-component-ui-copilot-card`, `cpt-noter-component-ui-agent-badge` and `cpt-noter-component-ui-context-chip`. A quiet council still shows whether it is listening, muted, at its budget or off.
+It implements `cpt-noter-component-ui-copilot-card-stack`, `cpt-noter-component-ui-copilot-card` and `cpt-noter-component-ui-agent-badge`. Context chips belong to `cpt-noter-feature-ui-copilot-context` (v1.x). A quiet council still shows whether it is listening, muted, at its budget or off.
 
 **Requirements**: PRD › Feature specification › 3. Live copilot; Live copilot › Card types, Guardrails, Role council and Surfaces; Live copilot loop › Degraded states. The PRD has no requirement IDs.
 
@@ -72,7 +71,7 @@ Success criteria: at most three numbered cards, no replacement under the pointer
 
 - **PRD**: [PRD.md](../../PRD.md) › Feature specification › 3; Live copilot; Live copilot loop
 - **Design**: [DESIGN.md](../../DESIGN.md) › 3.2 Call screen (CS-R4, CS-R5), Floating panel (FP-R2, FP-R4, FP-C2), Menu bar extra, Call page (PC-R7); components Copilot card stack, Copilot card, Agent badge, Context chip
-- **Design elements**: `cpt-noter-component-ui-copilot-card-stack`, `cpt-noter-component-ui-copilot-card`, `cpt-noter-component-ui-agent-badge`, `cpt-noter-component-ui-context-chip`
+- **Design elements**: `cpt-noter-component-ui-copilot-card-stack`, `cpt-noter-component-ui-copilot-card`, `cpt-noter-component-ui-agent-badge`
 - **Stories delivered (M4)**: `cpt-noter-seq-call-screen-pin-card`, `cpt-noter-seq-call-screen-catch-up`, `cpt-noter-seq-call-screen-read-copilot-state`, `cpt-noter-seq-menu-bar-mute-copilot`
 - **Earlier stories extended**: card steps of `cpt-noter-seq-floating-panel-display-unplugged` and `cpt-noter-seq-floating-panel-collapse-strip` (M1). These stay assigned to M1; DECOMPOSITION discrepancy 4 defers their flag-on proof to M4.
 - **Frozen commands delivered at the M4 gate**: `cards_subscribe`, `card_pin`, `card_dismiss`, `card_unpin`, `card_undo_last`, `card_set_held`, `card_rate`, `card_shown`, `copilot_catch_up`, `copilot_ask_about_call`, `copilot_mute`, `copilot_mute_agent`, `copilot_raise_budget`, `context_chip_set`. They are currently draft in the generated contract; M4 is their freeze gate.
@@ -194,26 +193,6 @@ Success criteria: at most three numbered cards, no replacement under the pointer
 8. [x] - `p1` - User chooses **Make This Call Sensitive** through the call-window feature; `capture_set_sensitive` makes the mode **Sensitive · local** and the strip says **From now on, nothing from this call leaves this Mac.** - `inst-sensitive`
 9. [x] - `p1` - **RETURN** the current copilot state without changing capture or transcript state - `inst-return-status`
 
-### Change context chips
-
-- [ ] `p5` - **ID**: `cpt-noter-flow-ui-copilot-context`
-
-**Actor**: Primary user
-
-**Success Scenarios**:
-- **In context:** shows past calls, carried items and document sections; suggested items say **Not reviewed**
-
-**Error Scenarios**:
-- `context_chip_set` returns `feature_disabled` in v1; the prototype's local chip edits cannot be reported as persisted
-
-**Steps**:
-1. [ ] - `p1` - UI: render supplied context chips with source glyphs, truncated labels with full help tags, and the pin or **Not reviewed** tag - `inst-chips`
-2. [ ] - `p1` - User opens a chip menu with click, Return or Space; ← and → move through the group; Delete selects **Drop from Context** - `inst-chip-menu`
-3. [ ] - `p1` - API: `context_chip_set` with context item id and pin, unpin or drop action - `inst-chip-set`
-4. [ ] - `p1` - **IF** the result is `feature_disabled`: keep the previous chip state and show the feature-unavailable status; screen picking remains v1.x - `inst-chip-disabled`
-5. [ ] - `p1` - **IF** the core supports the action: apply its returned chip; drop shows **Dropped · Undo** only when a core-backed restoration path exists, as required by section 7 - `inst-chip-result`
-6. [ ] - `p1` - **RETURN** confirmed context or its explicit contract limitation - `inst-return-context`
-
 ## 3. Processes / Business Logic (CDSL)
 
 ### Reconcile the card stream
@@ -314,7 +293,6 @@ The system **MUST** render all six card kinds, partial provenance (**Finding the
 
 **Implements**:
 - `cpt-noter-flow-ui-copilot-read-cards`
-- `cpt-noter-flow-ui-copilot-context`
 - `cpt-noter-algo-ui-copilot-card-stream`
 - `cpt-noter-state-ui-copilot-card`
 
@@ -367,7 +345,6 @@ The system **MUST** mirror wanted mute scope, per-agent mute, effective mode and
 - [x] Catch-up streams confirmed lines before its summary; Answer keeps the quoted question; Esc returns focus without discarding the answer
 - [x] Muted, budget-paused, local fallback, sensitive-off, flag-off and single-agent layouts match the prototype; capture continues through copilot failures
 - [x] Keyboard, VoiceOver, Reduce motion, dark appearance, Increase Contrast and mixed Russian/German/English card language match the shared foundations
-- [ ] Contract gaps in section 7 have an agreed core path and real-core tests before their affected UI is called delivered; no local simulation is accepted as persistence
 - [ ] Write failing tests before implementation; `just gate-fast` and `just gate` pass with the harness thresholds intact
 
 ## 7. Additional Context

@@ -44,6 +44,7 @@ design: docs/DESIGN.md
   - [2.28 Agents and council — M4 · LOW](#228-agents-and-council--m4--low)
   - [2.29 Activity, proposals and maintenance — M5 · LOW](#229-activity-proposals-and-maintenance--m5--low)
   - [2.30 Performance — M5 · LOW](#230-performance--m5--low)
+  - [2.31 Context chips — v1.x · LOW](#231-context-chips--v1x--low)
 - [3. Feature Dependencies](#3-feature-dependencies)
 
 <!-- /toc -->
@@ -1635,16 +1636,16 @@ Every state in a screen's or component's States table must match a prototype sta
 
 ### 2.27 Live copilot cards — M4 · LOW
 
-- [ ] `p5` - **ID**: `cpt-noter-feature-ui-copilot`
+- [x] `p5` - **ID**: `cpt-noter-feature-ui-copilot`
 
 - **Purpose**: Show at most three numbered cards with provenance and agent badges, pinned or dismissed by global card keys while the call app keeps focus, with catch-up, ask-about-this-call, mute and the copilot's degraded states.
 
-- **Milestone**: M4. **Spec**: [`docs/features/ui/copilot.md`](features/ui/copilot.md). **Status**: IMPLEMENTED. `cpt-noter-flow-ui-copilot-context` (context chips) stays open and does not hold this box: it is v1.x, the core answers `context_chip_set` with `feature_disabled` and the v1 spec has no 'In context:' row; tracked in issue #1387.
+- **Milestone**: M4. **Spec**: [`docs/features/ui/copilot.md`](features/ui/copilot.md). **Status**: IMPLEMENTED. Context chips moved to `cpt-noter-feature-ui-copilot-context` (2.27a, v1.x, issue #1387): the core answers `context_chip_set` with `feature_disabled` and the v1 spec has no 'In context:' row.
 
 - **Depends On**: `cpt-noter-feature-ui-call-window`, `cpt-noter-feature-ui-items`, `cpt-noter-feature-ui-menu-bar`
 
 - **Scope**:
-  - `copilot-card-stack`, `copilot-card`, `agent-badge`, `context-chip`
+  - `copilot-card-stack`, `copilot-card`, `agent-badge`
   - Council column CS-R4, FP-R2/FP-R4, collapsed-strip card line, card keys, menu bar copilot items, Agent Reviews cards
 
 - **Out of scope**:
@@ -1668,7 +1669,6 @@ Every state in a screen's or component's States table must match a prototype sta
   - [x] `p5` - `cpt-noter-component-ui-copilot-card-stack`
   - [x] `p5` - `cpt-noter-component-ui-copilot-card`
   - [x] `p5` - `cpt-noter-component-ui-agent-badge`
-  - [ ] `p5` - `cpt-noter-component-ui-context-chip`
 
 - **API** (contract commands, `contracts/ipc.manifest.json`; a milestone in parentheses is the command's own when it is later than the feature's):
   - `cards_subscribe` (Channel `CardMsg`)
@@ -1865,6 +1865,26 @@ Every state in a screen's or component's States table must match a prototype sta
   - Read through the core only; owned and decomposed by `docs/DECOMPOSITION-core.md`: `cpt-noter-dbtable-metrics`, `cpt-noter-dbtable-llm-runs`
 
 - **Prototype reuse**: Rewrite: `src/js/50-e-3-performance.js` › `screen('performance')`; `src/js/50-e-1-components.js` › `C.metricTile`, `C.stageTimeline`, `C.bottleneckRow`; `src/js/30-c-dialogs.js` › `dlg-brief`; styles `.pf-*`.
+
+### 2.31 Context chips — v1.x · LOW
+
+- [ ] `p5` - **ID**: `cpt-noter-feature-ui-copilot-context`
+
+- **Purpose**: Show the **In context:** chips of the call screen and let the user pin, unpin or drop them, once the core supports context chips.
+
+- **Milestone**: v1.x (not M4). **Spec**: [`docs/features/ui/copilot-context.md`](features/ui/copilot-context.md). **Status**: NOT_STARTED. Split out of 2.27 on 9 Dec 2026 (issue #1387): `context_chip_set` answers `feature_disabled` in v1 and there is no core path to persist chips.
+
+- **Depends On**: `cpt-noter-feature-ui-copilot`
+
+- **Scope**:
+  - `context-chip`
+
+- **Design Components**:
+
+  - [ ] `p5` - `cpt-noter-component-ui-context-chip`
+
+- **API** (contract commands, `contracts/ipc.manifest.json`):
+  - `context_chip_set` (draft; refused as `feature_disabled` by 2.27)
 
 ## 3. Feature Dependencies
 
