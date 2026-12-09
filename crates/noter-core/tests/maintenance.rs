@@ -210,13 +210,17 @@ async fn an_unknown_job_is_not_found_and_job_update_is_refused_from_main() {
     .unwrap();
 }
 
+// A kind without a runner of its own: the real backup runner reports progress of its own.
 #[tokio::test(start_paused = true)]
 async fn run_now_returns_the_run_the_progress_events_describe() {
     let (core, events) = open(true).await;
-    core.job_update(&settings(), update("backup", None, Some(true)))
+    core.job_update(&settings(), update("re_derive", None, Some(true)))
         .await
         .unwrap();
-    let accepted = core.job_run_now(&settings(), run("backup")).await.unwrap();
+    let accepted = core
+        .job_run_now(&settings(), run("re_derive"))
+        .await
+        .unwrap();
     tokio::time::sleep(Duration::from_millis(10)).await;
     let runs: Vec<_> = progress(&events)
         .into_iter()
@@ -232,7 +236,7 @@ async fn run_now_returns_the_run_the_progress_events_describe() {
         ]
     );
     let list = core.jobs_list(&settings(), NoArgs {}).await.unwrap();
-    let last = row(&list, "backup").last_run.clone().unwrap();
+    let last = row(&list, "re_derive").last_run.clone().unwrap();
     assert_eq!(
         (last.id, last.status),
         (accepted.job_run_id, JobRunStatus::Succeeded)
