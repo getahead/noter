@@ -68,6 +68,7 @@ artifacts = [
   { path = "docs/features/ui/ask.md", kind = "FEATURE", traceability = "FULL" },
   { path = "docs/features/ui/call-page-outputs.md", kind = "FEATURE", traceability = "FULL" },
   { path = "docs/features/ui/copilot.md", kind = "FEATURE", traceability = "FULL" },
+  { path = "docs/features/ui/copilot-context.md", kind = "FEATURE", traceability = "FULL" },
   { path = "docs/features/ui/handoff.md", kind = "FEATURE", traceability = "FULL" },
   { path = "docs/features/ui/history-undo.md", kind = "FEATURE", traceability = "FULL" },
   { path = "docs/features/ui/items.md", kind = "FEATURE", traceability = "FULL" },
