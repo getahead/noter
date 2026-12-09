@@ -133,7 +133,7 @@ The contract-lane agents' process, not product code, so it carries no ID and no 
 
 **Steps**:
 1. [x] - `p1` - Check command, event and Channel names are unique and every group has at least one command - `inst-check-names`
-2. [x] - `p1` - Check stability per name: the Copilot, Agents and Performance groups, `storage_move` and `copilot:status` are draft; everything else is frozen - `inst-check-stability`
+2. [x] - `p1` - Check stability per name: the Copilot and Performance groups, `storage_move` and `copilot:status` are draft (the Agents group froze at the M4 freeze review); everything else is frozen - `inst-check-stability`
 3. [x] - `p1` - Check window scopes, including that the call window may not delete - `inst-check-scopes`
 4. [x] - `p1` - Check every `Option` field of an argument type has `#[serde(default)]` - `inst-check-serde-default`
 5. [x] - `p1` - Check `ErrorCode` is the closed list of DESIGN-core 3.3 and `DEFAULT_RETRYABLE` matches it - `inst-check-errors`
@@ -166,7 +166,7 @@ M0 judges what `contracts/ipc.manifest.json` records: a removed or renamed comma
 
 **States**: draft, frozen
 
-**Initial State**: draft for Copilot, Agents, Performance, `storage_move` and `copilot:status`; frozen for everything else
+**Initial State**: draft for Copilot, Agents, Performance, `storage_move` and `copilot:status`; frozen for everything else (Agents froze at the M4 freeze review, the rest follow their gates)
 
 **Transitions**:
 1. [x] - `p1` - **FROM** draft **TO** frozen **WHEN** the surface's milestone gate passes (Copilot and Agents at M4, Performance at M5) - `inst-st-freeze`

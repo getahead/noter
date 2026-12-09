@@ -3999,7 +3999,7 @@ export type WriterInfo = {
 // ───────────────────────── contract surface ─────────────────────────
 
 // @cpt-interface:cpt-noter-interface-ui-core-ipc:p1
-export const CONTRACT_VERSION = "2.44";
+export const CONTRACT_VERSION = "2.45";
 
 export type Result<T, E = CoreError> = { status: "ok"; data: T } | { status: "error"; error: E };
 
@@ -4114,21 +4114,21 @@ export const COMMANDS = {
   voice_profile_create: { group: "people", stability: "frozen", windows: ["main"], channel: false },
   voice_profile_delete: { group: "people", stability: "frozen", windows: ["main"], channel: false },
   voice_profile_rematch: { group: "people", stability: "frozen", windows: ["main"], channel: false },
-  agents_get: { group: "agents", stability: "draft", windows: ["main", "settings", "first-run"], channel: false },
-  agent_create: { group: "agents", stability: "draft", windows: ["main"], channel: false },
-  agent_update: { group: "agents", stability: "draft", windows: ["main"], channel: false },
-  agents_reorder: { group: "agents", stability: "draft", windows: ["main"], channel: false },
-  agents_set_shares: { group: "agents", stability: "draft", windows: ["main"], channel: false },
-  agent_remove: { group: "agents", stability: "draft", windows: ["main"], channel: false },
-  agent_skill_get: { group: "agents", stability: "draft", windows: ["main"], channel: false },
-  agent_skill_save: { group: "agents", stability: "draft", windows: ["main"], channel: false },
-  agent_skill_reset: { group: "agents", stability: "draft", windows: ["main"], channel: false },
-  agent_skill_versions: { group: "agents", stability: "draft", windows: ["main"], channel: false },
-  agent_skill_version_get: { group: "agents", stability: "draft", windows: ["main"], channel: false },
-  agent_skill_import: { group: "agents", stability: "draft", windows: ["main"], channel: false },
-  agent_switched_off_ack: { group: "agents", stability: "draft", windows: ["main"], channel: false },
-  council_set_mode: { group: "agents", stability: "draft", windows: ["main"], channel: false },
-  role_review_rate: { group: "agents", stability: "draft", windows: ["main"], channel: false },
+  agents_get: { group: "agents", stability: "frozen", windows: ["main", "settings", "first-run"], channel: false },
+  agent_create: { group: "agents", stability: "frozen", windows: ["main"], channel: false },
+  agent_update: { group: "agents", stability: "frozen", windows: ["main"], channel: false },
+  agents_reorder: { group: "agents", stability: "frozen", windows: ["main"], channel: false },
+  agents_set_shares: { group: "agents", stability: "frozen", windows: ["main"], channel: false },
+  agent_remove: { group: "agents", stability: "frozen", windows: ["main"], channel: false },
+  agent_skill_get: { group: "agents", stability: "frozen", windows: ["main"], channel: false },
+  agent_skill_save: { group: "agents", stability: "frozen", windows: ["main"], channel: false },
+  agent_skill_reset: { group: "agents", stability: "frozen", windows: ["main"], channel: false },
+  agent_skill_versions: { group: "agents", stability: "frozen", windows: ["main"], channel: false },
+  agent_skill_version_get: { group: "agents", stability: "frozen", windows: ["main"], channel: false },
+  agent_skill_import: { group: "agents", stability: "frozen", windows: ["main"], channel: false },
+  agent_switched_off_ack: { group: "agents", stability: "frozen", windows: ["main"], channel: false },
+  council_set_mode: { group: "agents", stability: "frozen", windows: ["main"], channel: false },
+  role_review_rate: { group: "agents", stability: "frozen", windows: ["main"], channel: false },
   settings_get: { group: "settings_and_credentials", stability: "frozen", windows: ["main", "settings", "first-run"], channel: false },
   settings_update: { group: "settings_and_credentials", stability: "frozen", windows: ["settings", "first-run"], channel: false },
   settings_unignore_app: { group: "settings_and_credentials", stability: "frozen", windows: ["settings"], channel: false },

@@ -511,32 +511,32 @@ commands! {
     voice_profile_delete(PersonIdArgs) -> VoiceProfileView [People, Frozen, Main];
     voice_profile_rematch(PersonIdArgs) -> VoiceRematch [People, Frozen, Main];
 
-    // ── Agents (draft until the council gate) ─────────────────────────────
-    agents_get(NoArgs) -> AgentsView [Agents, Draft, Main | Settings | FirstRun];
-    agent_create(AgentCreateArgs) -> AgentMutation [Agents, Draft, Main];
+    // ── Agents (frozen at the M4 freeze review; the Copilot group stays draft) ─────────────────────────────
+    agents_get(NoArgs) -> AgentsView [Agents, Frozen, Main | Settings | FirstRun];
+    agent_create(AgentCreateArgs) -> AgentMutation [Agents, Frozen, Main];
     /// Edit an agent, including its runtime choice (PM-58). Takes effect at the next tick.
-    agent_update(AgentUpdateArgs) -> AgentMutation [Agents, Draft, Main];
-    agents_reorder(AgentsReorderArgs) -> AgentsView [Agents, Draft, Main];
+    agent_update(AgentUpdateArgs) -> AgentMutation [Agents, Frozen, Main];
+    agents_reorder(AgentsReorderArgs) -> AgentsView [Agents, Frozen, Main];
     /// Saves several agents' budget shares, all or nothing: the total after the whole set must
     /// stay within 100 %, so lowering one share can make room for raising another.
-    agents_set_shares(AgentSharesArgs) -> AgentSharesMutation [Agents, Draft, Main];
+    agents_set_shares(AgentSharesArgs) -> AgentSharesMutation [Agents, Frozen, Main];
     /// Only added agents; built-in ones can be disabled, not removed.
-    agent_remove(AgentIdArgs) -> DeleteResult [Agents, Draft, Main];
-    agent_skill_get(AgentIdArgs) -> AgentSkill [Agents, Draft, Main];
-    agent_skill_save(AgentSkillSaveArgs) -> AgentSkill [Agents, Draft, Main];
-    agent_skill_reset(AgentIdArgs) -> AgentSkill [Agents, Draft, Main];
+    agent_remove(AgentIdArgs) -> DeleteResult [Agents, Frozen, Main];
+    agent_skill_get(AgentIdArgs) -> AgentSkill [Agents, Frozen, Main];
+    agent_skill_save(AgentSkillSaveArgs) -> AgentSkill [Agents, Frozen, Main];
+    agent_skill_reset(AgentIdArgs) -> AgentSkill [Agents, Frozen, Main];
     /// Newest first; the diff against built-in uses the newest `built_in` version.
-    agent_skill_versions(AgentIdArgs) -> AgentSkillVersions [Agents, Draft, Main];
-    agent_skill_version_get(AgentSkillVersionArgs) -> AgentSkillVersionBody [Agents, Draft, Main];
+    agent_skill_versions(AgentIdArgs) -> AgentSkillVersions [Agents, Frozen, Main];
+    agent_skill_version_get(AgentSkillVersionArgs) -> AgentSkillVersionBody [Agents, Frozen, Main];
     /// Choose File…: the core opens the native panel and stores the file as the current skill;
     /// closing the panel is `cancelled`.
-    agent_skill_import(AgentIdArgs) -> AgentSkill [Agents, Draft, Main];
+    agent_skill_import(AgentIdArgs) -> AgentSkill [Agents, Frozen, Main];
     /// The one-time notice was shown. Idempotent, not undoable; publishes the agent.
-    agent_switched_off_ack(AgentCallTypeArgs) -> AgentView [Agents, Draft, Main];
-    council_set_mode(CouncilModeArgs) -> AgentsView [Agents, Draft, Main];
+    agent_switched_off_ack(AgentCallTypeArgs) -> AgentView [Agents, Frozen, Main];
+    council_set_mode(CouncilModeArgs) -> AgentsView [Agents, Frozen, Main];
     /// The thumbs on an agent's review (Call page, Agent Reviews): a toggle, `null` clears. It
     /// counts in the agent's useful share with its card ratings. Not undoable.
-    role_review_rate(RoleReviewRateArgs) -> RoleReview [Agents, Draft, Main];
+    role_review_rate(RoleReviewRateArgs) -> RoleReview [Agents, Frozen, Main];
 
     // ── Settings and credentials ──────────────────────────────────────────
     settings_get(NoArgs) -> Settings [SettingsAndCredentials, Frozen, Main | Settings | FirstRun];

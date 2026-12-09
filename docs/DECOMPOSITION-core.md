@@ -1498,7 +1498,7 @@ This decomposition breaks `docs/DESIGN-core.md` (v0.4) into backend features: th
 - **Depends On**: `cpt-noter-feature-core-credentials-privacy`, `cpt-noter-feature-core-llm-gate`
 
 - **Scope**:
-  - Agent commands (draft until the M4 gate)
+  - Agent commands (frozen at the M4 freeze review)
   - Agent skills
   - Council mode
 

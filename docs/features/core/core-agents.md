@@ -57,7 +57,7 @@ Let the user add a specialist, choose where it runs and repair an unavailable ru
 **Principles**: None assigned by the decomposition; mutations use the existing single-writer and revision conventions.
 
 **Delivers**:
-- Commands frozen at the M4 gate (draft today): `agents_get`, `agent_create`, `agent_update`, `agents_reorder`, `agent_remove`, `agent_skill_get`, `agent_skill_save`, `agent_skill_reset`, `council_set_mode`.
+- Commands frozen at the M4 freeze review (all fifteen of the group): `agents_get`, `agent_create`, `agent_update`, `agents_reorder`, `agents_set_shares`, `agent_remove`, `agent_skill_get`, `agent_skill_save`, `agent_skill_reset`, `agent_skill_versions`, `agent_skill_version_get`, `agent_skill_import`, `agent_switched_off_ack`, `council_set_mode`, `role_review_rate`.
 - Events: `entity:changed` for changed agents.
 - DESIGN.md stories (M4): `cpt-noter-seq-agents-add-agent`, `cpt-noter-seq-agents-tune-council`.
 
@@ -83,7 +83,7 @@ Let the user add a specialist, choose where it runs and repair an unavailable ru
 - **Dependencies**: `cpt-noter-feature-core-credentials-privacy`, `cpt-noter-feature-core-llm-gate`
 - **Harness**: [HARNESS.md](../../HARNESS.md), `harness/milestones.toml` M4
 
-The contract is canonical. Skill save/reset return `AgentSkill`, without a change handle; reorder and council mode return `AgentsView`. Their changes still enter History. Since contract 2.41 the self-switch-off notice (`AgentStatus::SwitchedOff` with `agent_switched_off_ack`), Choose File (`agent_skill_import`) and the skill change handle are in the contract; the M4 freeze review of the remaining presentation details is `_team/m4/freeze-review-agents.md` (accepted, no shape changes).
+The contract is canonical. Skill save, reset and import return `AgentSkill` with a `change_id` for History's Undo; reorder and council mode return `AgentsView`, `agent_remove` returns `DeleteResult`, and their changes enter History without a handle on the result (a handle can be added later as an optional field). Since contract 2.41 there is a one-time self-switch-off notice (`AgentStatus.switched_off`, `agent_switched_off_ack`), a Choose File command (`agent_skill_import`, `cancelled` when the panel is closed) and the version commands (`agent_skill_versions`, `agent_skill_version_get`). The M4 freeze review (`_team/m4/freeze-review-agents.md`, 9 Dec 2026) accepted all fifteen shapes unchanged; `AgentStatus` stays one value (disabled, then the first switched-off call type, then paused) and a list can be added next to it later.
 
 Visual layout and contrast are not applicable here because the UI owns the editor. Server scaling, network retries and new authentication are not applicable because the registry is local and delegates runtime access to the existing router and credentials service. Configuration reads use one ordered registry snapshot, not one database query per agent; registry edits never wait for a model request. Diagnostic logs contain ids and error codes, not skill bodies or credentials.
 
@@ -301,7 +301,7 @@ The system **MUST** read, save and restore versioned role skills, report missing
 
 - [x] `p5` - **ID**: `cpt-noter-dod-core-agents-validation`
 
-The system **MUST** pass unit tests for share totals, revisions, ordering, built-in protection, file recovery, missing skills, effective council selection and runtime fixes; conformance for window scopes and all nine result shapes; and real-core E2E for both assigned M4 stories. The draft contract's unresolved presentation details **MUST** be reviewed at the M4 freeze. `just gate` passes.
+The system **MUST** pass unit tests for share totals, revisions, ordering, built-in protection, file recovery, missing skills, effective council selection and runtime fixes; conformance for window scopes and all fifteen result shapes; and real-core E2E for both assigned M4 stories. The draft contract's unresolved presentation details **MUST** be reviewed at the M4 freeze. `just gate` passes.
 
 **Implements**:
 - `cpt-noter-flow-core-agents-create`

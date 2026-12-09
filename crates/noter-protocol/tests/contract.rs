@@ -315,6 +315,21 @@ fn stability_per_name() {
         ("job_cancel", Stability::Frozen),
         ("handoff_cancel", Stability::Frozen),
         ("window_report_view", Stability::Frozen),
+        ("agents_get", Stability::Frozen),
+        ("agent_create", Stability::Frozen),
+        ("agent_update", Stability::Frozen),
+        ("agents_reorder", Stability::Frozen),
+        ("agents_set_shares", Stability::Frozen),
+        ("agent_remove", Stability::Frozen),
+        ("agent_skill_get", Stability::Frozen),
+        ("agent_skill_save", Stability::Frozen),
+        ("agent_skill_reset", Stability::Frozen),
+        ("agent_skill_versions", Stability::Frozen),
+        ("agent_skill_version_get", Stability::Frozen),
+        ("agent_skill_import", Stability::Frozen),
+        ("agent_switched_off_ack", Stability::Frozen),
+        ("council_set_mode", Stability::Frozen),
+        ("role_review_rate", Stability::Frozen),
     ] {
         assert_eq!(
             command(name)
@@ -430,13 +445,12 @@ fn channel_message_types_are_unique() {
 
 // @cpt-begin:cpt-noter-algo-core-contract-tests:p1:inst-check-stability
 #[test]
-fn draft_surfaces_are_exactly_copilot_agents_performance_and_storage_move() {
-    // Everything not named draft by DESIGN-core 4.1 is frozen.
+fn draft_surfaces_are_exactly_copilot_performance_and_storage_move() {
+    // Everything not named draft by DESIGN-core 4.1 is frozen; the Agents group froze at the M4
+    // freeze review (_team/m4/freeze-review-agents.md), the Copilot group waits for the latency gate.
     for c in COMMANDS {
-        let draft = matches!(
-            c.group,
-            CommandGroup::Copilot | CommandGroup::Agents | CommandGroup::Performance
-        ) || c.name == "storage_move";
+        let draft = matches!(c.group, CommandGroup::Copilot | CommandGroup::Performance)
+            || c.name == "storage_move";
         let want = if draft {
             Stability::Draft
         } else {

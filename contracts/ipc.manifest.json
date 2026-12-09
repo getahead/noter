@@ -1368,7 +1368,7 @@
       "group": "agents",
       "name": "agents_get",
       "result": "AgentsView",
-      "stability": "draft",
+      "stability": "frozen",
       "windows": [
         "main",
         "settings",
@@ -1382,7 +1382,7 @@
       "group": "agents",
       "name": "agent_create",
       "result": "AgentMutation",
-      "stability": "draft",
+      "stability": "frozen",
       "windows": [
         "main"
       ]
@@ -1394,7 +1394,7 @@
       "group": "agents",
       "name": "agent_update",
       "result": "AgentMutation",
-      "stability": "draft",
+      "stability": "frozen",
       "windows": [
         "main"
       ]
@@ -1406,7 +1406,7 @@
       "group": "agents",
       "name": "agents_reorder",
       "result": "AgentsView",
-      "stability": "draft",
+      "stability": "frozen",
       "windows": [
         "main"
       ]
@@ -1418,7 +1418,7 @@
       "group": "agents",
       "name": "agents_set_shares",
       "result": "AgentSharesMutation",
-      "stability": "draft",
+      "stability": "frozen",
       "windows": [
         "main"
       ]
@@ -1430,7 +1430,7 @@
       "group": "agents",
       "name": "agent_remove",
       "result": "DeleteResult",
-      "stability": "draft",
+      "stability": "frozen",
       "windows": [
         "main"
       ]
@@ -1442,7 +1442,7 @@
       "group": "agents",
       "name": "agent_skill_get",
       "result": "AgentSkill",
-      "stability": "draft",
+      "stability": "frozen",
       "windows": [
         "main"
       ]
@@ -1454,7 +1454,7 @@
       "group": "agents",
       "name": "agent_skill_save",
       "result": "AgentSkill",
-      "stability": "draft",
+      "stability": "frozen",
       "windows": [
         "main"
       ]
@@ -1466,7 +1466,7 @@
       "group": "agents",
       "name": "agent_skill_reset",
       "result": "AgentSkill",
-      "stability": "draft",
+      "stability": "frozen",
       "windows": [
         "main"
       ]
@@ -1478,7 +1478,7 @@
       "group": "agents",
       "name": "agent_skill_versions",
       "result": "AgentSkillVersions",
-      "stability": "draft",
+      "stability": "frozen",
       "windows": [
         "main"
       ]
@@ -1490,7 +1490,7 @@
       "group": "agents",
       "name": "agent_skill_version_get",
       "result": "AgentSkillVersionBody",
-      "stability": "draft",
+      "stability": "frozen",
       "windows": [
         "main"
       ]
@@ -1502,7 +1502,7 @@
       "group": "agents",
       "name": "agent_skill_import",
       "result": "AgentSkill",
-      "stability": "draft",
+      "stability": "frozen",
       "windows": [
         "main"
       ]
@@ -1514,7 +1514,7 @@
       "group": "agents",
       "name": "agent_switched_off_ack",
       "result": "AgentView",
-      "stability": "draft",
+      "stability": "frozen",
       "windows": [
         "main"
       ]
@@ -1526,7 +1526,7 @@
       "group": "agents",
       "name": "council_set_mode",
       "result": "AgentsView",
-      "stability": "draft",
+      "stability": "frozen",
       "windows": [
         "main"
       ]
@@ -1538,7 +1538,7 @@
       "group": "agents",
       "name": "role_review_rate",
       "result": "RoleReview",
-      "stability": "draft",
+      "stability": "frozen",
       "windows": [
         "main"
       ]
@@ -2383,7 +2383,7 @@
       ]
     }
   ],
-  "contract_version": "2.44",
+  "contract_version": "2.45",
   "default_retryable": [
     "not_ready",
     "internal",
