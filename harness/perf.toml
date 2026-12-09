@@ -120,3 +120,8 @@ modes = ["ir", "wall"]
 build = ["cargo", "build", "--release", "--quiet", "-p", "noter-core", "--example", "perf_copilot_merge_rank"]
 run = ["{target}/release/examples/perf_copilot_merge_rank"]
 modes = ["ir", "wall"]
+
+[scenarios.copilot_tick_scripted]
+build = ["cargo", "build", "--release", "--quiet", "-p", "noter-core", "--example", "perf_copilot_tick_scripted"]
+run = ["{target}/release/examples/perf_copilot_tick_scripted"]
+modes = ["ir", "wall"]

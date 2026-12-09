@@ -45,3 +45,7 @@ test = true
 [[example]]
 name = "perf_copilot_merge_rank"
 test = true
+
+[[example]]
+name = "perf_copilot_tick_scripted"
+test = true
