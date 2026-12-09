@@ -214,7 +214,7 @@ Every request that carries user text off the Mac goes through one egress gate in
 
 #### Degrade, never block capture
 
-- [ ] `p1` - **ID**: `cpt-noter-principle-core-degrade`
+- [x] `p1` - **ID**: `cpt-noter-principle-core-degrade`
 
 Capture and transcription keep running whatever else fails. Noter never refuses or gates a start on setup state, audio permissions or the self-test (owner decision O1): a silent channel is a degraded state, not a reason to refuse. Each failure becomes a typed degraded state that the UI shows where the function lives, and a rule that recovers or falls back to local. A late result is dropped, not shown.
 
@@ -638,7 +638,7 @@ Does not decode audio or run diarization (engine). Voice-profile embeddings are 
 
 #### Copilot loop
 
-- [ ] `p2` - **ID**: `cpt-noter-component-core-copilot`
+- [x] `p2` - **ID**: `cpt-noter-component-core-copilot`
 
 ##### Why this component exists
 

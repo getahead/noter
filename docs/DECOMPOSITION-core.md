@@ -1539,7 +1539,7 @@ This decomposition breaks `docs/DESIGN-core.md` (v0.4) into backend features: th
 
 ### 2.28 Copilot loop and cards - LOW
 
-- [ ] `p5` - **ID**: `cpt-noter-feature-core-copilot`
+- [x] `p5` - **ID**: `cpt-noter-feature-core-copilot`
 
 - **Milestone**: M4 · **Lane**: core · **Status**: NOT_STARTED. FEATURE spec: [features/core/core-copilot.md](features/core/core-copilot.md)
 
@@ -1562,7 +1562,7 @@ This decomposition breaks `docs/DESIGN-core.md` (v0.4) into backend features: th
 
 - **Design Principles Covered**:
 
-  - [ ] `p5` - `cpt-noter-principle-core-degrade`
+  - [x] `p5` - `cpt-noter-principle-core-degrade`
 
 - **Design Constraints Covered**:
 
@@ -1574,7 +1574,7 @@ This decomposition breaks `docs/DESIGN-core.md` (v0.4) into backend features: th
 
 - **Design Components**:
 
-  - [ ] `p5` - `cpt-noter-component-core-copilot`
+  - [x] `p5` - `cpt-noter-component-core-copilot`
 
 - **API**:
   - Commands (frozen unless noted in DESIGN-core 3.3): `cards_subscribe`, `card_pin`, `card_dismiss`, `card_unpin`, `card_undo_last`, `card_set_held`, `card_rate`, `card_shown`, `copilot_catch_up`, `copilot_ask_about_call`, `copilot_mute`, `copilot_mute_agent`, `copilot_raise_budget`, `context_chip_set`
