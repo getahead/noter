@@ -569,6 +569,8 @@ impl Core {
             self.on_card_shown(Arc::new(move |call, card, at| {
                 if let Some(core) = weak.upgrade() {
                     core.copilot_card_shown(call, card, at);
+                    // Outside the `live` lock: it reads and writes the database.
+                    core.metrics_card_shown(call, card.as_str(), at.0);
                 }
             }));
             self.spawn(async move { core.copilot_watch(generation).await });
@@ -1669,7 +1671,6 @@ impl Core {
         };
         // @cpt-begin:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-timeline
         self.tick_log("card_shown", card.as_str(), at.0, 0);
-        self.metrics_card_shown(call_id, card.as_str(), at.0);
         // @cpt-end:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-timeline
         if !live.shown {
             live.shown = true;
