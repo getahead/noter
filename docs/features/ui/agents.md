@@ -367,7 +367,7 @@ The system **MUST** load and save the role skill with its own revision, preserve
 - [x] Auto-disable notice appears once for its core change, the row keeps **Turn On**, and restoration does not globally enable an unrelated type or erase other settings
 - [x] Reorder works with drag, **Move Up/Down** and keyboard, with a full-order command and polite announcement; built-in removal is disabled
 - [x] Skill get, save and reset use the correct revision; conflicts preserve text; missing-file restore works; versions, diff, Choose File and reset Undo have resolved core paths before delivery
-- [ ] Wide, Medium and Narrow, German +30 %, Cyrillic, dark appearance, Increase Contrast and Reduce motion meet the shared foundations and the prototype's appearance
+- [x] Wide, Medium and Narrow, German +30 %, Cyrillic, dark appearance, Increase Contrast and Reduce motion meet the shared foundations and the prototype's appearance
 - [ ] Write failing tests before implementation; `just gate-fast` and `just gate` pass without lowered thresholds or edited screenshot baselines
 
 ## 7. Additional Context
