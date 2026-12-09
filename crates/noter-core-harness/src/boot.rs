@@ -67,6 +67,9 @@ pub struct Options {
     pub launch_world: Option<LaunchWorld>,
     /// Folder-panel answers (`NOTER_TEST_FOLDER_PANELS`): null cancels; exhaustion cancels.
     pub folder_panels: Option<VecDeque<Option<PathBuf>>>,
+    /// Open-panel answers (`NOTER_TEST_OPEN_PANELS`), shaped like the folder panels: the file a
+    /// skill import picks; null cancels; exhaustion cancels.
+    pub open_panels: Option<VecDeque<Option<PathBuf>>>,
     /// `--hotkey-conflict <shortcut>=<owner>`: the scripted host refuses one initial chord.
     pub hotkey_conflict: Option<(String, String)>,
     /// `NOTER_TEST_DATA_DIR`: open the core in this folder instead of a new temporary one, so a
@@ -103,6 +106,18 @@ impl Options {
                         Scripted::parse(&text).map_err(|e| format!("llm script {file}: {e}"))?;
                     options.llm_script = Some(script);
                 }
+                ("--open-panel", Some(answer)) => {
+                    // Repeatable: one scripted answer per open panel, in order.
+                    let path = match answer {
+                        "null" => None,
+                        p if std::path::Path::new(p).is_absolute() => Some(PathBuf::from(p)),
+                        p => return Err(format!("--open-panel {p}: the path must be absolute")),
+                    };
+                    options
+                        .open_panels
+                        .get_or_insert_with(VecDeque::new)
+                        .push_back(path);
+                }
                 ("--power", Some(source @ ("battery" | "ac"))) => {
                     options.battery = source == "battery";
                 }
@@ -115,7 +130,7 @@ impl Options {
                 }
                 _ => {
                     return Err(format!(
-                        "unknown arguments {args:?}; usage: noter-core-harness [--fixture world] [--clock fixed] [--power battery|ac] [--hotkey-conflict <shortcut>=<owner>] [--engine-script <file>] [--llm-script <file>]"
+                        "unknown arguments {args:?}; usage: noter-core-harness [--fixture world] [--clock fixed] [--power battery|ac] [--hotkey-conflict <shortcut>=<owner>] [--engine-script <file>] [--llm-script <file>] [--open-panel <absolute path|null>]..."
                     ));
                 }
             }
@@ -167,6 +182,14 @@ impl Options {
                 return Err("NOTER_TEST_FOLDER_PANELS: chosen paths must be absolute".into());
             }
             options.folder_panels = Some(answers);
+        }
+        if let Some(value) = var("NOTER_TEST_OPEN_PANELS") {
+            let answers: VecDeque<Option<PathBuf>> =
+                serde_json::from_str(&value).map_err(|e| format!("NOTER_TEST_OPEN_PANELS: {e}"))?;
+            if answers.iter().flatten().any(|path| !path.is_absolute()) {
+                return Err("NOTER_TEST_OPEN_PANELS: chosen paths must be absolute".into());
+            }
+            options.open_panels = Some(answers);
         }
         if let Some(dir) = var("NOTER_TEST_DATA_DIR") {
             let dir = PathBuf::from(dir);
@@ -469,6 +492,7 @@ impl Harness {
             cancel_next: AtomicBool::new(false),
             launch: Mutex::new(options.launch_world.unwrap_or_default()),
             folder_panels: Mutex::new(options.folder_panels),
+            open_panels: Mutex::new(options.open_panels),
             log: Mutex::new(json!({ "launches": [], "clipboard": [] })),
             probe_fails: Mutex::new(None),
         });
