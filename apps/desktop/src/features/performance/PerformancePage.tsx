@@ -12,7 +12,6 @@ import { scopeStatus, tileStatus, visibleBottlenecks } from "./model";
 
 const STATE: Record<BudgetLevelState, MsgKey> = { ok: "perf.state.ok", near: "perf.state.near", over: "perf.state.over", not_enough_data: "perf.state.not_enough_data" };
 
-// @cpt-dod:cpt-noter-dod-ui-performance-overview:p6
 // @cpt-component:cpt-noter-component-screen-performance:p6
 export function PerformancePage() {
   const bridge = useBridge();
