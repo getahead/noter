@@ -58,8 +58,9 @@ export function navRoute(target: NavTarget): Route | null {
       // @cpt-end:cpt-noter-flow-ui-ask-question:p1:inst-open
     case "today":
     case "activity":
-    case "performance":
       return { section: target.type, key: "root" };
+    case "performance":
+      return { section: "performance", key: target.call_id ? `call:${target.call_id}` : "root" };
     case "agents":
       return { section: "agents", key: target.agent_id ? `agent:${target.agent_id}` : "root" };
     case "call_page":

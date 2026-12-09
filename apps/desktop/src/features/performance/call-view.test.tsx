@@ -1,0 +1,50 @@
+import { renderToString } from "react-dom/server";
+import { beforeEach, describe, expect, it } from "vitest";
+
+import type { Bridge } from "../../app/bridge/bridge";
+import { BridgeProvider } from "../../app/bridge/context";
+import type { CallPerf } from "../../core/bindings";
+import { pageFor } from "../shell/pages";
+import { resetCall } from "./call-actions";
+import * as call from "./call-actions";
+import { callRoute } from "./call-model";
+import "./register";
+
+const perf = (o: Partial<CallPerf> = {}): CallPerf => ({
+  call: { id: "c1", title: "Weekly sync", started_at: Date.UTC(2026, 11, 1, 12), call_type: "planning" },
+  duration_ms: 25 * 60_000,
+  ticks: [
+    { tick_id: "t1", llm_run_id: null, at_ms: 61_000, trigger: "question", stages: [{ stage: "signals", ms: 180, budget_ms: 250, state: "ok" }], late: false, dropped: false, number: 1, total_ms: 1900 },
+    { tick_id: "t2", llm_run_id: null, at_ms: 122_000, trigger: "topic_change", stages: [{ stage: "first_token", ms: 2400, budget_ms: 2000, state: "over" }], late: true, dropped: true, number: 2, total_ms: 2400 },
+  ],
+  dropout_ms: 0, cost_usd: 0, tokens_in: 0, tokens_out: 0, ...o,
+});
+const render = (patch: Partial<call.CallState>) => {
+  resetCall();
+  Object.assign(call.callState(), { id: "c1", ...patch });
+  const route = callRoute("c1");
+  return renderToString(<BridgeProvider value={{} as Bridge}>{pageFor("performance", route).render(route)}</BridgeProvider>);
+};
+
+beforeEach(resetCall);
+
+describe("Call performance page (cpt-noter-flow-ui-performance-call)", () => {
+  it("shows the head, every tick with its total, stages, outcome and the footnote", () => {
+    const html = render({ read: "READY", perf: perf() });
+    for (const text of ["Call performance", "Weekly sync", "25 min", "Open Call", "Over budget only", "Tick 1 · 1:01 · question · 1.9 s", "Tick 2", "over budget", "first_token 2,400 ms of 2,000 ms", "Dropped", "Ticks with a card or a drop: 1"]) expect(html).toContain(text);
+  });
+  it("Over budget only keeps the late tick; with none late it says so and offers Show All Ticks", () => {
+    const html = render({ read: "READY", perf: perf(), lateOnly: true });
+    expect(html).toContain("Tick 2");
+    expect(html).not.toContain("Tick 1 ");
+    const none = render({ read: "READY", perf: perf({ ticks: [perf().ticks[0]!] }), lateOnly: true });
+    expect(none).toContain("No ticks over budget in this call");
+    expect(none).toContain("Show All Ticks");
+  });
+  it("a deleted call shows a safe message and no stale data; an error offers Try Again", () => {
+    const gone = render({ read: "NOT_FOUND", perf: null });
+    expect(gone).toContain("This call no longer exists.");
+    expect(gone).not.toContain("Weekly sync");
+    expect(render({ read: "ERROR", perf: null })).toContain("Try Again");
+  });
+});
