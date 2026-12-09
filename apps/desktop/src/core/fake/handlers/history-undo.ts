@@ -2,6 +2,24 @@ import { dayOf } from "../../../i18n/format";
 import * as Core from "../fake-core";
 import { coreError } from "../fake-core";
 import * as shared from "./shared";
+import type { ChangeRow, JobRunRow, ProposalDecision, ProposalRow } from "../../bindings";
+import type { World } from "../fake-core";
+
+function decideProposal(fake: Core.FakeCore, world: World, p: ProposalRow, decision: ProposalDecision) {
+  world.proposals = world.proposals.filter((x) => x.id !== p.id);
+  world.app.proposals.waiting = world.proposals.length;
+  let batch_id = p.batch_id;
+  if (decision !== "dismiss") {
+    batch_id = p.batch_id ?? shared.nextId(fake, "bat");
+    const accepted = decision === "accept";
+    const n = accepted ? Math.min(p.count, 200) : 1;
+    for (let i = 0; i < n; i++) shared.logChange(fake, world, { entity: p.target, summary: accepted ? p.title : `Rejected: ${p.title}`, reason: p.reason, undoable: accepted, batch_id });
+    const rows = world.changes.filter((c) => c.batch_id === batch_id);
+    rows.forEach((r) => (r.batch_size = rows.length));
+  }
+  const status = decision === "accept" ? ("applied" as const) : decision === "reject" ? ("rejected" as const) : ("dismissed" as never);
+  return { proposal: p, status, applied: decision === "accept" ? p.count : 0, batch_id };
+}
 
 export function historyHandlers(fake: Core.FakeCore): Core.Handlers {
   const newId = (prefix: string) => shared.nextId(fake, prefix);
@@ -13,7 +31,8 @@ export function historyHandlers(fake: Core.FakeCore): Core.Handlers {
       (c) =>
         (t.type === "all" || (t.type === "item" && c.entity.id === t.item_id) || (t.type === "call" && c.entity.id === t.call_id) || (t.type === "person" && c.entity.id === t.person_id)) &&
         (a.actor === "all" || (a.actor === "you" && c.actor.type === "you") || (a.actor === "jobs" && c.actor.type === "job") || (a.actor === "models" && c.actor.type === "model")) &&
-        (!a.job_id || (c.actor.type === "job" && c.actor.job_id === a.job_id)),
+        (!a.job_id || (c.actor.type === "job" && c.actor.job_id === a.job_id)) &&
+        (!a.batch_id || c.batch_id === a.batch_id),
     );
     return shared.pageRows(a.page, shared.historyRows(world, rows));
   },
@@ -29,7 +48,8 @@ export function historyHandlers(fake: Core.FakeCore): Core.Handlers {
     if (!undo.length) throw coreError("edited_later");
     undo.forEach((r) => Object.assign(r, { status: "undone", undoable: false, redoable: true }));
     shared.replayChanges(world, undo, "before", emit, fake);
-    return { undone: undo.reduce((n, r) => n + r.batch_size, 0), skipped_edited_later: open.length - undo.length };
+    const kept = open.filter((r) => !undo.includes(r));
+    return { undone: undo.reduce((n, r) => n + r.batch_size, 0), skipped_edited_later: kept.length, skipped_change_ids: kept.map((r) => r.id) };
   },
   // Redo by target, at any time, while the rows were not edited later; writes new change rows.
   change_redo: (a, { world, emit, fake }) => {
@@ -56,22 +76,25 @@ export function historyHandlers(fake: Core.FakeCore): Core.Handlers {
     redoable.forEach((r) => Object.assign(r, { status: "applied", undoable: true, redoable: false }));
     shared.replayChanges(world, redoable, "after", emit, fake);
     redoable.forEach((r) => shared.logChange(fake, world, { entity: r.entity, summary: `Redid: ${r.summary}`, field: r.field, before: r.before, after: r.after }));
-    return { undone: redoable.reduce((n, r) => n + r.batch_size, 0), skipped_edited_later: undone.length - redoable.length };
+    const kept = undone.filter((r) => !redoable.includes(r));
+    return { undone: redoable.reduce((n, r) => n + r.batch_size, 0), skipped_edited_later: kept.length, skipped_change_ids: kept.map((r) => r.id) };
   },
   proposals_list: (a, { world }) => {
     const rows = world.proposals.filter((p) => !a.kinds.length || a.kinds.includes(p.kind));
     return shared.pageRows(a.page, rows);
   },
+  // A decision removes the proposal from the list. Accept and Reject write History rows (one batch,
+  // `count` rows for an accept so Activity can say "Show 14 changes"); Dismiss writes none.
   proposal_decide: (a, { world, publish }) => {
     const p = world.proposals.find((x) => x.id === a.proposal_id);
     if (!p) throw coreError("not_found");
     shared.checkRev(p.rev, a.rev);
-    world.proposals = world.proposals.filter((x) => x.id !== p.id);
-    world.app.proposals.waiting = world.proposals.length;
+    const outcome = decideProposal(fake, world, p, a.decision);
     publish("proposals:counts");
-    return { proposal: p, status: a.decision === "accept" ? "applied" : "rejected", applied: a.decision === "accept" ? p.count : 0, batch_id: p.batch_id };
+    return outcome;
   },
-  proposal_always_for_term: (a, { world }) => {
+  // Saves the rule and accepts the proposal in one call (atomic): the term carries the outcome.
+  proposal_always_for_term: (a, { world, publish }) => {
     const p = world.proposals.find((x) => x.id === a.proposal_id);
     if (!p) throw coreError("not_found");
     if (!p.term) throw coreError("invalid_input", "not a term proposal", { type: "validation", field: "proposal_id", rule: "invalid_format" });
@@ -82,7 +105,9 @@ export function historyHandlers(fake: Core.FakeCore): Core.Handlers {
     }
     term.always_apply = a.always;
     term.rev += 1;
-    return term;
+    const accepted = decideProposal(fake, world, p, "accept");
+    publish("proposals:counts");
+    return { ...term, accepted };
   },
   // The scope is checked before the (absent) save panel, as the core does; a cancelled panel is `failNext(…, "cancelled")`.
   history_export: (a, { world }) => {
@@ -97,12 +122,26 @@ export function historyHandlers(fake: Core.FakeCore): Core.Handlers {
     }
     return { path: `~/Downloads/Noter log ${s.type}.${a.format === "json" ? "json" : "md"}`, files: 1 };
   },
-  activity_get: (a, { world }) => ({
-    day: a.day ?? dayOf(world.now, world.app.prefs),
-    needs_attention: world.jobs.jobs.flatMap((j) => (j.last_run?.status === "failed" ? [j.last_run] : [])),
-    proposals: world.proposals,
-    groups: [{ run: null, changes: world.changes.filter((c) => a.actor === "all" || (a.actor === "you") === (c.actor.type === "you")), total: world.changes.length }],
-  }),
+  // The day asked (local, `null` = today), the actor filter as History has it, a group per job run.
+  activity_get: (a, { world }) => {
+    const day = a.day ?? dayOf(world.now, world.app.prefs);
+    const kind = (c: ChangeRow) => (c.actor.type === "you" ? "you" : c.actor.type === "job" ? "jobs" : "models");
+    const rows = world.changes.filter((c) => dayOf(c.at, world.app.prefs) === day && (a.actor === "all" || kind(c) === a.actor));
+    const groups: { run: JobRunRow | null; changes: ChangeRow[]; total: number }[] = [];
+    for (const c of rows) {
+      const jobId = c.actor.type === "job" ? c.actor.job_id : null;
+      const group = groups.find((g) => (g.run?.job_id ?? null) === jobId && (jobId !== null || g.changes[0]!.actor.type === c.actor.type));
+      if (group) group.changes.push(c);
+      else groups.push({ run: jobId ? (world.jobs.jobs.find((j) => j.id === jobId)?.last_run ?? null) : null, changes: [c], total: 0 });
+    }
+    groups.forEach((g) => (g.total = g.changes.length));
+    return {
+      day,
+      needs_attention: world.jobs.jobs.flatMap((j) => (j.last_run?.status === "failed" ? [{ ...j.last_run, source_id: j.kind === "source_sync" ? (world.sources.sources[0]?.id ?? null) : null }] : [])),
+      proposals: world.proposals,
+      groups,
+    };
+  },
 
   };
 }

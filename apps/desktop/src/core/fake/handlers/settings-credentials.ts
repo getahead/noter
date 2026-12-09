@@ -349,12 +349,23 @@ export function settingsHandlers(fake: Core.FakeCore): Core.Handlers {
     j.running = true;
     j.last_run = run;
     emit("jobs:progress", { run });
-    fake.later(1000, () => {
-      if (!j.running) return;
-      j.running = false;
-      j.last_run = { ...run, status: "succeeded", finished_at: shared.now(), progress: 1 };
-      emit("jobs:progress", { run: j.last_run });
-    });
+    // Quarter steps; a live call pauses the run (post-call analysis excepted) and it goes on when the call ends.
+    const step = () => {
+      if (!j.running || j.last_run?.id !== run.id) return;
+      const paused = j.kind !== "post_call" && shared.live(world.app.capture);
+      const progress = Math.min(1, (j.last_run.progress ?? 0) + (paused ? 0 : 0.25));
+      const status = paused ? ("paused" as const) : progress >= 1 ? ("succeeded" as const) : ("running" as const);
+      if (status === "succeeded") {
+        j.running = false;
+        if (j.kind === "metrics_roll_up") world.performance.roll_up_failed = false;
+      }
+      if (status !== j.last_run.status || progress !== j.last_run.progress) {
+        j.last_run = { ...j.last_run, status, progress, finished_at: status === "succeeded" ? shared.now() : null };
+        emit("jobs:progress", { run: j.last_run });
+      }
+      if (j.running) fake.later(250, step);
+    };
+    fake.later(250, step);
     return { job_run_id: run.id };
   },
   job_cancel: (a, { world, emit }) => {
