@@ -12,7 +12,10 @@ use std::sync::Arc;
 use std::time::Duration;
 use test_support::FixedClock;
 
-use noter_core::{Core, CoreDeps};
+use noter_core::{
+    BoxFuture, BundleFile, BundleSpec, ChunkSink, Core, CoreDeps, EnvironmentReading, FetchError,
+    ModelSource, NativeServices,
+};
 use noter_engine_client::scripted::ScriptedEngine;
 use noter_engine_client::EngineLauncher;
 use noter_protocol::ipc::{Caller, CommandCtx, CoreApi};
@@ -204,4 +207,143 @@ async fn a_failed_copy_keeps_the_old_path_and_removes_what_it_copied() {
     );
     assert_eq!(w.engine.container(), Some(old.path().to_path_buf()));
     assert_eq!(stored_path(&w).await, "~/Library/Application Support/Noter");
+}
+
+/// A machine with plenty of free disk, so a download can start.
+struct Roomy;
+
+impl NativeServices for Roomy {
+    fn permission(&self, _: PermissionKind) -> PermissionState {
+        PermissionState::NotAsked
+    }
+    fn request_permission(&self, _: PermissionKind) -> BoxFuture<'_, PermissionState> {
+        Box::pin(async { PermissionState::NotAsked })
+    }
+    fn environment(&self) -> EnvironmentReading {
+        EnvironmentReading {
+            disk_free_mb: 90_000,
+            ..EnvironmentReading::default()
+        }
+    }
+    fn set_login_item(&self, _: bool) -> Result<(), CoreError> {
+        Ok(())
+    }
+}
+
+/// A model source whose one fetch waits until `release` is set, so a download stays running.
+struct Held {
+    release: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl ModelSource for Held {
+    fn manifest(&self) -> Vec<BundleSpec> {
+        vec![BundleSpec {
+            name: "whisper-turbo".into(),
+            files: vec![BundleFile {
+                path: "model.bin".into(),
+                url: "https://huggingface.co/whisper-turbo/model.bin".into(),
+                size_bytes: 8,
+                sha256: "0".repeat(64),
+            }],
+            required_for_capture: true,
+        }]
+    }
+    fn fetch<'a>(
+        &'a self,
+        _: &'a BundleFile,
+        _: u64,
+        _: ChunkSink<'a>,
+    ) -> BoxFuture<'a, Result<(), FetchError>> {
+        Box::pin(async move {
+            while !self.release.load(std::sync::atomic::Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            Err(FetchError::Offline)
+        })
+    }
+}
+
+/// What a refused switch must leave: the old copy and path, the engine at the old root, and
+/// nothing at the destination.
+async fn assert_move_undone(w: &World, old: &Path, target: &Path) {
+    assert!(
+        old.join("audio/call_1/mic.m4a").is_file(),
+        "the source is intact"
+    );
+    assert!(!target.join("audio").exists(), "the copy is removed");
+    assert_eq!(w.engine.container(), Some(old.to_path_buf()));
+    assert_eq!(stored_path(w).await, "~/Library/Application Support/Noter");
+}
+
+#[tokio::test]
+async fn a_refused_settings_write_puts_the_media_root_back_and_removes_the_copy() {
+    let data = tempfile::tempdir().unwrap();
+    let (old, new) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    put(old.path(), "audio/call_1/mic.m4a", b"recording");
+    let w = open(data.path(), old.path());
+    noter_db::rusqlite::Connection::open(data.path().join("noter.db"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER no_general BEFORE INSERT ON settings WHEN NEW.key = 'general' \
+             BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+        )
+        .unwrap();
+    let target = new.path().join("Noter");
+
+    let accepted = move_to(&w, &target).await.unwrap();
+
+    assert_eq!(
+        finished(&w, &accepted.job_run_id).await,
+        JobRunStatus::Failed
+    );
+    assert_move_undone(&w, old.path(), &target).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_running_model_download_refuses_the_switch_and_the_move_is_undone() {
+    let data = tempfile::tempdir().unwrap();
+    let (old, new) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    put(old.path(), "audio/call_1/mic.m4a", b"recording");
+    let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let engine = ScriptedEngine::new().with_container(old.path());
+    let deps = CoreDeps {
+        models_dir: Some(old.path().join("models")),
+        native: Arc::new(Roomy),
+        models: Arc::new(Held {
+            release: release.clone(),
+        }),
+        engine: Arc::new(engine.clone()),
+        ..CoreDeps::new(
+            Arc::new(FixedClock::at(1_790_000_000_000)),
+            Arc::new(Events::default()),
+        )
+    };
+    let core = Arc::new(Core::open(data.path(), deps).expect("core opens"));
+    core.start_first_run();
+    let w = World { core, engine };
+    let first_run = CommandCtx {
+        caller: Caller::Window {
+            label: WindowLabel::FirstRun,
+        },
+    };
+    w.core
+        .models_download(
+            &first_run,
+            ModelsDownloadArgs {
+                action: DownloadAction::Start,
+                bundles: None,
+            },
+        )
+        .await
+        .unwrap();
+    let target = new.path().join("Noter");
+
+    let accepted = move_to(&w, &target).await.unwrap();
+
+    assert_eq!(
+        finished(&w, &accepted.job_run_id).await,
+        JobRunStatus::Failed
+    );
+    assert_move_undone(&w, old.path(), &target).await;
+    release.store(true, std::sync::atomic::Ordering::SeqCst);
 }

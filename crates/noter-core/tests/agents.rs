@@ -1208,8 +1208,8 @@ async fn the_registry_is_read_from_main_settings_and_first_run_and_changed_from_
     assert!(created["change_id"].is_string());
 }
 
-/// Runs the post-call job of `call` and returns its role reviews.
-async fn post_call_reviews(w: &World, call: &str) -> Vec<RoleReview> {
+/// Runs the post-call job of `call` and returns its last section (the role reviews).
+async fn post_call_last_section(w: &World, call: &str) -> OutputSection {
     postcall_common::seed_live_call(&w.core, call, 3, 1_790_000_000_000, None);
     let req = noter_core::Request::for_call(
         JobKind::PostCall,
@@ -1235,7 +1235,11 @@ async fn post_call_reviews(w: &World, call: &str) -> Vec<RoleReview> {
         )
         .await
         .unwrap();
-    outputs.sections.last().unwrap().reviews.clone()
+    outputs.sections.last().unwrap().clone()
+}
+
+async fn post_call_reviews(w: &World, call: &str) -> Vec<RoleReview> {
+    post_call_last_section(w, call).await.reviews
 }
 
 fn received(w: &World, skill: &str) -> usize {
@@ -1420,4 +1424,73 @@ async fn after_a_call_each_eligible_agent_writes_its_role_review_last() {
         .await
         .unwrap_err();
     assert_eq!(not_review.code, ErrorCode::NotFound);
+}
+
+/// Council agents on a signed-in ChatGPT account, the council fused for post-call reviews.
+async fn fused_council(w: &World, local: &[&str]) {
+    testing::set_copilot_flag(&w.core, true);
+    sign_in(w, AccountProvider::Chatgpt).await;
+    for agent in ["agt_teamlead", "agt_pm", "agt_architect"] {
+        let runtime = if local.contains(&agent) {
+            RuntimeChoice::Local
+        } else {
+            RuntimeChoice::ChatgptAccount
+        };
+        let patch = AgentPatch {
+            runtime: Some(runtime),
+            ..AgentPatch::default()
+        };
+        update(w, agent, patch).await.unwrap();
+    }
+    let set = CouncilModeArgs {
+        call_type: ct("planning"),
+        live: CouncilMode::Off,
+        post_call: CouncilMode::Fused,
+    };
+    w.core.council_set_mode(&main(), set).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_fused_review_naming_the_wrong_roles_fails_the_section_as_output_invalid() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = open(dir.path());
+    fused_council(&w, &[]).await;
+    // A bad answer gets a repair retry and a simpler fallback; all three are as wrong.
+    for _ in 0..3 {
+        w.llm
+            .answer_next(json!({
+                "on": "role-reviews-fused",
+                "output": {"reviews": [
+                    {"agent": "agt_ghost", "review_md": "x", "evidence_segment_ids": []}
+                ]}
+            }))
+            .unwrap();
+    }
+
+    let last = post_call_last_section(&w, "call_bad").await;
+
+    // The job settles the section state away, so the failure is read from its progress event.
+    let failed = (w.events.snapshot().into_iter())
+        .filter(|(name, _)| *name == event_names::OUTPUTS_PROGRESS)
+        .map(|(_, payload)| payload)
+        .find(|p| p["section"] == "role_reviews" && p["state"].to_string().contains("failed"))
+        .expect("the role reviews section reports a failure");
+    assert!(failed.to_string().contains("output_invalid"), "{failed}");
+    assert!(last.reviews.is_empty(), "no review is kept");
+}
+
+#[tokio::test]
+async fn one_local_agent_sends_the_whole_fused_request_to_the_local_runtime() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = open(dir.path());
+    fused_council(&w, &["agt_architect"]).await;
+
+    let reviews = post_call_reviews(&w, "call_loc").await;
+
+    let fused: Vec<_> = (w.llm.received().into_iter())
+        .filter(|r| r.skill == "role-reviews-fused")
+        .collect();
+    assert_eq!(fused.len(), 1);
+    assert_eq!(fused[0].runtime, RuntimeChoice::Local);
+    assert!(!reviews.is_empty());
 }
