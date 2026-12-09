@@ -14,12 +14,11 @@ import { Icon } from "../../ui/icons";
 import { Badge } from "../../ui/primitives/badge";
 import { PushButton } from "../../ui/primitives/push-button";
 import { SegmentedControl } from "../../ui/primitives/segmented-control";
-import { announceSwitchedOff, openAgent, applyAgent, applyFix, callTypeLabel, cancelShareSave, edit, editShare, loadAgents, removeAgent, reorder, select, setAgents, setEnabled, setMode, setRunsOn, toggleFilter, turnOn, undoSwitchOff, useAgents } from "./actions";
+import { announceSwitchedOff, ensureSettings, openAgent, applyAgent, applyFix, callTypeLabel, cancelShareSave, edit, editShare, loadAgents, removeAgent, reorder, select, setAgents, setEnabled, setMode, setRunsOn, toggleFilter, turnOn, undoSwitchOff, useAgents } from "./actions";
 import { AgentEditor } from "./AgentEditor";
 import { AgentRow, rowId } from "./AgentRow";
 import { CouncilPane } from "./CouncilPane";
 import { COUNCIL, dropped, groups, moved } from "./model";
-import { loadSettings } from "../settings/actions";
 import { SkillView } from "./SkillView";
 import "./agents.css";
 
@@ -37,13 +36,7 @@ function useRefresh(bridge: Bridge) {
   useEffect(() => void loadAgents(bridge), [bridge, ids, accounts, settings, capture]);
   // @cpt-end:cpt-noter-flow-ui-agents-runtime:p1:inst-availability
   useEffect(() => Object.values(agents).forEach(applyAgent), [agents]);
-  // Budget per call shows Settings' cap: the window holds it only after settings_get, which this page asks for once
-  const asked = useRef(false);
-  useEffect(() => {
-    if (asked.current || settings) return;
-    asked.current = true;
-    void loadSettings(bridge);
-  }, [bridge, settings]);
+  useEffect(() => ensureSettings(bridge, settings), [bridge, settings]);
 }
 
 // @cpt-component:cpt-noter-component-screen-agents:p1
