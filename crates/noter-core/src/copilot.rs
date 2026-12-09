@@ -956,6 +956,10 @@ impl Core {
             self.refresh_call_type(live);
             live.call_id.clone()
         };
+        // @cpt-begin:cpt-noter-algo-core-metrics-performance-record:p1:inst-record-tick
+        let mut trace = crate::metrics::TickTrace::new(self, call_id.clone(), &tick_id);
+        let retrieval_from = trace.now();
+        // @cpt-end:cpt-noter-algo-core-metrics-performance-record:p1:inst-record-tick
         self.copilot_reload_council(generation);
         // The cards on screen, so the council does not repeat them (read outside `live`).
         let shown = self.visible_cards(&call_id).unwrap_or_default();
@@ -969,6 +973,8 @@ impl Core {
             }
         };
         let carried = carry.map(|call| self.carried_facts(&call));
+        trace.stage_since("retrieval", retrieval_from);
+        let signals_from = trace.now();
         // @cpt-begin:cpt-noter-algo-core-copilot-tick:p1:inst-tick-claim
         let prep = {
             let mut slot = lock(&self.copilot.live);
@@ -981,6 +987,7 @@ impl Core {
             }
             if self.copilot_guard(live, &council).is_some() {
                 self.tick_log("tick_skipped", &tick_id, trigger_at_ms, 0);
+                trace.outcome("skipped");
                 return;
             }
             live.last_tick_ms = self.deps.clock.now().0;
@@ -988,6 +995,7 @@ impl Core {
             self.tick_prep(live, &council, batch, &shown)
         };
         // @cpt-end:cpt-noter-algo-core-copilot-tick:p1:inst-tick-claim
+        trace.stage_since("signals", signals_from);
         let people: Vec<String> = self
             .present(&prep.call_id)
             .into_iter()
@@ -1005,6 +1013,7 @@ impl Core {
         };
         let Ok(rx) = self.run_privacy(vec![prep.call_id.clone()]) else {
             self.tick_log("tick_failed", &tick_id, trigger_at_ms, 0);
+            trace.outcome("failed");
             return;
         };
         // @cpt-begin:cpt-noter-algo-core-copilot-tick:p1:inst-tick-run
@@ -1088,6 +1097,26 @@ impl Core {
             }
         };
         // @cpt-end:cpt-noter-algo-core-copilot-tick:p1:inst-tick-run
+        // A run's first token is a stage of its own; a run that failed has none.
+        for (only, outcome) in &outcomes {
+            match outcome {
+                Ok(done) => {
+                    if let Some(first) = done.provenance.first_token_ms {
+                        let agent = only.as_ref().map(|a| a.as_str());
+                        trace.stage(
+                            "first_token",
+                            first as f64,
+                            Some(done.provenance.llm_run_id.as_str()),
+                            agent,
+                        );
+                    }
+                }
+                Err(Failure::Cancelled) => trace.outcome("cancelled"),
+                Err(_) => trace.outcome("failed"),
+            }
+        }
+        let ran_ok = outcomes.iter().any(|(_, o)| o.is_ok());
+        let validation_from = trace.now();
         let ran = Ran {
             tick_id,
             trigger_at_ms,
@@ -1098,8 +1127,11 @@ impl Core {
         let Some((call_id, tick, mut candidates, cloud)) =
             self.tick_done(generation, batch, prep, ran)
         else {
+            trace.outcome("dropped");
             return;
         };
+        trace.stage_since("validation", validation_from);
+        let merge_from = trace.now();
         // Outside every lock: embeddings for the near-duplicate merge, then the card half.
         // @cpt-begin:cpt-noter-algo-core-copilot-tick:p1:inst-tick-candidates
         for c in &mut candidates {
@@ -1111,6 +1143,7 @@ impl Core {
             let capture = self.capture.lock().await;
             if self.capture_now().sensitive {
                 self.tick_log("suppressed_sensitive", &tick.tick_id, tick.trigger_at.0, 0);
+                trace.outcome("dropped");
                 return;
             }
             Some(capture)
@@ -1118,15 +1151,28 @@ impl Core {
             None
         };
         match self.admit_cards(&call_id, &tick, candidates) {
-            Ok(done) => self.tick_log(
-                "admitted",
-                &tick.tick_id,
-                tick.trigger_at.0,
-                done.admitted.len(),
-            ),
-            Err(e) => self.log(crate::object(json!({
-                "level": "error", "module": "copilot", "code": e.code, "id": tick.tick_id
-            }))),
+            Ok(done) => {
+                trace.stage_since("merge", merge_from);
+                let late = done
+                    .dropped
+                    .iter()
+                    .any(|d| d.1 == crate::cards::DropReason::Late);
+                if ran_ok {
+                    trace.outcome(if late { "late" } else { "complete" });
+                }
+                self.tick_log(
+                    "admitted",
+                    &tick.tick_id,
+                    tick.trigger_at.0,
+                    done.admitted.len(),
+                )
+            }
+            Err(e) => {
+                trace.outcome("failed");
+                self.log(crate::object(json!({
+                    "level": "error", "module": "copilot", "code": e.code, "id": tick.tick_id
+                })))
+            }
         }
         // @cpt-end:cpt-noter-algo-core-copilot-tick:p1:inst-tick-candidates
     }
@@ -1623,6 +1669,7 @@ impl Core {
         };
         // @cpt-begin:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-timeline
         self.tick_log("card_shown", card.as_str(), at.0, 0);
+        self.metrics_card_shown(call_id, card.as_str(), at.0);
         // @cpt-end:cpt-noter-algo-core-copilot-degrade:p1:inst-degrade-timeline
         if !live.shown {
             live.shown = true;

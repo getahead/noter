@@ -446,3 +446,13 @@ pub fn copilot_clock_moved(core: &Core) {
 pub fn copilot_signal(core: &Core) -> Result<(), CoreError> {
     core.copilot_signal()
 }
+
+/// Writes the call's dropout total as the call's end does.
+pub fn record_dropouts(core: &Core, call: &noter_protocol::CallId) -> Result<(), CoreError> {
+    core.record_dropouts(call)
+}
+
+/// Footprint samplers still alive.
+pub fn samplers_running(core: &Core) -> usize {
+    core.samplers_running()
+}
