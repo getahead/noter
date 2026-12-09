@@ -17,7 +17,8 @@ fn the_mac_reads_the_environment_of_the_storage_volume() {
 
 #[test]
 fn native_service_payloads_are_shared_through_the_protocol() {
-    let reading: noter_protocol::model::EnvironmentReading = noter_core::EnvironmentReading::default();
+    let reading: noter_protocol::model::EnvironmentReading =
+        noter_core::EnvironmentReading::default();
     let _: noter_native::Reading = reading;
     let request = noter_core::LaunchRequest {
         target: noter_protocol::model::HandoffTarget::Codex,
@@ -139,6 +140,39 @@ fn the_save_panel_is_shown_off_the_async_runtime_with_the_kind_asked() {
     // Never on the thread that awaits: the main thread may be waiting on the runtime (#233).
     assert_ne!(*file_thread, me);
     assert_ne!(*dir_thread, me);
+}
+
+static OPENED: Mutex<Vec<(noter_native::OpenRequest, ThreadId)>> = Mutex::new(Vec::new());
+
+fn picks(req: &noter_native::OpenRequest) -> Option<PathBuf> {
+    OPENED
+        .lock()
+        .unwrap()
+        .push((req.clone(), std::thread::current().id()));
+    Some(PathBuf::from("/Users/me/skill.md"))
+}
+
+fn declines(_: &noter_native::OpenRequest) -> Option<PathBuf> {
+    None
+}
+
+#[test]
+fn the_open_panel_is_shown_off_the_async_runtime_and_a_cancel_answers_no_path() {
+    let ops = MacOps::with(no_windows(), cancels, no_pasteboard).with_open(picks);
+    let chosen = tauri::async_runtime::block_on(ops.open_panel(SaveKind::Markdown));
+    assert_eq!(chosen, Some(PathBuf::from("/Users/me/skill.md")));
+    let shown = std::mem::take(&mut *OPENED.lock().unwrap());
+    assert_eq!(shown[0].0.extensions, ["md"]);
+    assert_ne!(
+        shown[0].1,
+        std::thread::current().id(),
+        "never on the awaiting thread"
+    );
+    let ops = MacOps::with(no_windows(), cancels, no_pasteboard).with_open(declines);
+    assert_eq!(
+        tauri::async_runtime::block_on(ops.open_panel(SaveKind::Json)),
+        None
+    );
 }
 
 #[test]

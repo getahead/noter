@@ -66,6 +66,7 @@ async fn off_runtime<T: Send + 'static>(
 pub struct MacOps {
     windows: Arc<dyn Windows>,
     panel: fn(&PanelRequest) -> Option<PathBuf>,
+    open: fn(&noter_native::OpenRequest) -> Option<PathBuf>,
     pasteboard: fn(&noter_native::ClipboardText) -> Result<(), String>,
 }
 
@@ -87,8 +88,15 @@ impl MacOps {
         Self {
             windows,
             panel,
+            open: noter_native::open_panel,
             pasteboard,
         }
+    }
+
+    /// With the open panel given (tests).
+    pub fn with_open(mut self, open: fn(&noter_native::OpenRequest) -> Option<PathBuf>) -> Self {
+        self.open = open;
+        self
     }
 }
 
@@ -112,6 +120,27 @@ impl NativeOps for MacOps {
             off_runtime(move || {
                 let parent = windows.focused();
                 panel(&PanelRequest { parent, ..req })
+            })
+            .await
+            .ok()
+            .flatten()
+        })
+    }
+
+    /// The open panel for one file (a skill import): a sheet on the focused window, off the
+    /// runtime like the save panel.
+    fn open_panel<'a>(&'a self, kind: SaveKind) -> BoxFuture<'a, Option<PathBuf>> {
+        let windows = self.windows.clone();
+        let open = self.open;
+        let extensions = match kind {
+            SaveKind::Markdown => vec!["md".to_string()],
+            SaveKind::Json => vec!["json".to_string()],
+            SaveKind::Folder => vec![],
+        };
+        Box::pin(async move {
+            off_runtime(move || {
+                let parent = windows.focused();
+                open(&noter_native::OpenRequest { extensions, parent })
             })
             .await
             .ok()
@@ -222,7 +251,9 @@ impl NativeServices for Mac {
     }
 
     fn time_zone(&self) -> String {
-        objc2_foundation::NSTimeZone::localTimeZone().name().to_string()
+        objc2_foundation::NSTimeZone::localTimeZone()
+            .name()
+            .to_string()
     }
 
     fn utc_offset_minutes(&self, at: TimestampMs) -> i32 {
