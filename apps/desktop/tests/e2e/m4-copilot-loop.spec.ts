@@ -105,6 +105,50 @@ test.describe("cpt-noter-seq-call-screen-pin-card", () => {
 });
 
 test.describe("cpt-noter-seq-call-screen-catch-up", () => {
+  test("Ask after a completed Catch-up cites an earlier confirmed line on the same call (#1350)", async ({ scenario }) => {
+    const cards = await stream(scenario);
+    const screen = scenario.core("call-screen");
+    const transcript = ok(await screen.transcriptSubscribe(live, () => {}));
+    const cited = transcript.segments.find((line) => line.id === "seg_live_008")!;
+    expect(cited.state).toBe("confirmed");
+
+    await scenario.scriptCouncil([CATCH_UP]);
+    ok(await screen.copilotCatchUp(live));
+    await cards.next((e) => "card" in e && e.card.kind === "catch_up" && e.card.state === "shown", "completed first council turn");
+
+    const scripted = await scenario.scriptCouncil([ANSWER]);
+    ok(await screen.copilotAskAboutCall({ ...live, question: "Who owns the drawer width?" }));
+    const answer = await cards.next((e) => "card" in e && e.card.kind === "answer" && e.card.solicited && e.card.state === "shown" && e.card, "a cited Answer on the second turn");
+    expect(answer.provenance).toMatchObject({ type: "this_call", span: live });
+    if (scripted) {
+      expect(answer.title).toBe(ANSWER.title);
+      if (answer.provenance?.type !== "this_call") throw new Error("expected evidence from this call");
+      const { span } = answer.provenance;
+      expect(span).toMatchObject({ t0_ms: cited.t0_ms, t1_ms: cited.t1_ms });
+      const preview = ok(await screen.transcriptSpan({ span }));
+      expect(preview.segments).toContainEqual(expect.objectContaining({ id: cited.id, channel: cited.channel, text: cited.text }));
+    }
+  });
+
+  test("Catch-up streams confirmed lines before updating the same card with the summary", async ({ scenario }) => {
+    const cards = await stream(scenario);
+    const screen = scenario.core("call-screen");
+    const transcript = ok(await screen.transcriptSubscribe(live, () => {}));
+    const realRuntime = await scenario.scriptCouncil([CATCH_UP], 2_000);
+    ok(await screen.copilotCatchUp(live));
+    const writing = await cards.next((e) => e.type === "added" && e.card.kind === "catch_up" && e.card, "first Catch-up card");
+    expect(writing).toMatchObject({ solicited: true, state: "streaming" });
+    if (realRuntime) {
+      const recent = transcript.segments.filter((line) => line.state === "confirmed").slice(-3);
+      const preview = [writing.title, writing.body].join(" ");
+      expect(recent.some((line) => preview.includes(line.text))).toBe(true);
+    }
+    const done = await cards.next((e) => e.type === "updated" && e.card.id === writing.id && e.card.state === "shown" && e.card, "completed Catch-up card");
+    expect(done.number).toBe(writing.number);
+    if (realRuntime) expect(done.title).toBe(CATCH_UP.title);
+    else expect(done.body).toBeTruthy();
+  });
+
   test("happy path: Catch Me Up — a Catch-up card arrives numbered at the top, Dismiss moves it into Earlier cards", async ({ scenario }) => {
     const cards = await stream(scenario);
     await scenario.scriptCouncil([CATCH_UP]);
@@ -166,6 +210,28 @@ test.describe("cpt-noter-seq-call-screen-read-copilot-state", () => {
       expect(persisted.agents.find((row) => row.agent.id === agent_id)?.muted).toBe(muted);
       expect(persisted.agents.filter((row) => row.agent.id !== agent_id)).toEqual(others);
     }
+  });
+
+  test("a rate-limited council switches to local while capture continues", async ({ scenario }) => {
+    const statuses = await scenario.events("copilot:status");
+    expect((await status(scenario)).mode).toBe("cloud_redacted");
+    if (await scenario.scriptCouncil({ fail: "rate_limited" })) {
+      await scenario.copilotTick();
+    } else {
+      await given(scenario, (w) => {
+        W.degrade(w, { type: "switched_to_local", call_id: W.LIVE_CALL, reason: "rate_limited", retry_at: Date.now() + 10 * W.MIN });
+        w.app.privacy.effective = "switched_to_local";
+        w.copilot.mode = "switched_to_local";
+      });
+    }
+    await until(() => statuses.latest()?.mode === "switched_to_local", "rate-limit fallback");
+    expect(versionsGrow(statuses.all)).toBe(true);
+    const app = ok(await scenario.core("call-screen").appSnapshot({}));
+    expect(app.capture).toMatchObject({ phase: "recording", call_id: W.LIVE_CALL });
+    expect(app.degraded.states).toContainEqual(expect.objectContaining({
+      type: "switched_to_local", call_id: W.LIVE_CALL, reason: "rate_limited", retry_at: expect.any(Number),
+    }));
+    expect(await status(scenario)).toMatchObject({ flag_on: true, mode: "switched_to_local" });
   });
 
   test("happy path: a card that has had its time leaves the stack for Earlier cards, the copilot still says it is listening", async ({ scenario }) => {

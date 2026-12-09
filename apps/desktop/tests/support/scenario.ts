@@ -122,7 +122,7 @@ export interface Scenario {
   /** The user presses the card key for `key` (1–3) with the call app focused; null when the core has no card keys registered (muted, hidden). */
   cardKey(callId: string, key: number, dismiss?: boolean): Promise<KeyOutcome | null>;
   /** The council's next tick answers with these card candidates, `afterMs` late; false on the fake, whose own catch-up and answer cards stand in. */
-  scriptCouncil(cards: unknown[], afterMs?: number): Promise<boolean>;
+  scriptCouncil(reply: unknown[] | { fail: string }, afterMs?: number): Promise<boolean>;
   /** The core's clock moves on by `ms`; false on the fake, which runs on the wall clock. */
   advanceClock(ms: number): Promise<boolean>;
   /** The copilot's next unsolicited tick starts now; false on the fake, which has no loop. */
@@ -182,7 +182,7 @@ abstract class BaseScenario implements Scenario {
   abstract signedInCli(provider: AccountProvider, identity: { email: string; plan: string }): Promise<void>;
   abstract skillMissing(agentId: string): Promise<void>;
   abstract cardKey(callId: string, key: number, dismiss?: boolean): Promise<KeyOutcome | null>;
-  abstract scriptCouncil(cards: unknown[], afterMs?: number): Promise<boolean>;
+  abstract scriptCouncil(reply: unknown[] | { fail: string }, afterMs?: number): Promise<boolean>;
   abstract advanceClock(ms: number): Promise<boolean>;
   abstract copilotTick(): Promise<boolean>;
   abstract localModelGone(): Promise<boolean>;
@@ -421,9 +421,10 @@ class StdioScenario extends BaseScenario {
     return res?.outcome ?? null; // null: the card keys are not registered (muted, hidden, paused)
   }
 
-  async scriptCouncil(cards: unknown[], afterMs?: number): Promise<boolean> {
+  async scriptCouncil(reply: unknown[] | { fail: string }, afterMs?: number): Promise<boolean> {
     await this.ready;
-    await this.control(HARNESS_CONTROLS.llmNext, { skill: "council-tick", output: { cards }, ...(afterMs ? { after_ms: afterMs } : {}) });
+    const answer = Array.isArray(reply) ? { output: { cards: reply } } : reply;
+    await this.control(HARNESS_CONTROLS.llmNext, { skill: "council-tick", ...answer, after_ms: afterMs });
     return true;
   }
 
