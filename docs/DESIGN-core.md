@@ -292,7 +292,7 @@ Platform, data residency and licensing constraints come from the PRD; this desig
 
 #### Copilot and council behind a flag
 
-- [ ] `p1` - **ID**: `cpt-noter-constraint-core-copilot-flag`
+- [x] `p1` - **ID**: `cpt-noter-constraint-core-copilot-flag`
 
 **Type**: Scope. Full v1 kept (owner decision 17 Oct); the copilot ships behind a flag until the M4 latency gate. Its contract surface is therefore **draft** until that gate, and every call surface works with the flag off.
 

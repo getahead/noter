@@ -1,5 +1,6 @@
 //! FEATURE cpt-noter-feature-core-agents against the real core: the registry and its built-in
 //! roles, both M4 stories, role skills on disk, window scopes and History.
+// @cpt-dod:cpt-noter-dod-core-agents-validation:p1
 
 #[path = "common/events.rs"]
 mod common_events;

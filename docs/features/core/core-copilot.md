@@ -428,7 +428,7 @@ The system **MUST** pass unit tests for signals, coalescing, ranking, all card t
 **Covers (DESIGN)**:
 - [ ] `p5` - `cpt-noter-component-core-copilot`
 - [ ] `p5` - `cpt-noter-principle-core-degrade`
-- [ ] `p5` - `cpt-noter-constraint-core-copilot-flag`
+- [x] `p5` - `cpt-noter-constraint-core-copilot-flag`
 - `cpt-noter-seq-core-live-tick`
 - `cpt-noter-seq-call-screen-pin-card`
 - `cpt-noter-seq-call-screen-catch-up`

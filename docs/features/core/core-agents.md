@@ -38,9 +38,9 @@ design: docs/DESIGN-core.md
 
 <!-- /toc -->
 
-- [ ] `p5` - **ID**: `cpt-noter-featstatus-core-agents`
+- [x] `p5` - **ID**: `cpt-noter-featstatus-core-agents`
 
-- [ ] `p5` - `cpt-noter-feature-core-agents`
+- [x] `p5` - `cpt-noter-feature-core-agents`
 
 ## 1. Feature Context
 
@@ -83,7 +83,7 @@ Let the user add a specialist, choose where it runs and repair an unavailable ru
 - **Dependencies**: `cpt-noter-feature-core-credentials-privacy`, `cpt-noter-feature-core-llm-gate`
 - **Harness**: [HARNESS.md](../../HARNESS.md), `harness/milestones.toml` M4
 
-The contract is canonical. Skill save/reset return `AgentSkill`, without a change handle; reorder and council mode return `AgentsView`. Their changes still enter History. The current draft does not expose a dedicated one-time self-switch-off notice or Choose File command; use the existing agent status, History and skill save/reset surfaces. Those presentation details need contract review at the M4 gate, not invented fields here.
+The contract is canonical. Skill save/reset return `AgentSkill`, without a change handle; reorder and council mode return `AgentsView`. Their changes still enter History. Since contract 2.41 the self-switch-off notice (`AgentStatus::SwitchedOff` with `agent_switched_off_ack`), Choose File (`agent_skill_import`) and the skill change handle are in the contract; the M4 freeze review of the remaining presentation details is `_team/m4/freeze-review-agents.md` (accepted, no shape changes).
 
 Visual layout and contrast are not applicable here because the UI owns the editor. Server scaling, network retries and new authentication are not applicable because the registry is local and delegates runtime access to the existing router and credentials service. Configuration reads use one ordered registry snapshot, not one database query per agent; registry edits never wait for a model request. Diagnostic logs contain ids and error codes, not skill bodies or credentials.
 
@@ -299,7 +299,7 @@ The system **MUST** read, save and restore versioned role skills, report missing
 
 ### Prove the configuration contract
 
-- [ ] `p5` - **ID**: `cpt-noter-dod-core-agents-validation`
+- [x] `p5` - **ID**: `cpt-noter-dod-core-agents-validation`
 
 The system **MUST** pass unit tests for share totals, revisions, ordering, built-in protection, file recovery, missing skills, effective council selection and runtime fixes; conformance for window scopes and all nine result shapes; and real-core E2E for both assigned M4 stories. The draft contract's unresolved presentation details **MUST** be reviewed at the M4 freeze. `just gate` passes.
 
@@ -313,7 +313,7 @@ The system **MUST** pass unit tests for share totals, revisions, ordering, built
 - `cpt-noter-seq-agents-add-agent`
 - `cpt-noter-seq-agents-tune-council`
 - `cpt-noter-dbtable-agents`
-- [ ] `p5` - `cpt-noter-constraint-core-copilot-flag`
+- [x] `p5` - `cpt-noter-constraint-core-copilot-flag`
 
 ## 6. Acceptance Criteria
 
