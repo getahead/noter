@@ -25,7 +25,7 @@ let fake: FakeCore;
 describe("Today review catalogue", () => {
   afterEach(() => setPseudo("off"));
   it("keeps the heading and both counts in one reorderable message", () => {
-    expect(t("today.review_summary" as never, { items: "1 suggested item", calls: "from 2 calls" })).toBe("To review: 1 suggested item from 2 calls");
+    expect(t("today.review_summary", { items: "1 suggested item", calls: t("today.review_from", { count: 1 }) })).toBe("To review: 1 suggested item from 1 call");
   });
   it("catalogues full mixed and speaker-only summaries with independent plurals", () => {
     expect(t("today.review_summary_unnamed", { items: t("today.review_items", { count: 1 }), calls: t("today.review_from", { count: 1 }), speakers: t("today.unnamed", { count: 1 }) })).toBe("To review: 1 suggested item from 1 call · 1 unnamed speaker");
@@ -306,6 +306,18 @@ describe("item regions (TD-R5, TD-R7) and card rows", () => {
     waiting.forEach((c) => expect(html).toContain(c.title.replaceAll("&", "&amp;")));
     await openReview(bridge, waiting[0]!.id);
     expect(out).toContainEqual(["window_navigate", { target: { type: "call_page", call_id: waiting[0]!.id, tab: "summary" } }]);
+  });
+  it("TD-R8 attributes suggestions only to calls known to have them", async () => {
+    await open();
+    const calls = fake.world.calls.slice(0, 2).map(({ id, title, started_at, call_type }) => ({ id, title, started_at, call_type }));
+    const view = { ...fake.world.today, review_calls: calls, unnamed_speakers: 1, review_waiting: 1 };
+    holdToday(view);
+    const html = renderToString(<TodayPage bridge={bridge} />);
+    expect(html).toContain("To review: 1 suggested item from 1 call · 1 unnamed speaker");
+    for (const call of calls) expect(html).toContain(`${call.title} ›`);
+
+    holdToday({ ...view, review_waiting: 2 });
+    expect(renderToString(<TodayPage bridge={bridge} />)).toContain("To review: 2 suggested items · 1 unnamed speaker");
   });
   it("TD-R8 says what waits and from how many calls, without a zero clause, and links sit in a row", async () => {
     await open();

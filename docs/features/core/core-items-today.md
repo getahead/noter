@@ -164,7 +164,7 @@ The user can review what a call produced, check the words behind an item, tick w
 2. [x] - `p1` - **IF** calendar is not asked or denied, return the corresponding `CalendarAccess` and no protected events; only `permission_request` may ask for access - `inst-today-no-access`
 3. [x] - `p1` - **ELSE** read allowed calendars for the configured horizon through EventKit; **IF** it fails **RETURN** `calendar_unavailable` - `inst-today-calendar`
 4. [x] - `p1` - For each event resolve attendee identity through a persisted speaker `person_id` and its `people.display_name` or alias (never the engine `speakers.label`); run `cpt-noter-algo-core-items-today-carry`, add sensitivity, last-time summary and source call; group Today and This week by event time - `inst-today-carry`
-5. [x] - `p1` - Include the live call even without a calendar match, due-without-call items, done-today items, suggested review count and existing waiting proposals; before M5 proposal production these may be empty - `inst-today-sections`
+5. [x] - `p1` - Include the live call even without a calendar match, accepted open or carried items due through Sunday in the local week (including overdue items), done-today items, suggested review count and existing waiting proposals. Exclude items already shown on calendar cards from due-without-call. Before M5 proposal production the proposals may be empty - `inst-today-sections`
 6. [x] - `p1` - Return self-test, audio-access and interrupted-recording banners from existing setup/capture facts; first use has no invented open items - `inst-today-banners`
 7. [x] - `p1` - **RETURN** a complete `TodayView` with its effective ranking - `inst-today-return`
 

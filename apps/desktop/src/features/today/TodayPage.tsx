@@ -100,6 +100,7 @@ export function TodayPage({ bridge }: { bridge: Bridge }) {
   const tryAgain = () => void loadToday(bridge);
   // @cpt-end:cpt-noter-state-ui-today-calendar:p1:inst-retry
   const review = view ? reviewLine(view) : null;
+  const reviewFrom = review?.suggestedCalls ? t("today.review_from", { count: review.suggestedCalls }) : "";
   const proposals = view ? proposalPreview(view) : null;
   const day = view ? cards(view) : [];
   const next = day.findIndex((c) => c.variant !== "live" && c.variant !== "unmatched");
@@ -174,8 +175,8 @@ export function TodayPage({ bridge }: { bridge: Bridge }) {
           <div>
             <strong>{review.count > 0
               ? review.unnamed > 0
-                ? t("today.review_summary_unnamed", { items: t("today.review_items", { count: review.count }), calls: t("today.review_from", { count: review.calls.length }), speakers: t("today.unnamed", { count: review.unnamed }) })
-                : t("today.review_summary", { items: t("today.review_items", { count: review.count }), calls: t("today.review_from", { count: review.calls.length }) })
+                ? t("today.review_summary_unnamed", { items: t("today.review_items", { count: review.count }), calls: reviewFrom, speakers: t("today.unnamed", { count: review.unnamed }) })
+                : t("today.review_summary", { items: t("today.review_items", { count: review.count }), calls: reviewFrom })
               : review.unnamed > 0
                 ? t("today.review_speakers_only", { speakers: t("today.unnamed", { count: review.unnamed }) })
                 : t("today.to_review")}</strong>
