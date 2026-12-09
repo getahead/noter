@@ -7942,7 +7942,7 @@ Grouped form rows, label on the left (40 %), control on the right, at most 760 p
 
 #### Component — Council mode table
 
-- [ ] `p2` - **ID**: `cpt-noter-component-ui-council-mode-table`
+- [x] `p2` - **ID**: `cpt-noter-component-ui-council-mode-table`
 
 ##### Why this component exists
 

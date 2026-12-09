@@ -1701,11 +1701,11 @@ Every state in a screen's or component's States table must match a prototype sta
 
 ### 2.28 Agents and council — M4 · LOW
 
-- [ ] `p5` - **ID**: `cpt-noter-feature-ui-agents`
+- [x] `p5` - **ID**: `cpt-noter-feature-ui-agents`
 
 - **Purpose**: Add, edit, order and switch agents with their skill and runtime, and tune which agents run per call type.
 
-- **Milestone**: M4. **Spec**: [`docs/features/ui/agents.md`](features/ui/agents.md). **Status**: NOT_STARTED.
+- **Milestone**: M4. **Spec**: [`docs/features/ui/agents.md`](features/ui/agents.md). **Status**: IMPLEMENTED.
 
 - **Depends On**: `cpt-noter-feature-ui-accounts`, `cpt-noter-feature-ui-copilot`
 
@@ -1733,7 +1733,7 @@ Every state in a screen's or component's States table must match a prototype sta
   - [x] `p5` - `cpt-noter-component-screen-agents`
   - [x] `p5` - `cpt-noter-component-ui-agent-list-row`
   - [x] `p5` - `cpt-noter-component-ui-agent-editor`
-  - [ ] `p5` - `cpt-noter-component-ui-council-mode-table`
+  - [x] `p5` - `cpt-noter-component-ui-council-mode-table`
 
 - **API** (contract commands, `contracts/ipc.manifest.json`; a milestone in parentheses is the command's own when it is later than the feature's):
   - `agents_get`

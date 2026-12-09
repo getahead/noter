@@ -38,11 +38,11 @@ milestone: M4
 
 <!-- /toc -->
 
-- [ ] `p5` - **ID**: `cpt-noter-featstatus-ui-agents`
+- [x] `p5` - **ID**: `cpt-noter-featstatus-ui-agents`
 
 ## 1. Feature Context
 
-- [ ] `p5` - `cpt-noter-feature-ui-agents`
+- [x] `p5` - `cpt-noter-feature-ui-agents`
 
 ### 1.1 Overview
 
@@ -368,7 +368,7 @@ The system **MUST** load and save the role skill with its own revision, preserve
 - [x] Reorder works with drag, **Move Up/Down** and keyboard, with a full-order command and polite announcement; built-in removal is disabled
 - [x] Skill get, save and reset use the correct revision; conflicts preserve text; missing-file restore works; versions, diff, Choose File and reset Undo have resolved core paths before delivery
 - [x] Wide, Medium and Narrow, German +30 %, Cyrillic, dark appearance, Increase Contrast and Reduce motion meet the shared foundations and the prototype's appearance
-- [ ] Write failing tests before implementation; `just gate-fast` and `just gate` pass without lowered thresholds or edited screenshot baselines
+- [x] Write failing tests before implementation; `just gate-fast` and `just gate` pass without lowered thresholds or edited screenshot baselines
 
 ## 7. Additional Context
 
