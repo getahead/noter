@@ -1489,7 +1489,7 @@ This decomposition breaks `docs/DESIGN-core.md` (v0.4) into backend features: th
 
 ### 2.27 Agents and council configuration - LOW
 
-- [ ] `p5` - **ID**: `cpt-noter-feature-core-agents`
+- [x] `p5` - **ID**: `cpt-noter-feature-core-agents`
 
 - **Milestone**: M4 · **Lane**: core · **Status**: NOT_STARTED. FEATURE spec: [features/core/core-agents.md](features/core/core-agents.md)
 
@@ -1514,7 +1514,7 @@ This decomposition breaks `docs/DESIGN-core.md` (v0.4) into backend features: th
 
 - **Design Constraints Covered**:
 
-  - [ ] `p5` - `cpt-noter-constraint-core-copilot-flag`
+  - [x] `p5` - `cpt-noter-constraint-core-copilot-flag`
 
 - **Domain Model Entities**:
   - Agent
@@ -1566,7 +1566,7 @@ This decomposition breaks `docs/DESIGN-core.md` (v0.4) into backend features: th
 
 - **Design Constraints Covered**:
 
-  - [ ] `p5` - `cpt-noter-constraint-core-copilot-flag`
+  - [x] `p5` - `cpt-noter-constraint-core-copilot-flag`
 
 - **Domain Model Entities**:
   - Card
