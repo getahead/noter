@@ -14,7 +14,7 @@ import { Icon } from "../../ui/icons";
 import { Badge } from "../../ui/primitives/badge";
 import { PushButton } from "../../ui/primitives/push-button";
 import { SegmentedControl } from "../../ui/primitives/segmented-control";
-import { applyAgent, applyFix, callTypeLabel, cancelShareSave, edit, editShare, loadAgents, removeAgent, reorder, select, setAgents, setEnabled, setMode, setRunsOn, takeNotices, toggleFilter, turnOn, useAgents } from "./actions";
+import { announceSwitchedOff, applyAgent, applyFix, callTypeLabel, cancelShareSave, edit, editShare, loadAgents, removeAgent, reorder, select, setAgents, setEnabled, setMode, setRunsOn, toggleFilter, turnOn, undoSwitchOff, useAgents } from "./actions";
 import { AgentEditor } from "./AgentEditor";
 import { AgentRow, rowId } from "./AgentRow";
 import { CouncilPane } from "./CouncilPane";
@@ -56,10 +56,7 @@ export function AgentsPage() {
     return () => clearTimeout(timer);
   }, [s.status, s.view]);
   // @cpt-begin:cpt-noter-flow-ui-agents-council:p1:inst-auto-notice
-  useEffect(() => {
-    const fresh = s.view ? takeNotices(s.view.agents) : [];
-    if (fresh.length) setNotices((n) => [...n, ...fresh]);
-  }, [s.view]);
+  useEffect(() => { const f = announceSwitchedOff(bridge, s.view?.agents ?? []); if (f.length) setNotices((n) => [...n, ...f]); }, [s.view, bridge]); // pure updater: StrictMode runs it twice
   // @cpt-end:cpt-noter-flow-ui-agents-council:p1:inst-auto-notice
   const onFocused = useCallback(() => setAgents({ focusName: null }), []);
 
@@ -115,7 +112,7 @@ export function AgentsPage() {
   );
   return (
     <div className="ag-page">
-      {notices.map((a) => a.status.type === "switched_off" && <OffNotice key={`${a.id}/${a.status.call_type}`} agent={a} type={a.status.call_type} after={a.status.after_calls} onUndo={() => void turnOn(bridge, view.agents.find((x) => x.id === a.id) ?? a, (a.status as { call_type: string }).call_type)} onClose={() => setNotices((n) => n.filter((x) => x !== a))} />)}
+      {notices.map((a) => a.status.type === "switched_off" && <OffNotice key={`${a.id}/${a.status.call_type}`} agent={a} type={a.status.call_type} after={a.status.after_calls} onUndo={() => void undoSwitchOff(bridge, a)} onClose={() => setNotices((n) => n.filter((x) => x !== a))} />)}
       {s.notice && <InlineBanner banner={{ id: "ag-notice", severity: "error", text: s.notice }} onDismiss={() => setAgents({ notice: null })} />}
       {s.status === "ERROR" && <InlineBanner banner={{ id: "ag-read", severity: "error", text: t("agents.read_error"), actions: [{ label: t("action.try_again"), onAction: () => void loadAgents(bridge) }] }} />}
       <div className={`ag-split${pushed ? " is-pushed" : ""}`} data-component="cpt-noter-component-screen-agents" data-state={sel ? s.pane : "council"}>
@@ -194,12 +191,9 @@ export function AgentsPage() {
   );
 }
 
-// @cpt-begin:cpt-noter-algo-ui-agents-auto-off-notice:p1:inst-undo
-/** AG-R0's one-time notice: Undo restores the switched-off call type.
- * shortcut: Undo sends Turn On, as the contract carries no change id for the auto-disable (spec §7); use change_undo when it does. */
+/** AG-R0's one-time notice; Undo goes through the core's change (`undoSwitchOff`). */
 function OffNotice({ agent, type, after, onUndo, onClose }: { agent: AgentView; type: string; after: number; onUndo: () => void; onClose: () => void }) {
   const title = t("agents.switched_off_notice", { name: agent.name, type: callTypeLabel(type) });
   const text = t("agents.switched_off_context", { count: after, type: callTypeLabel(type) });
   return <InlineBanner banner={{ id: elementId("ag-off", agent.id), severity: "info", title, text, actions: [{ label: t("agents.undo"), onAction: () => (onClose(), onUndo()) }] }} onDismiss={onClose} />;
 }
-// @cpt-end:cpt-noter-algo-ui-agents-auto-off-notice:p1:inst-undo

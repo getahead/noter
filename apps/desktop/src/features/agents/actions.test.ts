@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bridge } from "../../app/bridge/bridge";
 import type { AgentView } from "../../core/bindings";
 import { resetUndo, useUndo } from "../history/undo";
-import { agentsState, applyAgent, applyFix, cancelShareSave, createAgent, edit, editShare, SHARE_SETTLE_MS, loadAgents, removeAgent, reorder, resetAgents, select, setAgents, setEnabled, setMode, setRunsOn, takeNotices, toggleFilter, turnOn } from "./actions";
+import { agentsState, applyAgent, applyFix, cancelShareSave, createAgent, edit, editShare, SHARE_SETTLE_MS, loadAgents, removeAgent, reorder, resetAgents, select, setAgents, setEnabled, setMode, setRunsOn, takeNotices, toggleFilter, turnOn, ackNotice, announceSwitchedOff, undoSwitchOff } from "./actions";
 import { agent, view } from "./model.test";
 
 const ok = (data: unknown) => ({ status: "ok", data });
@@ -27,6 +27,8 @@ function make(over: Record<string, (args: never) => unknown> = {}) {
     }),
     agentsReorder: vi.fn(async ({ order }: { order: string[] }) => ok(view(order.map((id, i) => ({ ...v.agents.find((x) => x.id === id)!, order: i + 1 }))))),
     agentRemove: vi.fn(async () => ok({ deleted: 1 })),
+    agentSwitchedOffAck: vi.fn(async () => ok(v.agents[0])),
+    changeUndo: vi.fn(async () => ok({ undone: 1, skipped_edited_later: 0 })),
     councilSetMode: vi.fn(async () => ok(view([a], { council: [{ call_type: "planning", live: "parallel", post_call: "fused", agents: [] }] }))),
     ...over,
   };
@@ -256,6 +258,34 @@ describe("switch, Turn On and the one-time notice (cpt-noter-algo-ui-agents-auto
     const off = agent({ status: { type: "switched_off", call_type: "one_on_one", after_calls: 10, dismissed_pct: 82, change_id: null, acknowledged: false } });
     expect(takeNotices([off, agent({ id: "x" })])).toEqual([off]);
     expect(takeNotices([off])).toEqual([]);
+  });
+  it("does not announce a notice the core marked acknowledged", () => {
+    const acked = agent({ id: "k", status: { type: "switched_off", call_type: "one_on_one", after_calls: 10, dismissed_pct: 82, change_id: null, acknowledged: true } });
+    expect(takeNotices([acked])).toEqual([]);
+  });
+  it("acknowledges the shown notice for its call type", async () => {
+    const m = make();
+    const off = agent({ id: "a", status: { type: "switched_off", call_type: "one_on_one", after_calls: 10, dismissed_pct: 82, change_id: null, acknowledged: false } });
+    await ackNotice(m.bridge, off);
+    expect(m.core.agentSwitchedOffAck).toHaveBeenCalledWith({ agent_id: "a", call_type: "one_on_one" });
+  });
+  it("announceSwitchedOff returns only new notices and acknowledges each once", async () => {
+    const m = make();
+    const off = agent({ id: "a", status: { type: "switched_off", call_type: "one_on_one", after_calls: 10, dismissed_pct: 82, change_id: null, acknowledged: false } });
+    expect(announceSwitchedOff(m.bridge, [off])).toEqual([off]);
+    expect(announceSwitchedOff(m.bridge, [off])).toEqual([]);
+    expect(m.core.agentSwitchedOffAck).toHaveBeenCalledTimes(1);
+  });
+  it("Undo sends the core's change id through History and re-reads; without one it turns the type on", async () => {
+    const m = make();
+    await loadAgents(m.bridge);
+    const off = (change_id: string | null) => agent({ id: "a", status: { type: "switched_off", call_type: "one_on_one", after_calls: 10, dismissed_pct: 82, change_id, acknowledged: false } });
+    await undoSwitchOff(m.bridge, off("chg_off"));
+    expect(m.core.changeUndo).toHaveBeenCalledWith({ target: { type: "change", change_id: "chg_off" } });
+    expect(m.core.agentsGet).toHaveBeenCalledTimes(2);
+    setAgents((st) => ({ view: { ...st.view!, agents: st.view!.agents.map((x) => (x.id === "a" ? agent({ id: "a", rev: 1 }) : x)) } }));
+    await undoSwitchOff(m.bridge, off(null));
+    expect(m.core.agentUpdate).toHaveBeenCalledWith(expect.objectContaining({ agent_id: "a", rev: 1, patch: { call_types: ["planning", "one_on_one"] } }));
   });
 });
 
