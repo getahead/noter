@@ -521,6 +521,44 @@ async fn world_set_turns_the_copilot_flag_on_and_off() {
     r.finish().await;
 }
 
+// A card key another app holds (the settings story's warning): `copilot.card_keys.conflicts` is
+// the harness's. The double holds the chords and the core registers the card keys again, so the
+// value comes from the real registration path and `copilot:status` follows.
+#[tokio::test]
+async fn world_set_holds_card_keys_for_another_app_and_lets_them_go() {
+    let mut r = start().await;
+    let mut world = r.ok("main", "harness.world_get", json!({})).await;
+    world["copilot"]["card_keys"]["conflicts"] = json!(["Ctrl+Alt+Super+3"]);
+    let (set, events) = r
+        .call("main", "harness.world_set", json!({ "world": world }))
+        .await;
+    assert!(set.get("ok").is_some(), "{set}");
+    let status = |events: &[Value]| {
+        events
+            .iter()
+            .filter(|e| e["event"] == "copilot:status")
+            .last()
+            .map(|e| e["payload"]["card_keys"]["conflicts"].clone())
+    };
+    assert_eq!(status(&events), Some(json!(["Ctrl+Alt+Super+3"])));
+    let snap = r.ok("call-screen", "app_snapshot", json!({})).await;
+    assert_eq!(
+        snap["copilot"]["card_keys"]["conflicts"],
+        json!(["Ctrl+Alt+Super+3"])
+    );
+
+    let mut world = r.ok("main", "harness.world_get", json!({})).await;
+    world["copilot"]["card_keys"]["conflicts"] = json!([]);
+    let (set, events) = r
+        .call("main", "harness.world_set", json!({ "world": world }))
+        .await;
+    assert!(set.get("ok").is_some(), "{set}");
+    assert_eq!(status(&events), Some(json!([])));
+    let snap = r.ok("call-screen", "app_snapshot", json!({})).await;
+    assert_eq!(snap["copilot"]["card_keys"]["conflicts"], json!([]));
+    r.finish().await;
+}
+
 // cpt-noter-seq-call-screen-read-copilot-state, cpt-noter-seq-menu-bar-mute-copilot: the fixture's
 // visible cards are on the live call's stack, a card key pins one, and world_set sets the status
 // fields the stories read (budget at the cap, muted) and adds a card.

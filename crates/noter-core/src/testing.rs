@@ -394,6 +394,12 @@ pub fn seed_copilot_status(
     core.seed_copilot_status(status)
 }
 
+/// Registers the live call's card keys again, as at the start of the call, and publishes
+/// `copilot:status` (the shortcut host's held chords changed).
+pub fn reregister_card_keys(core: &Core) {
+    core.copilot_rekey();
+}
+
 /// Admits `cards` to the call's stack through the card half, oldest first, as one tick each and
 /// never rate limited; the card half assigns their ids and numbers.
 pub fn seed_cards(
