@@ -9,8 +9,8 @@ use std::time::Duration;
 use noter_protocol::error::RuntimeUnavailableReason;
 use noter_protocol::model::CliTool;
 use noter_protocol::skills::{
-    AnswerCitation, AskAnswerOutput, CouncilTickOutput, ExtractedItem, HandoffPromptOutput,
-    Judgement, PostCallOutput, ReconcileJudgementOutput, RoleReviewOutput,
+    AnswerCitation, AskAnswerOutput, CouncilTickOutput, ExtractedItem, FusedRoleReviewsOutput,
+    HandoffPromptOutput, Judgement, PostCallOutput, ReconcileJudgementOutput, RoleReviewOutput,
 };
 use noter_protocol::{Effort, Lang, RuntimeChoice, SegmentId};
 use serde::Deserialize;
@@ -282,6 +282,19 @@ pub(crate) fn built_in(skill: Skill, ids: &[String]) -> Value {
             agent: "scripted".into(),
             review_md: "Scripted review.".into(),
             evidence_segment_ids: cited.clone(),
+        }),
+        // One review per role whose skill leads the packet (`skill_<agent id>`), each citing the
+        // first evidence id.
+        Skill::RoleReviewsFused => serde_json::to_value(FusedRoleReviewsOutput {
+            reviews: ids
+                .iter()
+                .filter_map(|id| id.strip_prefix("skill_"))
+                .map(|agent| RoleReviewOutput {
+                    agent: agent.into(),
+                    review_md: "Scripted review.".into(),
+                    evidence_segment_ids: cited.clone(),
+                })
+                .collect(),
         }),
         Skill::Handoff => serde_json::to_value(HandoffPromptOutput {
             goal: "Scripted goal".into(),
