@@ -1639,7 +1639,7 @@ Every state in a screen's or component's States table must match a prototype sta
 
 - **Purpose**: Show at most three numbered cards with provenance and agent badges, pinned or dismissed by global card keys while the call app keeps focus, with catch-up, ask-about-this-call, mute and the copilot's degraded states.
 
-- **Milestone**: M4. **Spec**: [`docs/features/ui/copilot.md`](features/ui/copilot.md). **Status**: IMPLEMENTED.
+- **Milestone**: M4. **Spec**: [`docs/features/ui/copilot.md`](features/ui/copilot.md). **Status**: IMPLEMENTED. `cpt-noter-flow-ui-copilot-context` (context chips) stays open and does not hold this box: it is v1.x, the core answers `context_chip_set` with `feature_disabled` and the v1 spec has no 'In context:' row; tracked in issue #1387.
 
 - **Depends On**: `cpt-noter-feature-ui-call-window`, `cpt-noter-feature-ui-items`, `cpt-noter-feature-ui-menu-bar`
 
