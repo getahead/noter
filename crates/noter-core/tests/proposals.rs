@@ -166,6 +166,15 @@ fn seed(core: &Core) {
                 item,
                 None,
             ),
+            // noter-mcp stages corrections with a kind `ProposalKind` does not name yet: not listed.
+            change(
+                7,
+                "chg_e_correction",
+                "proposed",
+                Some("correction"),
+                item,
+                None,
+            ),
         ])
         .unwrap();
 }

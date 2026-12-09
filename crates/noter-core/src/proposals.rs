@@ -31,12 +31,18 @@ fn unreadable(e: impl std::fmt::Display) -> CoreError {
     CoreError::new(ErrorCode::ChangeLogUnreadable, e.to_string())
 }
 
+/// The kinds `ProposalKind` names. A row staged with another kind (noter-mcp's `correction`, which
+/// has no variant until the contract adds one) is neither listed nor counted, so one such row
+/// cannot fail the list or Today.
+const KNOWN_KINDS: &str =
+    "('close_item', 'apply_term', 'relink_reference', 'name_speaker', 'merge_topics', 'merge_people')";
+
 /// One proposal is the oldest proposed row of its batch (a row with no batch is its own).
 /// `kinds` is the optional `AND proposal_kind IN (…)`.
 fn firsts(kinds: &str) -> String {
     format!(
         "SELECT MIN(rowid) FROM changes
-         WHERE status = 'proposed' AND proposal_kind IS NOT NULL AND entity_type IN {LISTED} {kinds}
+         WHERE status = 'proposed' AND proposal_kind IN {KNOWN_KINDS} AND entity_type IN {LISTED} {kinds}
          GROUP BY COALESCE(batch_id, id)"
     )
 }
