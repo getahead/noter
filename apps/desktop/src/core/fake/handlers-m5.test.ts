@@ -165,3 +165,43 @@ describe("fake core Performance parity", () => {
     expect(saved.markdown ?? null).toBeNull();
   });
 });
+
+// A-2 asks: a close proposal closes its item as closed_by_evidence, a moved target is a conflict, and the
+// glossary the page reads holds the term a proposal is about.
+describe("fake core close proposals", () => {
+  const closeProposal = (fake: FakeCore) => fake.world.proposals.find((p) => p.kind === "close_item") as ProposalRow;
+
+  it("closes the item by evidence when the proposal is accepted, and refuses when the target is gone", async () => {
+    const fake = core();
+    const p = closeProposal(fake);
+    const item = fake.world.items.find((i) => i.id === p.target.id)!;
+
+    await fake.invoke("proposal_decide", { proposal_id: p.id, rev: p.rev, decision: "accept" });
+
+    expect(item.status).toBe("closed_by_evidence");
+    expect(item.closed_by).not.toBeNull();
+    const second = core();
+    const q = closeProposal(second);
+    second.world.items = second.world.items.filter((i) => i.id !== q.target.id);
+    await expect(second.invoke("proposal_decide", { proposal_id: q.id, rev: q.rev, decision: "accept" })).rejects.toMatchObject({ code: "not_found" });
+    expect(second.world.proposals.find((x) => x.id === q.id)).toBeDefined();
+  });
+
+  it("answers conflict when the target item moved since the proposal", async () => {
+    const fake = core();
+    const p = closeProposal(fake);
+    const item = fake.world.items.find((i) => i.id === p.target.id)!;
+    item.rev += 1;
+
+    await expect(fake.invoke("proposal_decide", { proposal_id: p.id, rev: p.rev, decision: "accept" })).rejects.toMatchObject({ code: "conflict" });
+    expect(fake.world.proposals.find((x) => x.id === p.id)).toBeDefined();
+    expect(item.status).not.toBe("closed_by_evidence");
+  });
+
+  it("keeps the term of a term proposal in the glossary with its spoken variants", async () => {
+    const fake = core();
+    const glossary = (await fake.invoke("glossary_list", {})) as { terms: { term: string; variants_latin: string[] }[] };
+
+    expect(glossary.terms.find((t) => t.term === "ostor")?.variants_latin).toEqual(["o-store", "o store"]);
+  });
+});

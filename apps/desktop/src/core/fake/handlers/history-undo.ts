@@ -5,7 +5,15 @@ import * as shared from "./shared";
 import type { ChangeRow, JobRunRow, ProposalDecision, ProposalRow } from "../../bindings";
 import type { World } from "../fake-core";
 
-function decideProposal(fake: Core.FakeCore, world: World, p: ProposalRow, decision: ProposalDecision) {
+function decideProposal(fake: Core.FakeCore, world: World, p: ProposalRow, decision: ProposalDecision, emit: Core.HandlerCtx<"proposal_decide">["emit"]) {
+  if (decision === "accept" && p.kind === "close_item") {
+    // Guarded apply, all or nothing: a missing target or one edited since (its rev moved) refuses and keeps the proposal.
+    const item = world.items.find((i) => i.id === p.target.id);
+    if (!item) throw coreError("not_found", "the item is gone");
+    if (item.rev !== p.rev) throw coreError("conflict", "the item changed since", { type: "conflict", current_rev: item.rev });
+    Object.assign(shared.bump(item), { status: "closed_by_evidence", done_at: shared.now(), closed_by: p.evidence[0] ?? null });
+    emit("entity:changed", { type: "item", item });
+  }
   world.proposals = world.proposals.filter((x) => x.id !== p.id);
   world.app.proposals.waiting = world.proposals.length;
   let batch_id = p.batch_id;
@@ -17,7 +25,7 @@ function decideProposal(fake: Core.FakeCore, world: World, p: ProposalRow, decis
     const rows = world.changes.filter((c) => c.batch_id === batch_id);
     rows.forEach((r) => (r.batch_size = rows.length));
   }
-  const status = decision === "accept" ? ("applied" as const) : decision === "reject" ? ("rejected" as const) : ("dismissed" as never);
+  const status = decision === "accept" ? ("applied" as const) : decision === "reject" ? ("rejected" as const) : ("proposed" as const);
   return { proposal: p, status, applied: decision === "accept" ? p.count : 0, batch_id };
 }
 
@@ -85,16 +93,16 @@ export function historyHandlers(fake: Core.FakeCore): Core.Handlers {
   },
   // A decision removes the proposal from the list. Accept and Reject write History rows (one batch,
   // `count` rows for an accept so Activity can say "Show 14 changes"); Dismiss writes none.
-  proposal_decide: (a, { world, publish }) => {
+  proposal_decide: (a, { world, publish, emit }) => {
     const p = world.proposals.find((x) => x.id === a.proposal_id);
     if (!p) throw coreError("not_found");
     shared.checkRev(p.rev, a.rev);
-    const outcome = decideProposal(fake, world, p, a.decision);
+    const outcome = decideProposal(fake, world, p, a.decision, emit);
     publish("proposals:counts");
     return outcome;
   },
   // Saves the rule and accepts the proposal in one call (atomic): the term carries the outcome.
-  proposal_always_for_term: (a, { world, publish }) => {
+  proposal_always_for_term: (a, { world, publish, emit }) => {
     const p = world.proposals.find((x) => x.id === a.proposal_id);
     if (!p) throw coreError("not_found");
     if (!p.term) throw coreError("invalid_input", "not a term proposal", { type: "validation", field: "proposal_id", rule: "invalid_format" });
@@ -105,7 +113,7 @@ export function historyHandlers(fake: Core.FakeCore): Core.Handlers {
     }
     term.always_apply = a.always;
     term.rev += 1;
-    const accepted = decideProposal(fake, world, p, "accept");
+    const accepted = decideProposal(fake, world, p, "accept", emit);
     publish("proposals:counts");
     return { ...term, accepted };
   },
