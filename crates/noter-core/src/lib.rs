@@ -284,7 +284,8 @@ pub struct Core {
     /// Notifications waiting for the call to end, one per call.
     held: Mutex<Vec<Notification>>,
     /// Per-call audio folders (`audio/<call_id>/` beside `models/` in the data folder).
-    audio_dir: std::path::PathBuf,
+    /// Where `audio/`, `models/` and the engine's files live; the storage move changes it.
+    media_root: Mutex<std::path::PathBuf>,
     /// Orders audio deletion against the publication of a replacement archive.
     archive_audio_guard: Mutex<()>,
     /// Replay state, `playback:state`.
@@ -487,7 +488,7 @@ impl Core {
             .models_dir
             .clone()
             .unwrap_or_else(|| data_dir.join("models"));
-        let audio_dir = models_dir.parent().unwrap_or(data_dir).join("audio");
+        let media_root = models_dir.parent().unwrap_or(data_dir).to_path_buf();
         let mut downloads = models::Downloads::load(deps.models.manifest(), models_dir);
         downloads.select(first_run.stored.model_selection.as_deref());
         let engine =
@@ -608,7 +609,7 @@ impl Core {
             viewed: Mutex::new(None),
             held: Mutex::new(Vec::new()),
             archive_audio_guard: Mutex::new(()),
-            audio_dir,
+            media_root: Mutex::new(media_root),
             playback: playback::Playback::new(),
             transcript: transcript::Transcript::new(),
             postcall: postcall::Sections::default(),
@@ -629,6 +630,33 @@ impl Core {
         core.init_call_window();
         core.refresh_tray();
         Ok(core)
+    }
+
+    /// The folder holding `audio/`, `models/` and the engine's files.
+    pub(crate) fn media_root(&self) -> std::path::PathBuf {
+        lock(&self.media_root).clone()
+    }
+
+    pub(crate) fn audio_dir(&self) -> std::path::PathBuf {
+        self.media_root().join("audio")
+    }
+
+    /// Points the media users (call folders, model bundles, the engine) at `root` and restarts
+    /// the engine there, which starts again on its next use. Moves no file; the caller has
+    /// copied them and holds the capture lock. Refused while a model download runs.
+    pub(crate) async fn set_media_root(&self, root: std::path::PathBuf) -> Result<(), CoreError> {
+        use noter_engine_client::EngineLauncher as _;
+        if !lock(&self.downloads).move_to(root.join("models")) {
+            return Err(CoreError::new(
+                ErrorCode::Conflict,
+                "a model download is running",
+            ));
+        }
+        *lock(&self.media_root) = root.clone();
+        self.deps.engine.set_container(root);
+        self.engine.shutdown().await;
+        self.refresh_setup();
+        Ok(())
     }
 
     /// Ends the core: every stream ends with `shutdown`, then the writer drains its queue and

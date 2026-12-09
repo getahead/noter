@@ -95,6 +95,20 @@ impl Downloads {
         }
     }
 
+    /// The same bundles read from `dir` (the storage move); `false` while a download runs,
+    /// which keeps its own folder.
+    pub(crate) fn move_to(&mut self, dir: PathBuf) -> bool {
+        if self.running {
+            return false;
+        }
+        let selected: Vec<String> = (self.bundles.iter().filter(|b| b.selected))
+            .map(|b| b.name.clone())
+            .collect();
+        *self = Downloads::load(self.specs.clone(), dir);
+        self.select(Some(&selected));
+        true
+    }
+
     pub(crate) fn status(&self) -> ModelsStatus {
         ModelsStatus {
             total_mb: self

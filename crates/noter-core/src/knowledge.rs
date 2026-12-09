@@ -379,11 +379,7 @@ impl Core {
             return Ok(());
         };
         let clock = self.deps.clock.clone();
-        let container = self
-            .audio_dir
-            .parent()
-            .unwrap_or(&self.data_dir)
-            .to_path_buf();
+        let container = self.media_root();
         let changed = || self.sources.watchers.take_changed(&id);
         let published = |source: SourceRow| {
             self.emit_entity_changed(&EntityChanged::Source { source });
