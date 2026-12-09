@@ -1293,14 +1293,45 @@ impl Core {
     }
 
     /// D4 after a call: the agents whose cards were mostly dismissed over the last ten calls of
-    /// this type switch off for it. Cards and agents arrive in M4; until then no agent has
-    /// outcomes and nothing is inferred.
+    /// this type switch off for it, undoably.
     fn evaluate_role_policy(&self, call_type: &str) {
         // @cpt-begin:cpt-noter-algo-core-postcall-notify:p1:inst-notify-no-backfill
-        // shortcut: no `cards` or `agents` table before M4, so there is no history to read; M4
-        // reads each agent's (dismissed, shown) per call of this type here and logs the
-        // undoable switch-off.
-        let outcomes: Vec<(String, Vec<(u32, u32)>)> = vec![];
+        // Each agent's (dismissed, shown) per call of this type that showed it cards, oldest
+        // first; `switches_off` looks at the last ten.
+        let wanted = call_type.to_owned();
+        let rows = self.store().read(move |c| {
+            c.prepare(
+                "SELECT k.agent_id, SUM(k.state = 'dismissed'), COUNT(*)
+                 FROM cards k JOIN calls ON calls.id = k.call_id
+                 WHERE calls.call_type = ?1 AND k.shown_at IS NOT NULL
+                 GROUP BY k.agent_id, k.call_id
+                 ORDER BY calls.started_at, calls.id",
+            )?
+            .query_map([wanted], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, u32>(1)?,
+                    r.get::<_, u32>(2)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()
+        });
+        let rows = match rows {
+            Ok(rows) => rows,
+            Err(e) => {
+                self.log(object(json!({
+                    "level": "warn", "module": "postcall", "code": e.code, "step": "role_policy"
+                })));
+                return;
+            }
+        };
+        let mut outcomes: Vec<(String, Vec<(u32, u32)>)> = vec![];
+        for (agent, dismissed, shown) in rows {
+            match outcomes.iter_mut().find(|(a, _)| *a == agent) {
+                Some((_, per_call)) => per_call.push((dismissed, shown)),
+                None => outcomes.push((agent, vec![(dismissed, shown)])),
+            }
+        }
         // @cpt-end:cpt-noter-algo-core-postcall-notify:p1:inst-notify-no-backfill
         for (agent, per_call) in outcomes {
             if switches_off(&per_call) {
