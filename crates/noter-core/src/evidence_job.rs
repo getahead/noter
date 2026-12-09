@@ -1,0 +1,390 @@
+//! FEATURE cpt-noter-feature-core-evidence-proposals (E-2): the evidence collection job. Accepted
+//! and suggested open items with a linked issue key are looked up through the user's own `acli`
+//! and `gh`, under their login, each lookup behind an audit row. What a tool finds goes through the
+//! close rule (`close_on_evidence`); a missing tool or an unreachable tracker fails the run.
+//! shortcut: Bitbucket (`bkt`) and later-call speech judgements are not collected yet: `bkt`'s
+//! search command line is unverified and the local speech judge needs a model run (E-2 follow-up).
+
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Weak};
+
+use noter_jobs::{BoxFuture, JobHandler, RunCtx, Stop};
+use noter_protocol::model::*;
+use noter_protocol::*;
+
+use crate::evidence::{CloseOutcome, Completion, Fact, RunMeta};
+use crate::{lock, Core};
+
+pub type ToolFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// The user's own command-line tools the job may run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EvidenceTool {
+    /// Jira, through Atlassian's `acli`.
+    Acli,
+    /// GitHub, through `gh`.
+    Gh,
+}
+
+impl EvidenceTool {
+    fn name(self) -> &'static str {
+        match self {
+            EvidenceTool::Acli => "acli",
+            EvidenceTool::Gh => "gh",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolError {
+    /// Missing, signed out or too old.
+    Missing,
+    /// The tracker did not answer.
+    Unreachable,
+}
+
+/// The tools as the job sees them; tests script it, the app runs the real ones.
+pub trait EvidenceTools: Send + Sync + 'static {
+    /// The tool's version under the user's login, `None` when it is missing or signed out.
+    fn version(&self, tool: EvidenceTool) -> ToolFuture<'_, Option<String>>;
+    /// What the tool finds for an issue key: completions, newest facts only.
+    fn lookup(&self, tool: EvidenceTool, key: &str)
+        -> ToolFuture<'_, Result<Vec<Fact>, ToolError>>;
+}
+
+/// The batch size of one pass over the candidates (DESIGN-core: batches of at most 200 rows).
+const BATCH: usize = 200;
+
+struct EvidenceJob(Weak<Core>);
+
+impl JobHandler for EvidenceJob {
+    fn run<'a>(&'a self, ctx: &'a mut RunCtx) -> BoxFuture<'a, Result<(), Stop>> {
+        Box::pin(async move {
+            let Some(core) = self.0.upgrade() else {
+                return Err(Stop::Cancelled);
+            };
+            core.collect_evidence(ctx).await
+        })
+    }
+}
+
+pub(crate) fn register(core: &Arc<Core>) {
+    core.jobs.register(
+        JobKind::EvidenceCollection,
+        Arc::new(EvidenceJob(Arc::downgrade(core))),
+    );
+}
+
+fn count(label: &str, n: u32) -> CountEntry {
+    CountEntry {
+        label: label.into(),
+        n,
+    }
+}
+
+impl Core {
+    /// Replaces the tools the evidence job runs (tests, the harness).
+    pub fn set_evidence_tools(&self, tools: Arc<dyn EvidenceTools>) {
+        *lock(&self.evidence_tools) = tools;
+    }
+
+    // @cpt-algo:cpt-noter-algo-core-evidence-proposals-collect:p1
+    async fn collect_evidence(&self, ctx: &mut RunCtx) -> Result<(), Stop> {
+        // @cpt-begin:cpt-noter-algo-core-evidence-proposals-collect:p1:inst-collect-tools
+        let settings = lock(&self.settings).evidence.clone();
+        let wanted: Vec<EvidenceTool> = [
+            settings.jira.then_some(EvidenceTool::Acli),
+            settings.github.then_some(EvidenceTool::Gh),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let tools = lock(&self.evidence_tools).clone();
+        // @cpt-end:cpt-noter-algo-core-evidence-proposals-collect:p1:inst-collect-tools
+        // @cpt-begin:cpt-noter-algo-core-evidence-proposals-collect:p1:inst-collect-tool-error
+        for tool in &wanted {
+            if tools.version(*tool).await.is_none() {
+                return Err(Stop::Failed(CoreError::new(
+                    ErrorCode::EvidenceToolMissing,
+                    format!("{} is missing or signed out", tool.name()),
+                )));
+            }
+        }
+        // @cpt-end:cpt-noter-algo-core-evidence-proposals-collect:p1:inst-collect-tool-error
+        // @cpt-begin:cpt-noter-algo-core-evidence-proposals-collect:p1:inst-collect-select
+        let candidates: Vec<(String, u32, String)> = self
+            .store()
+            .read(|c| {
+                c.prepare(
+                    "SELECT id, rev, linked_issue_key FROM items
+                     WHERE status IN ('open', 'handed_off') AND review_state IN ('accepted', 'suggested')
+                       AND linked_issue_key IS NOT NULL AND linked_issue_key <> '' ORDER BY id",
+                )?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect()
+            })
+            .map_err(Stop::Failed)?;
+        // @cpt-end:cpt-noter-algo-core-evidence-proposals-collect:p1:inst-collect-select
+        let run = RunMeta {
+            actor: Actor::Job {
+                job_id: JobId::new("job_evidence_collection"),
+                name: "Evidence collection".into(),
+            },
+            batch_id: Some(BatchId::new(format!("bat_{}", ctx.run_id()))),
+        };
+        let (mut closed, mut proposed) = (0u32, 0u32);
+        let total = candidates.len().max(1) as f32;
+        let mut done = 0usize;
+        // @cpt-begin:cpt-noter-algo-core-evidence-proposals-collect:p1:inst-collect-loop
+        for batch in candidates.chunks(BATCH) {
+            for (id, rev, key) in batch {
+                ctx.checkpoint().await?;
+                for tool in &wanted {
+                    // @cpt-begin:cpt-noter-algo-core-evidence-proposals-collect:p1:inst-collect-egress
+                    // The audit row commits before the request may leave.
+                    let meta = ctx.change_meta("Evidence lookup").ok_or(Stop::Cancelled)?;
+                    noter_llm::audit_lookup(
+                        self.store(),
+                        meta,
+                        self.deps.clock.now(),
+                        tool.name(),
+                        format!("{} {key}", tool.name()).as_bytes(),
+                        None,
+                    )
+                    .map_err(Stop::Failed)?;
+                    // @cpt-end:cpt-noter-algo-core-evidence-proposals-collect:p1:inst-collect-egress
+                    // @cpt-begin:cpt-noter-algo-core-evidence-proposals-collect:p1:inst-collect-external
+                    // @cpt-begin:cpt-noter-algo-core-evidence-proposals-collect:p1:inst-collect-unreachable
+                    let facts = match tools.lookup(*tool, key).await {
+                        Ok(facts) => facts,
+                        Err(e) => {
+                            // Earlier committed batches and their counts stay.
+                            let code = if e == ToolError::Missing {
+                                ErrorCode::EvidenceToolMissing
+                            } else {
+                                ErrorCode::TrackerUnreachable
+                            };
+                            ctx.commit_batch(
+                                vec![],
+                                vec![count("closed", closed), count("proposed", proposed)],
+                                Some(done as f32 / total),
+                            )
+                            .await?;
+                            return Err(Stop::Failed(CoreError::new(code, tool.name())));
+                        }
+                    };
+                    // @cpt-end:cpt-noter-algo-core-evidence-proposals-collect:p1:inst-collect-unreachable
+                    // @cpt-end:cpt-noter-algo-core-evidence-proposals-collect:p1:inst-collect-external
+                    for fact in facts {
+                        // @cpt-begin:cpt-noter-algo-core-evidence-proposals-collect:p1:inst-collect-classify
+                        match self.close_on_evidence(id, Rev(*rev), fact, run.clone()) {
+                            Ok(CloseOutcome::Closed { .. }) => closed += 1,
+                            Ok(CloseOutcome::Proposed { .. }) => proposed += 1,
+                            Ok(CloseOutcome::Skipped(_)) => {}
+                            Err(e) => return Err(Stop::Failed(e)),
+                        }
+                        // @cpt-end:cpt-noter-algo-core-evidence-proposals-collect:p1:inst-collect-classify
+                    }
+                }
+                done += 1;
+            }
+            ctx.commit_batch(
+                vec![],
+                vec![count("closed", closed), count("proposed", proposed)],
+                Some(done as f32 / total),
+            )
+            .await?;
+        }
+        // @cpt-end:cpt-noter-algo-core-evidence-proposals-collect:p1:inst-collect-loop
+        // @cpt-begin:cpt-noter-algo-core-evidence-proposals-collect:p1:inst-collect-return
+        Ok(())
+        // @cpt-end:cpt-noter-algo-core-evidence-proposals-collect:p1:inst-collect-return
+    }
+}
+
+/// The real tools: `acli` for Jira and `gh` for GitHub, run as the user.
+// shortcut: the JSON shapes are those the tools document; neither has been run against a live
+// tracker by this change, and only a clean exit with parsable output counts as an answer.
+pub struct CliTools;
+
+impl CliTools {
+    async fn run(tool: &'static str, args: Vec<String>) -> Result<String, ToolError> {
+        let out = tokio::task::spawn_blocking(move || {
+            std::process::Command::new(tool).args(args).output()
+        })
+        .await
+        .map_err(|_| ToolError::Unreachable)?
+        .map_err(|_| ToolError::Missing)?;
+        if out.status.success() {
+            Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+        } else {
+            Err(ToolError::Unreachable)
+        }
+    }
+}
+
+/// `2026-10-16T09:30:00.000Z` (or an offset) as epoch ms.
+pub(crate) fn iso_ms(text: &str) -> Option<i64> {
+    let (date, rest) = text.split_once('T')?;
+    let mut d = date.split('-').map(|p| p.parse::<i64>().ok());
+    let (y, m, day) = (d.next()??, d.next()??, d.next()??);
+    let (clock, zone) = rest
+        .find(['Z', '+', '-'])
+        .map_or((rest, ""), |i| rest.split_at(i));
+    let mut t = clock.split(':');
+    let (hh, mm) = (
+        t.next()?.parse::<i64>().ok()?,
+        t.next()?.parse::<i64>().ok()?,
+    );
+    let secs = t.next().unwrap_or("0");
+    let (s, frac) = secs.split_once('.').unwrap_or((secs, "0"));
+    let ms = format!("{frac:0<3}")[..3].parse::<i64>().ok()?;
+    // Days from civil date (Howard Hinnant's algorithm).
+    let (y, m) = if m <= 2 { (y - 1, m + 9) } else { (y, m - 3) };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * m + 2) / 5 + day - 1;
+    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+    let offset = match zone.as_bytes().first() {
+        Some(b'+') | Some(b'-') => {
+            let sign = if zone.starts_with('-') { -1 } else { 1 };
+            let (oh, om) = zone[1..].split_once(':')?;
+            sign * (oh.parse::<i64>().ok()? * 3600 + om.parse::<i64>().ok()? * 60)
+        }
+        _ => 0,
+    };
+    Some((days * 86_400 + hh * 3600 + mm * 60 + s.parse::<i64>().ok()? - offset) * 1000 + ms)
+}
+
+impl EvidenceTools for CliTools {
+    fn version(&self, tool: EvidenceTool) -> ToolFuture<'_, Option<String>> {
+        Box::pin(async move {
+            // A signed-out tool is as good as a missing one: never guess completion from it.
+            let args = match tool {
+                EvidenceTool::Acli => vec!["jira".into(), "auth".into(), "status".into()],
+                EvidenceTool::Gh => vec!["auth".into(), "status".into()],
+            };
+            Self::run(tool.name(), args)
+                .await
+                .ok()
+                .map(|_| "signed in".to_string())
+        })
+    }
+
+    fn lookup(
+        &self,
+        tool: EvidenceTool,
+        key: &str,
+    ) -> ToolFuture<'_, Result<Vec<Fact>, ToolError>> {
+        let key = key.to_string();
+        Box::pin(async move {
+            match tool {
+                EvidenceTool::Acli => {
+                    let out = Self::run(
+                        "acli",
+                        [
+                            "jira",
+                            "workitem",
+                            "view",
+                            &key,
+                            "--json",
+                            "--fields",
+                            "status,statuscategorychangedate",
+                        ]
+                        .map(String::from)
+                        .to_vec(),
+                    )
+                    .await?;
+                    let v: serde_json::Value =
+                        serde_json::from_str(&out).map_err(|_| ToolError::Unreachable)?;
+                    let f = &v["fields"];
+                    let done = f["status"]["statusCategory"]["key"].as_str() == Some("done");
+                    let at = f["statuscategorychangedate"].as_str().and_then(iso_ms);
+                    Ok(match (done, at) {
+                        (true, Some(at)) => vec![Fact {
+                            source: EvidenceSource::Jira,
+                            reference: key.clone(),
+                            summary: format!("{key} moved to Done"),
+                            dated_at: TimestampMs(at),
+                            confidence: ConfidenceLevel::High,
+                            completion: Completion::JiraDone,
+                            key: Some(key),
+                        }],
+                        _ => vec![],
+                    })
+                }
+                EvidenceTool::Gh => {
+                    let default = Self::run(
+                        "gh",
+                        [
+                            "repo",
+                            "view",
+                            "--json",
+                            "defaultBranchRef",
+                            "-q",
+                            ".defaultBranchRef.name",
+                        ]
+                        .map(String::from)
+                        .to_vec(),
+                    )
+                    .await?;
+                    let out = Self::run(
+                        "gh",
+                        [
+                            "pr",
+                            "list",
+                            "--state",
+                            "merged",
+                            "--search",
+                            &format!("{key} in:title,body"),
+                            "--json",
+                            "title,url,mergedAt,baseRefName",
+                            "--limit",
+                            "20",
+                        ]
+                        .map(String::from)
+                        .to_vec(),
+                    )
+                    .await?;
+                    let prs: Vec<serde_json::Value> =
+                        serde_json::from_str(&out).map_err(|_| ToolError::Unreachable)?;
+                    Ok(prs
+                        .iter()
+                        .filter_map(|p| {
+                            Some(Fact {
+                                source: EvidenceSource::Github,
+                                reference: p["url"].as_str()?.to_string(),
+                                summary: p["title"].as_str()?.to_string(),
+                                dated_at: TimestampMs(iso_ms(p["mergedAt"].as_str()?)?),
+                                confidence: ConfidenceLevel::High,
+                                completion: Completion::MergedPr {
+                                    default_branch: p["baseRefName"].as_str()
+                                        == Some(default.trim()),
+                                },
+                                key: Some(key.clone()),
+                            })
+                        })
+                        .collect())
+                }
+            }
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::iso_ms;
+
+    #[test]
+    fn iso_dates_become_epoch_ms() {
+        assert_eq!(iso_ms("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(iso_ms("2026-10-16T09:30:00.500Z"), Some(1_792_143_000_500));
+        // The same instant with an offset.
+        assert_eq!(
+            iso_ms("2026-10-16T11:30:00.500+02:00"),
+            Some(1_792_143_000_500)
+        );
+        assert_eq!(iso_ms("not a date"), None);
+    }
+}

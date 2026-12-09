@@ -134,6 +134,7 @@ impl Core {
         crate::credentials::register(self);
         crate::storage_move::register(self);
         crate::knowledge::register(self);
+        crate::evidence_job::register(self);
         crate::retrieval::register(self);
         crate::maintenance::register(self);
         crate::updates::register(self);
