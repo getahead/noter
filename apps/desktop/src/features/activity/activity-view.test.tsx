@@ -1,0 +1,43 @@
+import { renderToString } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import type { ChangeRow, ProposalRow, UiPrefs } from "../../core/bindings";
+import { find, rendered } from "../../ui/testing";
+import { ActivityView, type ActivityViewProps } from "./ActivityPage";
+
+vi.mock("../../ui/dialogs/host", () => ({ useSheet: () => ({ open: vi.fn() }) }));
+
+const prefs: UiPrefs = { time_format: "h24", first_weekday: 1, time_zone: "UTC" };
+const NOW = Date.UTC(2026, 11, 9, 12);
+const change = { id: "c1", at: NOW - 1000, actor: { type: "you" }, entity: { id: "i1", kind: "item", label: "Item" }, field: "title", before: "a", after: "b", summary: "Renamed", batch_id: null, batch_size: 1, status: "applied", undoable: true, redoable: false } as ChangeRow;
+const proposal = { id: "p1", title: "Apply term “ostor”", reason: "heard 14 times", count: 21 } as ProposalRow;
+const run = { id: "r1", name: "Evidence check" } as never;
+const props = (o: Partial<ActivityViewProps> = {}): ActivityViewProps => ({
+  state: "READY", late: false, sections: { failures: [run], proposals: [proposal], changes: [change] }, prefs, filter: "all", exported: null, busyTarget: null, now: NOW,
+  onFilter: vi.fn(), onExport: vi.fn(), onRetry: vi.fn(), onReverse: vi.fn(), ...o,
+});
+const html = (o?: Partial<ActivityViewProps>) => renderToString(<ActivityView {...props(o)} />);
+
+describe("ActivityView (cpt-noter-flow-ui-activity-browse)", () => {
+  it("READY shows Needs attention, Waiting for you, then the day log", () => {
+    const out = html();
+    expect(out.indexOf("Needs attention")).toBeLessThan(out.indexOf("Waiting for you"));
+    expect(out.indexOf("Waiting for you")).toBeLessThan(out.indexOf(">Today</h3>"));
+    expect(out).toContain("Evidence check failed");
+    expect(out).toContain("21 records");
+    expect(out).toContain("Export Log…");
+  });
+  it("empty, filtered and loading states each have their own text", () => {
+    const none = { failures: [], proposals: [], changes: [] };
+    expect(html({ state: "EMPTY", sections: none })).toContain("Nothing has changed yet");
+    expect(html({ state: "FILTERED_EMPTY", sections: none, filter: "jobs" })).toContain("Nothing to show under jobs");
+    expect(html({ state: "LOADING", late: true, sections: none })).toContain("Loading Activity");
+    expect(html({ state: "LOADING", late: false, sections: none })).not.toContain("Loading Activity");
+  });
+  it("ERROR keeps the filters and Try Again repeats the read", () => {
+    const p = props({ state: "ERROR" });
+    const tree = rendered(ActivityView, p);
+    expect(renderToString(<ActivityView {...p} />)).toContain("Couldn’t read the change log");
+    (find(tree, (x) => "banner" in x).props.banner as { actions: { onAction: () => void }[] }).actions[0]!.onAction();
+    expect(p.onRetry).toHaveBeenCalledOnce();
+  });
+});

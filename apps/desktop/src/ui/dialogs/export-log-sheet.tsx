@@ -9,10 +9,14 @@ import { RadioGroup } from "../primitives/radio-group";
 import { Sheet, SheetFooter } from "../primitives/sheet";
 import type { SheetProps } from "./sheets";
 
-type Props = SheetProps & { bridge: Bridge; callId: string; callTitle: string; onExported: (path: string) => void };
+type Period = "today" | "last7_days" | "last30_days";
+const PERIODS: [Period, "activity.period.today" | "activity.period.last7_days" | "activity.period.last30_days"][] = [["today", "activity.period.today"], ["last7_days", "activity.period.last7_days"], ["last30_days", "activity.period.last30_days"]];
+// Without a call the sheet exports a period of the whole log (Activity).
+type Props = SheetProps & { bridge: Bridge; callId?: string; callTitle?: string; onExported: (path: string) => void };
 
 // @cpt-flow:cpt-noter-flow-ui-history-undo-export:p1
 export function ExportLogSheet({ close, bridge, callId, callTitle, onExported }: Props) {
+  const [period, setPeriod] = useState<Period>("today");
   const [format, setFormat] = useState<LogFormat>("markdown");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -20,7 +24,7 @@ export function ExportLogSheet({ close, bridge, callId, callTitle, onExported }:
   async function run() {
     setBusy(true);
     // @cpt-begin:cpt-noter-flow-ui-history-undo-export:p1:inst-export
-    const res = await bridge.act("history:export", "history_export", () => bridge.core.historyExport({ scope: { type: "call", call_id: callId }, format }), { screen: "export-log" });
+    const res = await bridge.act("history:export", "history_export", () => bridge.core.historyExport({ scope: callId ? { type: "call", call_id: callId } : { type: period }, format }), { screen: "export-log" });
     // @cpt-end:cpt-noter-flow-ui-history-undo-export:p1:inst-export
     setBusy(false);
     if (res.status === "ok") {
@@ -43,11 +47,15 @@ export function ExportLogSheet({ close, bridge, callId, callTitle, onExported }:
     <Sheet title={t("dialogs.export_log.title")} width={480} busy={busy} onCancel={close} onDefault={() => void run()}>
       <div className="np-sheet__head">
         <div className="np-sheet__title">{t("dialogs.export_log.title")}</div>
-        <div className="np-dim">{t("dialogs.export_log.call", { title: callTitle })}</div>
+        {callId && <div className="np-dim">{t("dialogs.export_log.call", { title: callTitle ?? "" })}</div>}
       </div>
       <div className="np-sheet__body">
         {/* @cpt-begin:cpt-noter-flow-ui-history-undo-export:p1:inst-choose */}
-        <p>{t("dialogs.export_log.period")}</p>
+        {callId ? (
+          <p>{t("dialogs.export_log.period")}</p>
+        ) : (
+          <RadioGroup name="export-log-period" label={t("dialogs.export_log.period_label")} value={period} options={PERIODS.map(([value, label]) => ({ value, label: t(label) }))} onAction={(v) => setPeriod(v as Period)} />
+        )}
         <RadioGroup
           name="export-log-format"
           label={t("dialogs.export_log.format")}
