@@ -34,9 +34,9 @@ describe("calendarState (cpt-noter-state-ui-today-calendar)", () => {
 describe("reviewLine (TD-R8)", () => {
   it("is absent while nothing waits and counts what the core reports", () => {
     expect(reviewLine(view())).toBeNull();
-    expect(reviewLine(view({ review_waiting: 3 }))).toEqual({ count: 3, unnamed: 0, calls: [] });
     const calls = [{ id: "call_1" }] as never;
-    expect(reviewLine(view({ review_calls: calls, unnamed_speakers: 2 }))).toEqual({ count: 0, unnamed: 2, calls });
+    expect(reviewLine(view({ review_waiting: 3, review_calls: calls }))).toEqual({ count: 3, unnamed: 0, calls, suggestedCalls: 1 });
+    expect(reviewLine(view({ review_calls: calls, unnamed_speakers: 2 }))).toEqual({ count: 0, unnamed: 2, calls, suggestedCalls: null });
   });
 });
 

@@ -660,10 +660,16 @@ async fn an_item_on_two_matching_calls_appears_once() {
     people_world(&core);
     // Anna and Bob both spoke on `new`: its rows match through two people.
     insert(&core, vec![speaker("s5", "new", "Bob Ray", "per_bob")]);
+    exec(
+        dir.path(),
+        "UPDATE items SET due_date = '2026-10-17' WHERE id = 'i_new'",
+    );
 
-    let card = &today(&core).await.unwrap().today[0];
+    let view = today(&core).await.unwrap();
+    let card = &view.today[0];
     let n = ids(&card.items).iter().filter(|i| **i == "i_new").count();
     assert_eq!(n, 1);
+    assert!(!ids(&view.due_without_call).contains(&"i_new"));
 }
 
 async fn rank(dir: &Path, ranking: TodayRanking) -> Vec<String> {
@@ -759,7 +765,7 @@ async fn calendar_not_asked_or_denied_keeps_the_item_sections() {
         people_world(&core);
         exec(
             dir.path(),
-            "UPDATE items SET due_date = '2026-10-15' WHERE id = 'i_new'",
+            "UPDATE items SET due_date = '2026-10-17' WHERE id = 'i_new'",
         );
 
         let view = today(&core).await.unwrap();
@@ -821,6 +827,8 @@ async fn sections_for_due_done_review_live_call_and_events_by_day() {
         "UPDATE items SET due_date = '2026-10-15' WHERE id = 'i_new';
          UPDATE items SET due_date = '2026-10-16' WHERE id = 'i_mid';
          UPDATE items SET due_date = '2026-10-17' WHERE id = 'i_old';
+         UPDATE items SET due_date = '2026-10-18' WHERE id = 'i_q';
+         UPDATE items SET due_date = '2026-10-19' WHERE id = 'i_bob';
          UPDATE items SET done_at = 1792137000000 WHERE id = 'i_done';
          UPDATE calls SET calendar_event_id = 'e_today', privacy_class = 'sensitive' WHERE id = 'bob';",
     );
@@ -837,8 +845,8 @@ async fn sections_for_due_done_review_live_call_and_events_by_day() {
     due.sort();
     assert_eq!(
         due,
-        ["i_mid", "i_new"],
-        "due today or overdue, open and accepted"
+        ["i_mid", "i_new", "i_old", "i_q"],
+        "open accepted items due through Sunday, including overdue items"
     );
     assert_eq!(ids(&view.done_today), ["i_done"]);
     assert_eq!(view.review_waiting, 1);

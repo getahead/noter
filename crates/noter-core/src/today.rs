@@ -352,12 +352,11 @@ fn sections(c: &Connection, events: &[CalendarEvent], w: &Window) -> Db<Sections
             this_week.push(card);
         }
     }
-    let date = w.date.clone();
     let mut due_without_call = items_where(
         c,
         "i.status IN ('open', 'carried') AND i.review_state = 'accepted'
-         AND i.due_date IS NOT NULL AND i.due_date <= ?",
-        vec![Sql::Text(date)],
+         AND i.due_date IS NOT NULL AND i.due_date <= date(?, 'weekday 0')",
+        vec![Sql::Text(w.date.clone())],
     )?;
     due_without_call.retain(|i| !shown.contains(i.id.as_str()));
     rank(&mut due_without_call, w.ranking, &[]);

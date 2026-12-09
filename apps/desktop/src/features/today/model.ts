@@ -24,8 +24,14 @@ export function calendarState(read: { state: string }, view: TodayView | undefin
 }
 
 /** TD-R8: the suggested items waiting, the unnamed speakers and one link per call to review; no line when nothing waits. */
-export const reviewLine = (v: TodayView): { count: number; unnamed: number; calls: TodayView["review_calls"] } | null =>
-  v.review_waiting > 0 || v.review_calls.length > 0 ? { count: v.review_waiting, unnamed: v.unnamed_speakers, calls: v.review_calls } : null;
+export function reviewLine(v: TodayView) {
+  const { review_waiting: count, unnamed_speakers: unnamed, review_calls: calls } = v;
+  if (count === 0 && calls.length === 0) return null;
+  // Each speaker-only call accounts for at least one unnamed speaker.
+  const min = Math.max(1, calls.length - unnamed);
+  const max = Math.min(count, calls.length);
+  return { count, unnamed, calls, suggestedCalls: min === max ? max : null };
+}
 
 /** TD-R6: up to three read-only proposals, with the core's total for the heading. */
 export const proposalPreview = (v: TodayView): { rows: ProposalRow[]; total: number } => ({ rows: v.proposals.slice(0, 3), total: v.proposals_total });

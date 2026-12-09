@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { Core, ItemView } from "../../src/core/bindings";
+import { shiftDay } from "../../src/i18n/format";
 import { exercised } from "../support/core";
 import { ok, refused } from "../support/results";
 import { openScenario, type Scenario, type World } from "../support/scenario";
@@ -128,7 +129,8 @@ describe("today_get", () => {
     expect(today.calendar).toBe("granted");
     expect(today.review_calls.map((call) => call.id)).toContain(LIVE_CALL);
     expect(today.done_today).toEqual([]);
-    expect(today.due_without_call.every((item) => item.review === "accepted" && item.due !== null && item.due <= today.date)).toBe(true);
+    const sunday = shiftDay(today.date, (7 - new Date(today.date).getUTCDay()) % 7);
+    expect(today.due_without_call.every((item) => item.review === "accepted" && item.due !== null && item.due <= sunday)).toBe(true);
     expect(today.banners.every((banner) => ["self_test_not_passed", "recording_interrupted_by_quit", "audio_access_never_granted"].includes(banner.type))).toBe(true);
   });
 });

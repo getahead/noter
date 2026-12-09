@@ -374,9 +374,11 @@ export function todayView(world: World): TodayView {
     if (count) reviewIds.add(c.id);
   }
   const dayStart = Date.parse(world.today.date);
+  const daysUntilSunday = (7 - new Date(dayStart).getUTCDay()) % 7;
+  const dueThrough = new Date(dayStart + daysUntilSunday * 86_400_000).toISOString().slice(0, 10);
   return { ...world.today, ranking: world.settings.today.ranking, today, this_week,
     due_without_call: world.items.filter((i) => open(i) && i.status !== "handed_off" && i.review === "accepted"
-      && i.due !== null && i.due <= world.today.date && !shown.has(i.id)),
+      && i.due !== null && i.due <= dueThrough && !shown.has(i.id)),
     done_today: world.items.filter((i) => i.status === "done" && i.done_at !== null
       && i.done_at >= dayStart && i.done_at < dayStart + 86_400_000),
     review_waiting: suggested.length, unnamed_speakers,
