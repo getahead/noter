@@ -300,20 +300,35 @@ impl Core {
     /// past its last look is sent again once that run has closed.
     fn enqueue_sync(&self, id: &SourceId) -> Result<(), CoreError> {
         self.sources.watchers.mark(id);
-        let run = self.trigger_sync(id)?;
+        let run = self.trigger_sync(id, None)?;
         if run.is_some() && lock(&self.sources.closing).get(id) == run.as_ref() {
             self.resend_after(id, run);
         }
         Ok(())
     }
 
-    fn trigger_sync(&self, id: &SourceId) -> Result<Option<JobRunId>, CoreError> {
+    fn trigger_sync(
+        &self,
+        id: &SourceId,
+        scheduled_at: Option<TimestampMs>,
+    ) -> Result<Option<JobRunId>, CoreError> {
         let req = Request {
             kind: JobKind::SourceSync,
             trigger: Trigger::OnDemand,
             subject: Some(id.0.clone()),
         };
-        let run = self.in_runtime(|| self.jobs.trigger(req))?;
+        let run = self.in_runtime(|| {
+            self.jobs.trigger_if(req, || {
+                let Some(now) = scheduled_at else {
+                    return Ok(true);
+                };
+                let id = id.clone();
+                self.store().read(move |c| {
+                    noter_knowledge::get(c, &id)
+                        .map(|row| row.is_some_and(|row| noter_knowledge::due(&row, now)))
+                })
+            })
+        })?;
         if let Some(run) = &run {
             lock(&self.sources.runs).insert(id.clone(), run.clone());
         }
@@ -331,7 +346,7 @@ impl Core {
             // delay past a second; giving up early would leave the change marked but never synced.
             for _ in 0..6000 {
                 tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-                match this.trigger_sync(&id) {
+                match this.trigger_sync(&id, None) {
                     Ok(run) if run != closing => return,
                     Err(_) => return,
                     Ok(_) => {}
@@ -368,9 +383,9 @@ impl Core {
         let now = self.deps.clock.now();
         for source in list.sources {
             if noter_knowledge::due(&source, now) {
-                // No mark: a sync already open for it is this work, and a mark would only make
-                // that run be followed by another one.
-                let _ = self.trigger_sync(&source.id);
+                // Join an open sync. If it has just finished, recheck the schedule before
+                // queuing another run.
+                let _ = self.trigger_sync(&source.id, Some(now));
             }
         }
     }

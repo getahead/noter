@@ -35,39 +35,61 @@ impl Clock for StepClock {
 #[derive(Default)]
 struct Events {
     recorded: Mutex<Vec<(&'static str, Value)>>,
-    sync_pause: Mutex<Option<SyncPause>>,
+    pause: Mutex<Option<EventPause>>,
 }
 
-struct SyncPause {
-    status: &'static str,
+type PausePredicate = dyn FnMut(&str, &Value) -> bool + Send;
+
+struct EventPause {
+    matches: Box<PausePredicate>,
     reached: Arc<tokio::sync::Notify>,
     release: std::sync::mpsc::Receiver<()>,
 }
 
 impl EventEmitter for Events {
     fn emit(&self, event: &'static str, payload: Value) {
-        // Hold the selected status publication before the sync handler continues.
-        if event == "entity:changed" {
-            let mut slot = self.sync_pause.lock().unwrap();
-            let pause = if slot.as_ref().is_some_and(|p| {
-                payload["source"]["status"]["type"] == p.status
-                    && payload["source"]["last_sync_at"].is_number()
-            }) {
+        let pause = {
+            let mut slot = self.pause.lock().unwrap();
+            if slot.as_mut().is_some_and(|p| (p.matches)(event, &payload)) {
                 slot.take()
             } else {
                 None
-            };
-            drop(slot);
-            if let Some(pause) = pause {
-                pause.reached.notify_one();
-                let _ = pause.release.recv();
             }
+        };
+        if let Some(pause) = pause {
+            pause.reached.notify_one();
+            let _ = pause.release.recv();
         }
         self.recorded.lock().unwrap().push((event, payload));
     }
 }
 
 impl Events {
+    fn pause_source_status(
+        &self,
+        status: &'static str,
+    ) -> (Arc<tokio::sync::Notify>, std::sync::mpsc::Sender<()>) {
+        self.pause_on(move |event, payload| {
+            event == "entity:changed"
+                && payload["source"]["status"]["type"] == status
+                && payload["source"]["last_sync_at"].is_number()
+        })
+    }
+
+    fn pause_on(
+        &self,
+        matches: impl FnMut(&str, &Value) -> bool + Send + 'static,
+    ) -> (Arc<tokio::sync::Notify>, std::sync::mpsc::Sender<()>) {
+        let reached = Arc::new(tokio::sync::Notify::new());
+        let (release, wait) = std::sync::mpsc::channel();
+        *self.pause.lock().unwrap() = Some(EventPause {
+            matches: Box::new(matches),
+            reached: reached.clone(),
+            release: wait,
+        });
+        (reached, release)
+    }
+
     fn named(&self, name: &str) -> Vec<Value> {
         let all = self.recorded.lock().unwrap();
         all.iter()
@@ -604,13 +626,7 @@ async fn an_unreadable_folder_fails_with_its_code_and_keeps_the_last_sync_until_
         (Some(TimestampMs(T0)), 6)
     );
     // A watcher may start another run after Failed was read, before its error is checked.
-    let reached = Arc::new(tokio::sync::Notify::new());
-    let (release, wait) = std::sync::mpsc::channel();
-    *rig.events.sync_pause.lock().unwrap() = Some(SyncPause {
-        status: "indexing",
-        reached: reached.clone(),
-        release: wait,
-    });
+    let (reached, release) = rig.events.pause_source_status("indexing");
     rig.reindex(T0 + 5_000, &row.id).await;
     tokio::time::timeout(Duration::from_secs(15), reached.notified())
         .await
@@ -1148,13 +1164,7 @@ async fn an_indexed_source_needs_a_known_schedule() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn synced_at_waits_for_the_source_job_after_idle_is_published() {
     let rig = open().await;
-    let reached = Arc::new(tokio::sync::Notify::new());
-    let (release, wait) = std::sync::mpsc::channel();
-    *rig.events.sync_pause.lock().unwrap() = Some(SyncPause {
-        status: "idle",
-        reached: reached.clone(),
-        release: wait,
-    });
+    let (reached, release) = rig.events.pause_source_status("idle");
     rig.mcp
         .set("notion", server(vec![page(1, "h1"), page(2, "h2")]));
     let row = rig
@@ -1493,6 +1503,118 @@ async fn the_hourly_pass_does_not_queue_a_source_whose_first_sync_is_still_open(
     );
     assert_eq!(count(&rig.core, runs.leak()), 1);
     assert_eq!(lookups(&rig.core), 3);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_hourly_pass_does_not_queue_a_source_that_just_finished_syncing() {
+    async fn wait_until(message: &str, ready: impl Fn() -> bool) {
+        tokio::time::timeout(Duration::from_secs(15), async {
+            while !ready() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect(message);
+    }
+
+    let inner = Arc::new(ScriptedMcp::default());
+    inner.set("alpha", server(vec![]));
+    inner.set("notion", server(vec![page(1, "h1")]));
+    let held = Arc::new(AtomicBool::new(false));
+    let listed = Arc::new(AtomicBool::new(false));
+    let rig = open_over(Some(Arc::new(Held {
+        inner,
+        held: held.clone(),
+        listed: listed.clone(),
+    })))
+    .await;
+    rig.core
+        .source_add_mcp(
+            &ctx(),
+            SourceAddMcpArgs {
+                server: "alpha".into(),
+                ..mcp_args(SourceMode::Indexed)
+            },
+        )
+        .await
+        .unwrap();
+    rig.synced_at(T0).await;
+
+    held.store(true, Ordering::SeqCst);
+    listed.store(false, Ordering::SeqCst);
+    let notion = rig
+        .core
+        .source_add_mcp(&ctx(), mcp_args(SourceMode::Indexed))
+        .await
+        .unwrap();
+    wait_until("Notion's initial listing did not start", || {
+        listed.load(Ordering::SeqCst)
+    })
+    .await;
+
+    let later = T0 + 25 * 3_600_000;
+    rig.clock.0.store(later, Ordering::SeqCst);
+    let mut queued = 0;
+    let (reached, release) = rig.events.pause_on(move |event, payload| {
+        if event == "jobs:progress"
+            && payload["run"]["kind"] == "source_sync"
+            && payload["run"]["status"] == "queued"
+            && payload["run"]["started_at"] == later
+        {
+            queued += 1;
+        }
+        // The first queued run is the hourly pass itself. The second is Alpha, ordered first.
+        queued == 2
+    });
+    let pass = rig
+        .core
+        .scheduler()
+        .trigger(noter_jobs::Request {
+            kind: JobKind::SourceSync,
+            trigger: noter_jobs::Trigger::Hourly,
+            subject: None,
+        })
+        .unwrap()
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(15), reached.notified())
+        .await
+        .expect("the hourly pass did not reach its first source");
+
+    let id = notion.id;
+    held.store(false, Ordering::SeqCst);
+    wait_until("Notion's initial sync did not finish", || {
+        let id = id.clone();
+        read(&rig.core, move |c| {
+            c.query_row(
+                "SELECT EXISTS(SELECT 1 FROM job_runs WHERE subject = ?1 AND status = 'succeeded')",
+                [id.as_str()],
+                |r| r.get::<_, bool>(0),
+            )
+        })
+    })
+    .await;
+    drop(release);
+
+    wait_until("the hourly pass did not finish", || {
+        rig.core
+            .scheduler()
+            .runs()
+            .unwrap()
+            .iter()
+            .any(|run| run.id == pass && run.status == JobRunStatus::Succeeded)
+    })
+    .await;
+    let runs = read(&rig.core, move |c| {
+        c.query_row(
+            "SELECT COUNT(*) FROM job_runs WHERE subject = ?1",
+            [id.as_str()],
+            |r| r.get::<_, u32>(0),
+        )
+    });
+    assert_eq!(
+        runs, 1,
+        "the pass must leave Notion's successful sync alone"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
