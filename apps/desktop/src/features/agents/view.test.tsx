@@ -102,6 +102,11 @@ describe("Agents page (cpt-noter-state-ui-agents-editor)", () => {
     expect(core.agentsReorder).toHaveBeenCalledWith({ order: ["s", "a"] });
     (btn("Show All").props.onAction as () => void)();
     expect(agentsState().filter).toBeNull();
+    const editor = find(tree, (p) => typeof p.onFix === "function" && "draft" in p); // the editor's own links, not the rows
+    (editor.props.onOpenSettings as () => void)();
+    expect(core.windowNavigate).toHaveBeenCalledWith({ target: { type: "settings", pane: "models_and_runtimes" } });
+    (editor.props.onFix as (r: string) => void)("local");
+    expect(agentsState().drafts.s).toMatchObject({ runtime: "local" });
     (find(tree, (p) => p.label === "Editor view").props.onAction as (v: string) => void)("skill");
     expect(agentsState().pane).toBe("skill");
     expect(renderToString(page(bridge))).toContain("security-reviewer".length ? "skills/a/SKILL.md" : "");
