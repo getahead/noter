@@ -552,6 +552,65 @@ async fn an_ask_after_a_catch_up_keeps_an_answer_citing_a_line_from_before_the_c
     ));
 }
 
+// cpt-noter-flow-core-copilot-solicited step 5: an Ask card streams as Added (its first line)
+// then Updated (body and provenance), the question comes first in the packet, and the cited
+// segment resolves to that line's span in this call.
+#[tokio::test(start_paused = true)]
+async fn an_ask_card_streams_added_then_updated_and_cites_a_span_of_this_call() {
+    let r = rig(&tick_line(&[card("agt_pm", "Summary")], json!({})));
+    r.live(CouncilMode::Fused, &[PM]).await;
+    r.confirmed(4_000, "The beta slips a week.");
+    settle(400).await;
+    r.core
+        .copilot_catch_up(&call_screen(), CallIdArgs { call_id: call_id() })
+        .await
+        .unwrap();
+    settle(400).await;
+    let cited = packet_id(&r.ticks()[0], "The beta slips a week.");
+    let mut answer = card("agt_pm", "A week");
+    answer["body"] = json!("Said earlier.");
+    answer["evidence_segment_ids"] = json!([cited]);
+    r.llm
+        .answer_next(serde_json::from_str(&tick_line(&[answer], json!({}))).unwrap())
+        .unwrap();
+    let seen = watch_cards(&r).await;
+    let ask = AskAboutCallArgs {
+        call_id: call_id(),
+        question: "What slipped?".into(),
+    };
+    r.core
+        .copilot_ask_about_call(&call_screen(), ask)
+        .await
+        .unwrap();
+    settle(400).await;
+    let packet = packet(&r.ticks()[1]);
+    assert!(
+        packet.contains("What slipped?"),
+        "the question is in the packet"
+    );
+    let events = std::mem::take(&mut *seen.lock().unwrap());
+    let mine = |e: &CardEvent| match e {
+        CardEvent::Added { card } | CardEvent::Updated { card } if card.title == "A week" => {
+            Some((matches!(e, CardEvent::Added { .. }), card.clone()))
+        }
+        _ => None,
+    };
+    let mine: Vec<_> = events.iter().filter_map(mine).collect();
+    assert!(
+        mine.first().is_some_and(|(added, _)| *added),
+        "Added comes first"
+    );
+    let (_, last) = mine.last().unwrap();
+    assert!(mine.iter().any(|(added, _)| !added), "then an Updated");
+    let Some(noter_protocol::Provenance::ThisCall { span }) = &last.provenance else {
+        panic!("the cited line resolves to a span of this call");
+    };
+    assert_eq!(
+        (span.call_id.clone(), span.t0_ms),
+        (call_id(), noter_protocol::OffsetMs(4_000))
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn cpt_noter_seq_menu_bar_mute_copilot_mutes_for_ten_minutes_this_call_or_its_type() {
     let r = rig("");
@@ -877,6 +936,76 @@ async fn a_speculative_question_is_kept_only_when_confirmed() {
     let cards = r.cards();
     assert_eq!(cards.len(), 1);
     assert_eq!(cards[0].title, "Confirmed");
+}
+
+/// A speculative question and the confirmed line it is matched against: kept at the configured
+/// edit distance (4), discarded one edit beyond it.
+async fn speculation_survives(confirmed: &str) -> bool {
+    let r = rig(&tick_line(
+        &[card("agt_pm", "Speculated")],
+        json!({"after_ms": 1000}),
+    ));
+    r.live(CouncilMode::Fused, &[PM]).await;
+    r.say(
+        EngineSegmentState::Hypothesis,
+        0,
+        "Who owns the rollout plan?",
+    );
+    settle(100).await;
+    r.confirmed(0, confirmed);
+    settle(3000).await;
+    !r.cards().is_empty()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_speculative_question_is_kept_at_the_configured_edit_distance_and_discarded_beyond_it() {
+    assert!(
+        speculation_survives("Who owns the rollout xxxx").await,
+        "4 edits"
+    );
+    assert!(
+        !speculation_survives("Who owns the rollout xxxxx").await,
+        "5 edits"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_warm_session_is_reset_with_fresh_carry_over_on_the_fifteenth_tick() {
+    let script = vec![tick_line(&[], json!({})); 16].join("\n");
+    let r = rig(&script);
+    r.live(CouncilMode::Fused, &[PM]).await;
+    for n in 0..16 {
+        r.confirmed(n * 20_000, &format!("What is item {n}?"));
+        settle(5_000).await;
+    }
+    let ticks = r.ticks();
+    assert_eq!(ticks.len(), 16, "one tick per question");
+    // A fresh session carries the last three minutes; a warm one only the lines since its cursor.
+    let carries = |k: usize, n: usize| packet(&ticks[k]).contains(&format!("What is item {n}?"));
+    assert!(carries(0, 0), "the first session starts fresh");
+    assert!(!carries(14, 12), "a warm session sends only the delta");
+    assert!(carries(15, 13), "the session is reset after 15 ticks");
+}
+
+// AC "no text in diagnostic logs": a tick that carries transcript text and shows a card leaves
+// stage records with ids and counts only.
+#[tokio::test(start_paused = true)]
+async fn a_tick_logs_its_stages_without_any_transcript_or_card_text() {
+    let mut shown = card("agt_pm", "Hidden card title");
+    shown["body"] = json!("Hidden card body.");
+    let r = rig(&tick_line(&[shown], json!({})));
+    r.live(CouncilMode::Fused, &[PM]).await;
+    r.confirmed(0, "Secret transcript words about Berlin?");
+    settle(2_000).await;
+    assert!(!r.cards().is_empty(), "a card was shown");
+    let log = std::fs::read_to_string(r._dir.path().join("logs").join("noter.log")).unwrap();
+    assert!(
+        log.contains("\"code\":\"validated\""),
+        "the tick's stages are logged: {log}"
+    );
+    for text in ["Secret transcript", "Berlin", "Hidden card"] {
+        assert!(!log.contains(text), "{text} reached the log");
+    }
 }
 
 #[tokio::test(start_paused = true)]
