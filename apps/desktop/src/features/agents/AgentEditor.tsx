@@ -55,7 +55,10 @@ export function AgentEditor({ agent: a, view, types, draft, error, focusName, on
   const tools = [...new Set(view.agents.flatMap((x) => x.tools))];
   const toolLabel = (id: string) => (id === "mcp__noter__search_calls" ? t("agents.tool.mcp__noter__search_calls") : id);
   const paused = a.status.type === "paused" ? reasonText(a.runtime, a.status.reason) : null;
-  const state = error?.field === "budget_share" ? "validation-error" : paused ? "runtime-unavailable" : view.live_call ? "live-call" : "default";
+  // @cpt-begin:cpt-noter-state-ui-agents-editor:p1:inst-invalid
+  const invalid = error != null && error.field !== "form"; // a failed field or the share total; a conflict or write error is a form error
+  // @cpt-end:cpt-noter-state-ui-agents-editor:p1:inst-invalid
+  const state = invalid ? "validation-error" : paused ? "runtime-unavailable" : view.live_call ? "live-call" : "default";
   const show = (text: string | null, id?: string) =>
     text && (
       <div className="e-form__err" id={id} role="status">

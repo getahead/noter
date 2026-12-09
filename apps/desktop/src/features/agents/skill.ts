@@ -52,7 +52,9 @@ export async function saveSkill(bridge: Bridge, s: SkillState): Promise<SkillSta
   // @cpt-begin:cpt-noter-flow-ui-agents-skill:p1:inst-save-skill
   // @cpt-begin:cpt-noter-state-ui-agents-editor:p1:inst-skill-save
   const res = await bridge.act("agents:skill_save", "agent_skill_save", () => bridge.core.agentSkillSave({ agent_id: s.skill!.agent_id, rev: s.skill!.rev, body_md: body }), opts);
+  // @cpt-begin:cpt-noter-flow-ui-agents-skill:p1:inst-return-skill
   if (res.status === "ok") return { ...s, status: "READY", skill: res.data, draft: null, error: null, compare: null, versions: await versionsOf(bridge, res.data.agent_id, s) };
+  // @cpt-end:cpt-noter-flow-ui-agents-skill:p1:inst-return-skill
   // @cpt-end:cpt-noter-state-ui-agents-editor:p1:inst-skill-save
   // @cpt-end:cpt-noter-flow-ui-agents-skill:p1:inst-save-skill
   // @cpt-begin:cpt-noter-flow-ui-agents-skill:p1:inst-skill-failure
@@ -61,7 +63,9 @@ export async function saveSkill(bridge: Bridge, s: SkillState): Promise<SkillSta
     const latest = await getSkill(bridge, s.skill.agent_id);
     return { ...s, skill: latest.skill ?? s.skill, error: t("agents.skill_conflict") };
   }
+  // @cpt-begin:cpt-noter-flow-ui-agents-skill:p1:inst-return-skill
   return { ...s, error: res.error.code === "invalid_input" ? t("agents.skill_required") : t("agents.write_error") };
+  // @cpt-end:cpt-noter-flow-ui-agents-skill:p1:inst-return-skill
   // @cpt-end:cpt-noter-flow-ui-agents-skill:p1:inst-skill-failure
 }
 

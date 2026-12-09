@@ -96,8 +96,10 @@ export async function createAgent(bridge: Bridge, template: AgentTemplate): Prom
   if (res.status !== "ok") return setAgents({ notice: t("agents.write_error") });
   // @cpt-begin:cpt-noter-flow-ui-agents-add-edit:p1:inst-select-new
   // @cpt-begin:cpt-noter-flow-ui-agents-add-edit:p1:inst-runtime-default
+  // @cpt-begin:cpt-noter-flow-ui-agents-add-edit:p1:inst-return-add
   applyAgent(res.data.agent);
   setAgents({ selected: res.data.agent.id, pane: "settings", focusName: res.data.agent.id, filter: null, notice: null });
+  // @cpt-end:cpt-noter-flow-ui-agents-add-edit:p1:inst-return-add
   // @cpt-end:cpt-noter-flow-ui-agents-add-edit:p1:inst-runtime-default
   // @cpt-end:cpt-noter-flow-ui-agents-add-edit:p1:inst-select-new
 }
@@ -127,6 +129,7 @@ async function saveOne(bridge: Bridge, id: string): Promise<boolean> {
   // @cpt-begin:cpt-noter-algo-ui-agents-save-fields:p1:inst-save
   const res = await act(bridge, "agent_update", () => bridge.core.agentUpdate({ agent_id: id, rev: agent.rev, patch: draft as AgentPatch }));
   // @cpt-end:cpt-noter-algo-ui-agents-save-fields:p1:inst-save
+  // @cpt-begin:cpt-noter-state-ui-agents-editor:p1:inst-save-result
   if (res.status === "ok") {
     const a = res.data.agent;
     applyAgent(a);
@@ -137,10 +140,12 @@ async function saveOne(bridge: Bridge, id: string): Promise<boolean> {
       const { [id]: _sent, ...drafts } = s.drafts;
       return { drafts: Object.keys(left).length ? { ...drafts, [id]: left } : drafts, errors };
     });
+    // @cpt-begin:cpt-noter-flow-ui-agents-runtime:p1:inst-return-runtime
     // @cpt-begin:cpt-noter-flow-ui-agents-runtime:p1:inst-runtime-feedback
     if (draft.runtime && draft.runtime !== agent.runtime)
       holdUndo({ target: { type: "change", change_id: res.data.change_id }, message: t("agents.now_runs_on", { name: a.name, runtime: runtimeLabel(a.runtime) }), refresh: () => loadAgents(bridge) });
     // @cpt-end:cpt-noter-flow-ui-agents-runtime:p1:inst-runtime-feedback
+    // @cpt-end:cpt-noter-flow-ui-agents-runtime:p1:inst-return-runtime
     return true;
   }
   const e = res.error;
@@ -156,6 +161,7 @@ async function saveOne(bridge: Bridge, id: string): Promise<boolean> {
   setAgents((s) => ({ errors: { ...s.errors, [id]: errorFor(e) } }));
   return false;
   // @cpt-end:cpt-noter-algo-ui-agents-save-fields:p1:inst-conflict
+  // @cpt-end:cpt-noter-state-ui-agents-editor:p1:inst-save-result
 }
 
 /** Save the whole set of changed shares at once (all or nothing, one Undo batch); an invalid set stays as drafts with its error. */
@@ -197,7 +203,9 @@ async function saveShares(bridge: Bridge, say?: (text: string) => void): Promise
 /** Save every valid draft: the shares as one set first, then the other fields; stop at the first refusal. Invalid drafts stay with their error. */
 export function saveDrafts(bridge: Bridge, say?: (text: string) => void): Promise<void> {
   return serial(async () => {
+    // @cpt-begin:cpt-noter-state-ui-agents-editor:p1:inst-submit
     if (!(await saveShares(bridge, say))) return void (await loadAgents(bridge));
+    // @cpt-end:cpt-noter-state-ui-agents-editor:p1:inst-submit
     for (const id of saveOrder(state.view?.agents ?? [], state.drafts)) {
       const s = state;
       const agent = s.view?.agents.find((a) => a.id === id);
@@ -211,7 +219,9 @@ export function saveDrafts(bridge: Bridge, say?: (text: string) => void): Promis
       }
       // @cpt-begin:cpt-noter-algo-ui-agents-save-fields:p1:inst-return-save
       // a refusal part-way leaves earlier saves confirmed: reread so the list shows exactly what the core holds
+      // @cpt-begin:cpt-noter-state-ui-agents-editor:p1:inst-submit
       if (!(await saveOne(bridge, id))) return void (await loadAgents(bridge));
+      // @cpt-end:cpt-noter-state-ui-agents-editor:p1:inst-submit
       // @cpt-end:cpt-noter-algo-ui-agents-save-fields:p1:inst-return-save
     }
   });

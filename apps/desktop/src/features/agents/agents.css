@@ -1,7 +1,7 @@
 /* Agents (prototype 50-e.css, .ag-* / .e-agrow* / .e-form* / .e-council* / .e-skel): the split list, the editor and the council. */
 .ag-page { container: ag-page / inline-size; display: grid; gap: 8px; }
 .ag-split { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 0; border: 1px solid var(--sep); border-radius: var(--r-card); background: var(--card-bg); min-height: 560px; overflow: hidden; }
-.ag-list { border-right: 1px solid var(--sep); padding: 10px 8px; display: grid; align-content: start; gap: 6px; background: var(--side-bg); }
+.ag-list { border-right: 1px solid var(--sep); padding: 10px 8px; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 6px; background: var(--side-bg); }
 .ag-council { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; border-radius: var(--r-control); padding: 8px; cursor: pointer; text-align: left; color: var(--label); font: inherit; font-weight: 600; }
 .ag-council .np-dim { font-weight: 400; font-size: 12px; margin-left: auto; }
 .ag-council:hover { background: var(--sel-unemph); }

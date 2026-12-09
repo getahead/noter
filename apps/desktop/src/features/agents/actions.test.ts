@@ -356,4 +356,14 @@ describe("council (cpt-noter-flow-ui-agents-council)", () => {
     toggleFilter(null);
     expect(agentsState().filter).toBeNull();
   });
+  it("changing a field, a membership or rereading keeps the filter and the selection", async () => {
+    const m = make();
+    await loadAgents(m.bridge);
+    select("a");
+    toggleFilter("planning");
+    await edit(m.bridge, "a", { effort: "high" });
+    await setRunsOn(m.bridge, m.a, "one_on_one", true);
+    await loadAgents(m.bridge);
+    expect(agentsState()).toMatchObject({ selected: "a", filter: "planning" });
+  });
 });

@@ -193,6 +193,10 @@ describe("agent editor (cpt-noter-component-ui-agent-editor)", () => {
     expect(h).toContain("skills/a/SKILL.md");
     expect(h).toContain('<optgroup label="Your accounts">');
   });
+  it("FIELD_INVALID: any failed field, not only the share, puts the editor in validation-error; a form error does not", () => {
+    for (const field of ["name", "runtime", "model"] as const) expect(renderToString(<AgentEditor {...props({ draft: { name: " " }, error: { field, text: "x" } })} />)).toContain('data-state="validation-error"');
+    expect(renderToString(<AgentEditor {...props({ error: { field: "form", text: "x" } })} />)).toContain('data-state="default"');
+  });
   it("sends each field change; Name is local until Return; a form error offers Save Again", () => {
     const p = props({ error: { field: "form", text: "This agent changed elsewhere. Review your change and save it again." }, draft: { name: "A" } });
     const tree = rendered(AgentEditor, p);
