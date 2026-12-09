@@ -1077,7 +1077,10 @@ impl Harness {
             details
         };
         // Seeding people replaces the rows a call's participants point at, so the calls follow.
-        let people_seeded = !topics_only && accepted["people"] != wanted["people"];
+        // A world read echoes the core's own people, which is no change to seed.
+        let people_seeded = !topics_only
+            && wanted["people"] != current["people"]
+            && wanted["people"] != accepted["people"];
         if people_seeded {
             self.seed_people(&wanted)?;
         }

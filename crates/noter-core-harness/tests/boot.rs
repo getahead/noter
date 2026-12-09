@@ -3656,6 +3656,8 @@ async fn an_unknown_scenario_is_refused_by_name() {
         .call("main", "harness.scenario", json!({ "name": "nope" }))
         .await;
     assert_eq!(answer["error"]["code"], "invalid_input", "{answer}");
+    r.finish().await;
+}
 
 // Seeding people replaces the rows a call's participants point at, so a world_set that changes a
 // person must leave every call with the participants it had (#1447).
