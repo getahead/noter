@@ -100,6 +100,7 @@ fn list_args(target: HistoryTarget) -> HistoryListArgs {
         target,
         actor: ActorFilter::All,
         job_id: None,
+        batch_id: None,
         from: None,
         to: None,
         page: PageRequest {
@@ -314,7 +315,8 @@ async fn undo_and_redo_much_later_with_the_same_handle_publish_the_whole_call() 
         undone,
         UndoResult {
             undone: 1,
-            skipped_edited_later: 0
+            skipped_edited_later: 0,
+            skipped_change_ids: vec![]
         }
     );
     assert_eq!(title_of(&core, "call_a"), "Call call_a");
@@ -380,7 +382,8 @@ async fn a_batch_with_one_row_edited_later_reverses_two_and_counts_one() {
         done,
         UndoResult {
             undone: 2,
-            skipped_edited_later: 1
+            skipped_edited_later: 1,
+            skipped_change_ids: vec![]
         }
     );
     assert_eq!(title_of(&core, "call_a"), "Call call_a");

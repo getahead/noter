@@ -435,6 +435,10 @@ impl CliAccounts {
             CliTool::ClaudeCode => &self.claude,
             CliTool::Codex => &self.codex,
             CliTool::Ollama => &self.ollama,
+            // Evidence tools are found on PATH by the evidence job, not by the account probes.
+            CliTool::Acli => Path::new("acli"),
+            CliTool::Bkt => Path::new("bkt"),
+            CliTool::Gh => Path::new("gh"),
         }
     }
 }
@@ -502,7 +506,8 @@ async fn auth_state(
                     .then_some(None)
             }
         },
-        CliTool::Ollama => None,
+        // Evidence tools have no account sign-in to read here.
+        CliTool::Ollama | CliTool::Acli | CliTool::Bkt | CliTool::Gh => None,
     }
 }
 // @cpt-end:cpt-noter-algo-core-credentials-privacy-availability:p1:inst-availability-clis
@@ -619,7 +624,7 @@ impl AccountCli for CliAccounts {
             let tested = match tool {
                 CliTool::ClaudeCode => Some(super::claude_code::TESTED),
                 CliTool::Codex => Some(super::codex::TESTED),
-                CliTool::Ollama => None,
+                CliTool::Ollama | CliTool::Acli | CliTool::Bkt | CliTool::Gh => None,
             };
             let (identity, auth_known) = match auth_state(tool, program, &self.codex_home).await {
                 Some(identity) => (identity, true),

@@ -419,6 +419,10 @@ pub struct GlossaryTerm {
     /// Apply future matches without a proposal ("Always for this term").
     pub always_apply: bool,
     pub added_from: Option<CallRef>,
+    /// `proposal_always_for_term`: the proposal accepted in the same transaction as the rule.
+    #[serde(default)]
+    #[specta(optional)]
+    pub accepted: Option<crate::model::ProposalOutcome>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]

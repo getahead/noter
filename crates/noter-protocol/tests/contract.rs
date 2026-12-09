@@ -678,3 +678,32 @@ fn fused_role_reviews_name_exactly_the_requested_roles() {
     };
     assert!(twice.check_roles(&["agt_pm", "agt_architect"]).is_err());
 }
+
+// M5 contract asks C-1..C-11 and C-14: every addition is optional on the wire, so a payload
+// written before them still reads, and the new variants have their wire names.
+#[test]
+fn the_m5_asks_are_additive_on_the_wire() {
+    use noter_protocol::model::*;
+    use serde_json::json;
+    let undone: UndoResult =
+        serde_json::from_value(json!({"undone": 1, "skipped_edited_later": 2})).unwrap();
+    assert!(undone.skipped_change_ids.is_empty());
+    let list: HistoryListArgs = serde_json::from_value(json!({
+        "target": {"type": "all"}, "actor": "all", "page": {"cursor": null, "limit": null}
+    }))
+    .unwrap();
+    assert_eq!(list.batch_id, None);
+    let overview: PerfOverview = serde_json::from_value(json!({
+        "tiles": [], "bottlenecks": [], "calls_measured": 0, "roll_up_failed": false
+    }))
+    .unwrap();
+    assert!(overview.stages.is_empty() && overview.machine.is_none());
+    assert_eq!(json!(ProposalDecision::Dismiss), "dismiss");
+    assert_eq!(json!(CliTool::Acli), "acli");
+    assert_eq!(json!(CliTool::Bkt), "bkt");
+    assert_eq!(json!(CliTool::Gh), "gh");
+    assert_eq!(json!(BriefAction::Preview), json!({"type": "preview"}));
+    let brief: BriefResult =
+        serde_json::from_value(json!({"path": "p", "opened_with": null})).unwrap();
+    assert_eq!(brief.markdown, None);
+}

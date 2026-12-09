@@ -199,6 +199,7 @@ impl Core {
         Ok(UndoResult {
             undone: reversed.done,
             skipped_edited_later: reversed.skipped,
+            skipped_change_ids: vec![],
         })
         // @cpt-end:cpt-noter-flow-core-history-undo-reverse:p1:inst-reverse-return
     }
@@ -612,6 +613,7 @@ impl Core {
             target: selection.target,
             actor: ActorFilter::All,
             job_id: None,
+            batch_id: None,
             from: selection.from.map(TimestampMs),
             to: selection.to.map(TimestampMs),
             page: PageRequest {

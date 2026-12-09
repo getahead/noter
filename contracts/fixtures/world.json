@@ -1518,6 +1518,7 @@
   "glossary": {
     "terms": [
       {
+        "accepted": null,
         "added_from": null,
         "always_apply": false,
         "id": "gls_vhi",
@@ -2016,6 +2017,7 @@
           "kind": "evidence_collection",
           "name": "Evidence collection",
           "progress": null,
+          "source_id": null,
           "started_at": 1792123200000,
           "status": "succeeded"
         },
@@ -2472,6 +2474,7 @@
     "bottlenecks": [
       {
         "agent": null,
+        "cause": null,
         "component": "engine",
         "example_calls": [
           {
@@ -2481,18 +2484,26 @@
             "title": "Backend sync"
           }
         ],
+        "metrics": [],
         "near": 11,
         "over": 3,
         "stage": "confirmed_text"
       }
     ],
     "calls_measured": 18,
+    "cost_usd": null,
+    "machine": null,
+    "quality": [],
     "roll_up_failed": false,
+    "stages": [],
     "tiles": [
       {
         "blocker": false,
+        "calls_needed": 0,
+        "higher_is_better": false,
         "label": "Answer card",
         "metric": "answer_card",
+        "p50": null,
         "p95": 8.100000381469727,
         "state": "near",
         "target": 9.0,
@@ -2502,21 +2513,26 @@
           8.399999618530273,
           8.100000381469727
         ],
+        "trend_word": null,
         "unit": "s"
       }
     ]
   },
   "proposals": [
     {
+      "actor": null,
       "batch_id": null,
       "confidence": "medium",
       "count": 1,
       "created_at": 1792126800000,
+      "editor": null,
       "evidence": [],
       "id": "chg_prop_1",
       "kind": "close_item",
       "reason": "PR #448 merged with VSTOR-1234 on 16 Oct",
       "rev": 1,
+      "spans": [],
+      "spans_total": 0,
       "target": {
         "id": "itm_virt",
         "kind": "item",
@@ -2526,15 +2542,19 @@
       "title": "Close “Virtualise the 10k-row table…”"
     },
     {
+      "actor": null,
       "batch_id": "bat_ostor",
       "confidence": "high",
       "count": 14,
       "created_at": 1792116000000,
+      "editor": null,
       "evidence": [],
       "id": "chg_prop_2",
       "kind": "apply_term",
       "reason": "You corrected “o-store” to “ostor” 3 times",
       "rev": 1,
+      "spans": [],
+      "spans_total": 0,
       "target": {
         "id": "gls_ostor",
         "kind": "glossary",
@@ -2836,15 +2856,19 @@
     },
     "proposals": [
       {
+        "actor": null,
         "batch_id": null,
         "confidence": "medium",
         "count": 1,
         "created_at": 1792126800000,
+        "editor": null,
         "evidence": [],
         "id": "chg_prop_1",
         "kind": "close_item",
         "reason": "PR #448 merged with VSTOR-1234 on 16 Oct",
         "rev": 1,
+        "spans": [],
+        "spans_total": 0,
         "target": {
           "id": "itm_virt",
           "kind": "item",
@@ -2854,15 +2878,19 @@
         "title": "Close “Virtualise the 10k-row table…”"
       },
       {
+        "actor": null,
         "batch_id": "bat_ostor",
         "confidence": "high",
         "count": 14,
         "created_at": 1792116000000,
+        "editor": null,
         "evidence": [],
         "id": "chg_prop_2",
         "kind": "apply_term",
         "reason": "You corrected “o-store” to “ostor” 3 times",
         "rev": 1,
+        "spans": [],
+        "spans_total": 0,
         "target": {
           "id": "gls_ostor",
           "kind": "glossary",

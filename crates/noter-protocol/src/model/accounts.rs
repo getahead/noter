@@ -49,6 +49,12 @@ pub enum CliTool {
     ClaudeCode,
     Codex,
     Ollama,
+    /// The Jira command line, an evidence tool (core-evidence).
+    Acli,
+    /// The Bitbucket command line, an evidence tool.
+    Bkt,
+    /// The GitHub command line, an evidence tool.
+    Gh,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
