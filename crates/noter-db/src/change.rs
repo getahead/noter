@@ -374,9 +374,6 @@ impl Store {
             tx.commit().map_err(internal)
         })
     }
-            tx.commit().map_err(internal)
-        })
-    }
 
     /// One update of the copilot's `cards` rows (stack state, outcome, feedback) without a change
     /// row: History has no card entity, and a card action that changes a user record (a pinned

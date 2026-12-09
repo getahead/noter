@@ -199,7 +199,7 @@ async fn the_answer_card_tile_reads_p95_against_nine_seconds_and_a_dropout_is_a_
     assert_eq!(
         d.state,
         BudgetLevelState::Over,
-        "0% of calls without dropouts"
+        "0 of the calls without dropouts"
     );
 }
 
