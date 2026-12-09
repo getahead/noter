@@ -408,6 +408,14 @@ impl CoreApi for Core {
         self.history_page(args)
     }
 
+    async fn proposals_list(
+        &self,
+        _ctx: &CommandCtx,
+        args: ProposalsListArgs,
+    ) -> Result<Page<ProposalRow>, CoreError> {
+        self.proposals_page(args)
+    }
+
     async fn history_export(
         &self,
         _ctx: &CommandCtx,

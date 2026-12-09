@@ -1,13 +1,13 @@
 //! The job scheduler in the composition root: `noter-jobs` on the core's store, clock and event
 //! emitter, with the capture guard the session manager feeds (TL-23).
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock, Weak};
 
 use noter_jobs::{
     BoxFuture, CaptureGuardState, JobHandler, PowerSource, ProgressSink, RunCtx, Scheduler, Stop,
 };
 use noter_protocol::ipc::event_names;
-use noter_protocol::model::{JobKind, JobProgress, JobRunRow};
+use noter_protocol::model::{JobKind, JobProgress, JobRunRow, JobRunStatus};
 use noter_protocol::TimestampMs;
 use serde_json::json;
 use tokio::sync::watch;
@@ -23,12 +23,18 @@ impl noter_jobs::Clock for CoreClock {
 }
 
 /// `jobs:progress`: one complete run row per committed step.
-struct Sink(Arc<dyn EventEmitter>);
+struct Sink(Arc<dyn EventEmitter>, Arc<OnceLock<Weak<Core>>>);
 
 impl ProgressSink for Sink {
     fn publish(&self, run: &JobRunRow) {
         let progress = JobProgress { run: run.clone() };
         self.0.emit(event_names::JOBS_PROGRESS, to_json(&progress));
+        // A failed run adds a warning to Activity and a later success clears it.
+        if matches!(run.status, JobRunStatus::Failed | JobRunStatus::Succeeded) {
+            if let Some(core) = self.1.get().and_then(Weak::upgrade) {
+                core.proposals_changed();
+            }
+        }
     }
 }
 
@@ -54,13 +60,14 @@ impl JobHandler for NoOp {
 pub(crate) fn build(
     store: Arc<noter_db::Store>,
     deps: &CoreDeps,
+    core: Arc<OnceLock<Weak<Core>>>,
 ) -> (Scheduler, watch::Sender<CaptureGuardState>) {
     let (guard, rx) = watch::channel(CaptureGuardState::default());
     let scheduler = Scheduler::new(noter_jobs::Deps {
         store,
         clock: Arc::new(CoreClock(deps.clock.clone())),
         power: deps.power.clone(),
-        sink: Arc::new(Sink(deps.events.clone())),
+        sink: Arc::new(Sink(deps.events.clone(), core)),
         guard: rx,
     });
     for kind in [

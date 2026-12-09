@@ -640,6 +640,8 @@ impl Core {
             banners.push(TodayBanner::AudioAccessNeverGranted);
         }
         // @cpt-end:cpt-noter-flow-core-items-today-dashboard:p1:inst-today-banners
+        // The heading counts them all; the dashboard previews the newest three.
+        let (proposals, proposals_total) = self.waiting_proposals(3)?;
         // @cpt-begin:cpt-noter-flow-core-items-today-dashboard:p1:inst-today-return
         Ok(TodayView {
             date: LocalDate(date),
@@ -653,9 +655,8 @@ impl Core {
             review_waiting: found.review_waiting,
             review_calls: found.review_calls,
             unnamed_speakers: found.unnamed_speakers,
-            // shortcut: proposals are produced from M5; Today shows none before.
-            proposals: vec![],
-            proposals_total: 0,
+            proposals,
+            proposals_total,
             banners,
             first_use: found.first_use,
         })

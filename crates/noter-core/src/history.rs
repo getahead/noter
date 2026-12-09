@@ -20,7 +20,7 @@ const DEFAULT_PAGE: u32 = 100;
 const MAX_PAGE: u32 = 500;
 
 /// A `changes` row as selected for History, before its labels are looked up.
-struct Raw {
+pub(crate) struct Raw {
     rowid: i64,
     id: String,
     batch_id: Option<String>,
@@ -347,12 +347,12 @@ impl Core {
 /// The entity types History lists, the ones an `EntityKind` names. The bookkeeping beside them
 /// (model runs, the egress audit, jobs and their runs, a section's versions, speaker constraints)
 /// is not a user-facing entity: it stays out of History even under the model filter.
-const LISTED: &str =
+pub(crate) const LISTED: &str =
     "('call', 'segment', 'speaker', 'person', 'item', 'summary', 'topic', 'agent', \
                       'source', 'glossary', 'setting', 'handoff')";
 
 /// The History select over `filter`, then `tail` (order, limit).
-fn select_sql(filter: &str, tail: &str) -> String {
+pub(crate) fn select_sql(filter: &str, tail: &str) -> String {
     format!(
         "SELECT c.rowid, c.id, c.batch_id,
                 CASE WHEN c.batch_id IS NULL THEN 1
@@ -387,7 +387,7 @@ fn select_sql(filter: &str, tail: &str) -> String {
     )
 }
 
-fn raw_rows(
+pub(crate) fn raw_rows(
     c: &noter_db::rusqlite::Connection,
     sql: &str,
     binds: Vec<Sql>,
@@ -486,7 +486,7 @@ fn filter_of(args: &HistoryListArgs) -> (String, Vec<Sql>) {
     (clauses.join(" AND "), binds)
 }
 
-fn change_row(r: Raw) -> Result<ChangeRow, CoreError> {
+pub(crate) fn change_row(r: Raw) -> Result<ChangeRow, CoreError> {
     let actor = match r.actor.split_once(':') {
         None if r.actor == "you" => Actor::You,
         Some(("job", id)) => Actor::Job {
