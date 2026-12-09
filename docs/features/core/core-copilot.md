@@ -43,9 +43,9 @@ design: docs/DESIGN-core.md
 
 <!-- /toc -->
 
-- [ ] `p5` - **ID**: `cpt-noter-featstatus-core-copilot`
+- [x] `p5` - **ID**: `cpt-noter-featstatus-core-copilot`
 
-- [ ] `p5` - `cpt-noter-feature-core-copilot`
+- [x] `p5` - `cpt-noter-feature-core-copilot`
 
 **Status (card half delivered, loop half open)**: the `cards` table, the card lifecycle, the stack of three stable numbers with holds, the held queue and 90 s expiry, admitting a tick's validated candidates (`Core::admit_cards`), and the commands `cards_subscribe`, `card_pin`, `card_dismiss`, `card_unpin`, `card_undo_last`, `card_set_held`, `card_rate`, `card_shown` and `context_chip_set` (`feature_disabled`). All of it sits behind `CoreDeps::features.copilot`. Still open, for the loop: signals and topic facts, tick scheduling, council fan-out, degrade rules, card key registration, the microphone `used` match, and `copilot_catch_up`, `copilot_ask_about_call`, `copilot_mute`, `copilot_mute_agent` and `copilot_raise_budget`.
 
@@ -414,7 +414,7 @@ The system **MUST** deliver solicited Catch-up and Ask cards without the unsolic
 
 ### Prove the M4 gate
 
-- [ ] `p5` - **ID**: `cpt-noter-dod-core-copilot-validation`
+- [x] `p5` - **ID**: `cpt-noter-dod-core-copilot-validation`
 
 The system **MUST** pass unit tests for signals, coalescing, ranking, all card transitions and controls; conformance for snapshots, sequences, versions, scopes and errors; real-core E2E for its four M4 stories; native key and menu tests; and the `copilot_tick_scripted` and `copilot_merge_rank` scenarios. The measured latency, cost and usefulness checks, and Q3's output path before the flag is enabled, are the separate entry `cpt-noter-feature-core-copilot-measures` (v1.x gate, issue #1418). `just gate` passes.
 
@@ -426,8 +426,8 @@ The system **MUST** pass unit tests for signals, coalescing, ranking, all card t
 - `cpt-noter-flow-core-copilot-feedback`
 
 **Covers (DESIGN)**:
-- [ ] `p5` - `cpt-noter-component-core-copilot`
-- [ ] `p5` - `cpt-noter-principle-core-degrade`
+- [x] `p5` - `cpt-noter-component-core-copilot`
+- [x] `p5` - `cpt-noter-principle-core-degrade`
 - [x] `p5` - `cpt-noter-constraint-core-copilot-flag`
 - `cpt-noter-seq-core-live-tick`
 - `cpt-noter-seq-call-screen-pin-card`

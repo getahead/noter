@@ -2,6 +2,7 @@
 //! the council runs through the router (scripted runtime, TL-13) and its candidates go to the
 //! card half; Catch-up and Ask, mute, agent mute, budget and the whole `copilot:status`. Time is
 //! tokio's, paused (TL-4).
+// @cpt-dod:cpt-noter-dod-core-copilot-validation:p1
 
 #[path = "common/events.rs"]
 mod events;
