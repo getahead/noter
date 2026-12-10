@@ -40,6 +40,13 @@ describe("job controls", () => {
     expect(ok(await settings.jobsList({})).jobs.find((j) => j.id === before.id)).toEqual(afterBattery);
   });
 
+  it("jobs_list names the evidence tools acli, bkt and gh, one row each", async () => {
+    const list = ahead(await s.core("settings").jobsList({}));
+    if (!list) return;
+    expect(list.evidence_tools.map((t) => t.tool).sort()).toEqual(["acli", "bkt", "gh"]);
+    for (const t of list.evidence_tools) expect(t.installed || (t.path === null && t.version === null)).toBe(true);
+  });
+
   it("an unknown job is not_found for update, run and cancel", async () => {
     if (!ahead(await s.core("settings").jobsList({}))) return;
     expect(refused(await s.core("settings").jobUpdate({ job_id: "job_nope", enabled: false })).code).toBe("not_found");
