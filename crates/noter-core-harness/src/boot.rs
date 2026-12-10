@@ -211,7 +211,12 @@ fn shaman_batch(w: &mut FakeWorld, edited: bool) -> Result<(), String> {
         .ok_or("shaman batch scenario: no saved transcript to put the spans in")?;
     let template = transcript.segments[0].clone();
     let call = transcript.call_id.clone();
-    let at = TimestampMs(w.now.0 - 5 * 3_600_000);
+    // Last night's run, kept inside today's UTC day: the E2E core runs on the wall clock, and
+    // 5 hours before 03:00 is yesterday, where the day view does not look.
+    let day_start = w.now.0 - w.now.0.rem_euclid(86_400_000);
+    let at = TimestampMs((w.now.0 - 5 * 3_600_000).max(day_start + 60_000));
+    // The user's later edits come after the run and before now.
+    let later = TimestampMs(at.0 + (2 * 3_600_000).min((w.now.0 - at.0) / 2));
     let mut rows = vec![];
     for n in 0..37u32 {
         let before = format!("Then the shuman service restarts, span {n}.");
@@ -224,7 +229,7 @@ fn shaman_batch(w: &mut FakeWorld, edited: bool) -> Result<(), String> {
                 &seg,
                 (&after, &user),
                 (Actor::You, None),
-                TimestampMs(at.0 + 2 * 3_600_000),
+                later,
             ));
             after = user;
         }

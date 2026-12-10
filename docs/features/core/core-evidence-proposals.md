@@ -220,20 +220,20 @@ Let the user review the night's changes in one list and reverse a wrong correcti
 
 ### Assemble Activity and counts
 
-- [ ] `p1` - **ID**: `cpt-noter-algo-core-evidence-proposals-activity`
+- [x] `p1` - **ID**: `cpt-noter-algo-core-evidence-proposals-activity`
 
 **Input**: Local day, actor filter and a consistent read snapshot.
 
 **Output**: `ActivityView` and app-wide `ProposalCounts`.
 
 **Steps**:
-1. [ ] - `p1` - Validate the local day and read its timezone-aware start and end; use bound query parameters for day, actor and kind filters - `inst-activity-range`
-2. [ ] - `p1` - DB: SELECT changes for the day and actor using the change-log indexes; join actors, evidence and job runs in bulk - `inst-activity-read`
-3. [ ] - `p1` - Group job changes by run, preserve batch ids and sizes, and supply before/after, reason, confidence, evidence and undoable/redoable flags from history; user changes have no run - `inst-activity-group`
-4. [ ] - `p1` - Read pending proposals and unresolved failed runs, including source sync and evidence failures, for Waiting and Needs attention; a later successful retry clears the resolved warning - `inst-activity-attention`
-5. [ ] - `p1` - Compute global waiting and needs-attention counts independently of the selected day and actor; publish a newer version of `proposals:counts` after decisions and run outcome changes, and include it in app snapshots - `inst-activity-counts`
-6. [ ] - `p1` - **IF** the log cannot be read, **RETURN** `change_log_unreadable`; do not replace the failure with an empty day - `inst-activity-error`
-7. [ ] - `p1` - **RETURN** `ActivityView` with empty collections for a genuinely empty result - `inst-activity-return`
+1. [x] - `p1` - Validate the local day and read its timezone-aware start and end; use bound query parameters for day, actor and kind filters - `inst-activity-range`
+2. [x] - `p1` - DB: SELECT changes for the day and actor using the change-log indexes; join actors, evidence and job runs in bulk - `inst-activity-read`
+3. [x] - `p1` - Group job changes by run, preserve batch ids and sizes, and supply before/after, reason, confidence, evidence and undoable/redoable flags from history; user changes have no run - `inst-activity-group`
+4. [x] - `p1` - Read pending proposals and unresolved failed runs, including source sync and evidence failures, for Waiting and Needs attention; a later successful retry clears the resolved warning - `inst-activity-attention`
+5. [x] - `p1` - Compute global waiting and needs-attention counts independently of the selected day and actor; publish a newer version of `proposals:counts` after decisions and run outcome changes, and include it in app snapshots - `inst-activity-counts`
+6. [x] - `p1` - **IF** the log cannot be read, **RETURN** `change_log_unreadable`; do not replace the failure with an empty day - `inst-activity-error`
+7. [x] - `p1` - **RETURN** `ActivityView` with empty collections for a genuinely empty result - `inst-activity-return`
 
 ## 4. States (CDSL)
 
