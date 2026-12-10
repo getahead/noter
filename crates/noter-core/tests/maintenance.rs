@@ -65,6 +65,8 @@ async fn open(battery: bool) -> (Arc<Core>, Arc<Events>) {
         )
         .unwrap(),
     );
+    // The machine's own acli and gh must not decide these tests.
+    core.set_evidence_tools(Arc::new(Detected));
     core.start_first_run();
     tokio::time::sleep(Duration::from_millis(10)).await;
     (core, events)
@@ -348,7 +350,6 @@ impl EvidenceTools for Detected {
 #[tokio::test(start_paused = true)]
 async fn the_job_list_reports_the_detected_evidence_tools() {
     let (core, _events) = open(false).await;
-    core.set_evidence_tools(Arc::new(Detected));
     let list = core.jobs_list(&settings(), NoArgs {}).await.unwrap();
     let seen: Vec<_> = list
         .evidence_tools
