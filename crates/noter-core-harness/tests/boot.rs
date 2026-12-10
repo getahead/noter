@@ -3852,3 +3852,182 @@ async fn the_seeded_proposals_can_be_accepted_and_the_term_saved_as_a_rule() {
     );
     r.finish().await;
 }
+
+// X-4, Performance: seven days of measured ticks on the real core. `performance-bottleneck` has
+// three measured calls: Release planning (the example: normal ticks, four late ones after a session
+// reset, two slow ones), a 1:1 on 9 Oct and a standup that are on budget on every stage.
+async fn overview(r: &mut Runner, call_type: Value) -> Value {
+    let args = json!({ "period": "days7", "call_type": call_type });
+    r.ok("main", "perf_overview", args).await
+}
+
+fn tile(overview: &Value, metric: &str) -> Value {
+    let tiles = overview["tiles"].as_array().unwrap();
+    tiles
+        .iter()
+        .find(|t| t["metric"] == metric)
+        .unwrap()
+        .clone()
+}
+
+#[tokio::test]
+async fn the_performance_bottleneck_scenario_measures_the_answer_card_over_its_budget() {
+    let mut r = start().await;
+    r.ok(
+        "main",
+        "harness.scenario",
+        json!({ "name": "performance-bottleneck" }),
+    )
+    .await;
+    let all = overview(&mut r, Value::Null).await;
+    let answer = tile(&all, "answer_card");
+    assert!(
+        (answer["p95"].as_f64().unwrap() - 9.8).abs() < 0.001,
+        "{answer}"
+    );
+    assert_eq!(
+        (answer["target"].as_f64(), answer["state"].as_str()),
+        (Some(9.0), Some("over"))
+    );
+    assert_eq!(answer["calls_needed"], 0, "three calls are measured");
+    let first_token = all["stages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["stage"] == "first_token")
+        .unwrap();
+    assert_eq!(
+        (
+            first_token["p95_ms"].as_u64(),
+            first_token["budget_ms"].as_u64()
+        ),
+        (Some(4400), Some(1500))
+    );
+    let top = &all["bottlenecks"][0];
+    assert_eq!(
+        (top["stage"].as_str(), top["component"].as_str()),
+        (Some("first_token"), Some("claude"))
+    );
+    assert_eq!(top["example_calls"][0]["id"], "call_release_planning");
+    assert_eq!(all["roll_up_failed"], false);
+    // The 1:1 of 9 Oct is on budget on every stage: it is the separate all-on-budget call.
+    let one = overview(&mut r, json!("one_on_one")).await;
+    assert_eq!(one["bottlenecks"].as_array().unwrap().len(), 0, "{one}");
+    assert_eq!(tile(&one, "answer_card")["state"], "ok");
+    r.finish().await;
+}
+
+#[tokio::test]
+async fn the_performance_scopes_hold_nothing_or_two_calls() {
+    let mut r = start().await;
+    let none = overview(&mut r, Value::Null).await;
+    assert_eq!(none["calls_measured"], 0);
+    let answer = tile(&none, "answer_card");
+    assert_eq!(
+        (answer["p95"].is_null(), answer["calls_needed"].as_u64()),
+        (true, Some(3))
+    );
+    r.ok(
+        "main",
+        "harness.scenario",
+        json!({ "name": "performance-two-calls" }),
+    )
+    .await;
+    let two = overview(&mut r, Value::Null).await;
+    // The sparse tiles carry the labels DESIGN.md gives them.
+    let labels: Vec<String> = (two["tiles"].as_array().unwrap().iter())
+        .filter(|t| t["state"] == "not_enough_data")
+        .map(|t| t["label"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(labels, ["Confirmed text lag", "Outputs ready, cloud"]);
+    assert_eq!(two["calls_measured"], 2);
+    // Last Call is the newest call, and that one is measured.
+    let last = r
+        .ok("main", "perf_overview", json!({ "period": "last_call" }))
+        .await;
+    assert_eq!(last["calls_measured"], 1, "{last}");
+    assert_eq!(
+        tile(&two, "answer_card")["calls_needed"],
+        1,
+        "Needs 1 more call"
+    );
+    r.ok(
+        "main",
+        "harness.scenario",
+        json!({ "name": "performance-empty" }),
+    )
+    .await;
+    assert_eq!(overview(&mut r, Value::Null).await["calls_measured"], 0);
+    r.finish().await;
+}
+
+#[tokio::test]
+async fn the_performance_failed_rollup_scenario_flags_it_and_a_retry_clears_it() {
+    let mut r = start().await;
+    r.ok(
+        "main",
+        "harness.scenario",
+        json!({ "name": "performance-failed-rollup" }),
+    )
+    .await;
+    assert_eq!(overview(&mut r, Value::Null).await["roll_up_failed"], true);
+    r.ok(
+        "main",
+        "job_run_now",
+        json!({ "job_id": "job_metrics_roll_up" }),
+    )
+    .await;
+    for _ in 0..50 {
+        if overview(&mut r, Value::Null).await["roll_up_failed"] == false {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(
+        overview(&mut r, Value::Null).await["roll_up_failed"],
+        false,
+        "the retry succeeded"
+    );
+    r.finish().await;
+}
+
+// X-4, Activity: `activity-job-held` makes the Backup job work until it is cancelled: accepted,
+// running, then cancelled by `job_cancel`.
+#[tokio::test]
+async fn the_job_held_scenario_accepts_a_backup_run_that_waits_until_it_is_cancelled() {
+    let mut r = start().await;
+    r.ok(
+        "main",
+        "harness.scenario",
+        json!({ "name": "activity-job-held" }),
+    )
+    .await;
+    let accepted = r
+        .ok("main", "job_run_now", json!({ "job_id": "job_backup" }))
+        .await;
+    assert!(accepted["job_run_id"].is_string(), "{accepted}");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let list = r.ok("main", "jobs_list", json!({})).await;
+    let backup = list["jobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|j| j["id"] == "job_backup")
+        .unwrap()
+        .clone();
+    assert_eq!(backup["running"], true, "held: {backup}");
+    r.ok("main", "job_cancel", json!({ "job_id": "job_backup" }))
+        .await;
+    // The run stops at its next boundary.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let list = r.ok("main", "jobs_list", json!({})).await;
+    let backup = list["jobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|j| j["id"] == "job_backup")
+        .unwrap()
+        .clone();
+    assert_eq!(backup["last_run"]["status"], "cancelled", "{backup}");
+    r.finish().await;
+}

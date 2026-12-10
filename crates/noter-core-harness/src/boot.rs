@@ -27,8 +27,8 @@ use noter_protocol::fixtures::{world, FakeWorld};
 use noter_protocol::ipc::{dispatch_json, Caller, CommandCtx};
 use noter_protocol::model::*;
 use noter_protocol::{
-    AudioChannel, BatchId, CallId, ChangeId, ConfidenceLevel, CoreError, DetectionId, DurationMs,
-    EffectiveMode, ErrorCode, EvidenceId, JobId, JobRunId, OffsetMs, PermissionKind,
+    AudioChannel, BatchId, CallId, CallTypeId, ChangeId, ConfidenceLevel, CoreError, DetectionId,
+    DurationMs, EffectiveMode, ErrorCode, EvidenceId, JobId, JobRunId, OffsetMs, PermissionKind,
     PermissionState, Rev, SegmentId, TimestampMs,
 };
 use serde_json::{json, Value};
@@ -258,6 +258,60 @@ fn shaman_batch(w: &mut FakeWorld, edited: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Release planning (the example call, the newest), the 9 Oct 1:1 and (with `standup`) a Monday
+/// standup: clones of Backend sync that the metrics of `performance-*` are measured on; the 1:1 and
+/// the standup are on budget on every stage.
+fn measured_calls(w: &mut FakeWorld, standup: bool) -> Result<(), String> {
+    let template = (w
+        .calls
+        .iter()
+        .find(|c| c.id.as_str() == "call_backend")
+        .cloned())
+    .ok_or("performance scenario: the world has no Backend sync call")?;
+    let detail = (w
+        .call_details
+        .iter()
+        .find(|d| d.call.id.as_str() == "call_backend")
+        .cloned())
+    .ok_or("performance scenario: the world has no Backend sync details")?;
+    let mut wanted = vec![
+        (
+            "call_release_planning",
+            "Release planning",
+            "cross_team",
+            // The newest call (the live one starts at the clock): Last Call measures it.
+            60_000,
+        ),
+        (
+            "call_1on1_anna",
+            "1:1 with Anna K.",
+            "one_on_one",
+            -7 * 86_400_000 + 7_200_000,
+        ),
+    ];
+    if standup {
+        wanted.push(("call_standup_mon", "Standup", "standup", -4 * 86_400_000));
+    }
+    for (id, title, kind, offset) in wanted {
+        if w.calls.iter().any(|c| c.id.as_str() == id) {
+            continue;
+        }
+        let mut call = template.clone();
+        call.id = CallId::new(id);
+        call.title = title.into();
+        call.call_type = CallTypeId(kind.into());
+        call.started_at = TimestampMs(w.now.0 + offset);
+        let mut d = detail.clone();
+        d.call = call.clone();
+        // The speakers, marks and gaps are the template's own rows.
+        (d.speakers, d.marks, d.gaps) = (vec![], vec![], vec![]);
+        d.first_recorded_call = false;
+        w.calls.push(call);
+        w.call_details.push(d);
+    }
+    Ok(())
+}
+
 /// The job's last run, an hour ago, failed with `error`; the job row is made when the world has
 /// none under the scheduler's id.
 fn failed_run(
@@ -473,7 +527,7 @@ fn shaman_change(
 pub fn scenario(name: &str, now: TimestampMs, w: &mut FakeWorld) -> Result<(), String> {
     // The M5 story data is dated from the core's own clock (the wall clock unless a test fixes it),
     // so its today scope finds it.
-    if name.starts_with("activity-") {
+    if name.starts_with("activity-") || name.starts_with("performance-") {
         w.now = now;
     }
     let idle = CaptureState {
@@ -668,9 +722,38 @@ pub fn scenario(name: &str, now: TimestampMs, w: &mut FakeWorld) -> Result<(), S
             ),
             ErrorCode::Internal,
         )?,
+        // X-4, Performance: seven days of measured ticks (`seed::metric_rows`), over three calls.
+        "performance-bottleneck" => measured_calls(w, true)?,
+        "performance-failed-rollup" => {
+            measured_calls(w, true)?;
+            failed_run(
+                w,
+                (
+                    "job_metrics_roll_up",
+                    JobKind::MetricsRollUp,
+                    "Metrics roll-up",
+                ),
+                ErrorCode::Internal,
+            )?;
+        }
+        "performance-two-calls" => measured_calls(w, false)?,
+        "performance-empty" => {
+            let measured = |id: &str| {
+                ![
+                    "call_release_planning",
+                    "call_1on1_anna",
+                    "call_standup_mon",
+                ]
+                .contains(&id)
+            };
+            w.calls.retain(|c| measured(c.id.as_str()));
+            w.call_details.retain(|d| measured(d.call.id.as_str()));
+        }
+        // The Backup job works until cancelled (`scenario_effects`): accepted, then held.
+        "activity-job-held" => {}
         _ => {
             return Err(format!(
-                "unknown scenario {name}; known: idle, paused-5-min, handoff, menu-review, low-disk, detected, new-meeting, call-seems-ended, switched-to-local, first-call, activity-batch-37, activity-batch-37-edited, activity-proposals, activity-failed-evidence, activity-failed-rollup"
+                "unknown scenario {name}; known: idle, paused-5-min, handoff, menu-review, low-disk, detected, new-meeting, call-seems-ended, switched-to-local, first-call, activity-batch-37, activity-batch-37-edited, activity-proposals, activity-failed-evidence, activity-failed-rollup, performance-bottleneck, performance-failed-rollup, performance-two-calls, performance-empty, activity-job-held"
             ));
         }
     }
@@ -866,6 +949,7 @@ impl Harness {
                 .world_set(json!({ "world": w }))
                 .await
                 .map_err(failed)?;
+            harness.scenario_effects(name).map_err(failed)?;
         }
         if let Some(displays) = options.displays {
             harness.native.update(|r| r.displays = displays);
@@ -1147,7 +1231,39 @@ impl Harness {
             serde_json::from_value(self.world_get().await?).map_err(crate::internal)?;
         scenario(name, self.clock.now(), &mut w)
             .map_err(|e| CoreError::new(ErrorCode::InvalidInput, e))?;
-        self.world_set(json!({ "world": w })).await
+        let done = self.world_set(json!({ "world": w })).await?;
+        self.scenario_effects(name)?;
+        Ok(done)
+    }
+
+    /// What a scenario changes outside the world: the Backup handler and the measured ticks.
+    fn scenario_effects(&self, name: &str) -> Result<(), CoreError> {
+        if name == "activity-job-held" {
+            // The Backup job now works until it is cancelled (what a long backup does).
+            noter_core::testing::hold_backup_until_cancelled(&self.core);
+        }
+        if !name.starts_with("performance-") {
+            return Ok(());
+        }
+        // The calls were re-seeded by the world (their metrics went with them): a scenario's
+        // measurements replace whatever an earlier one left.
+        let db = noter_db::rusqlite::Connection::open(self.dir.join("noter.db"))
+            .map_err(crate::internal)?;
+        db.busy_timeout(std::time::Duration::from_secs(10))
+            .map_err(crate::internal)?;
+        db.execute_batch("DELETE FROM metrics")
+            .map_err(crate::internal)?;
+        let mut rows = seed::metric_rows(name, self.clock.now().0);
+        // The audit log is append-only, so a scenario applied again writes rows under new ids.
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        rows.extend(seed::cloud_rows(name, stamp));
+        if !rows.is_empty() {
+            self.core.store().insert_batch(rows)?;
+        }
+        Ok(())
     }
 
     /// Applies the slices that changed, or refuses the whole world with `not_implemented`

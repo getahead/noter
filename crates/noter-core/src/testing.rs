@@ -466,3 +466,26 @@ pub fn samplers_running(core: &Core) -> usize {
 pub fn roll_up(core: &Core) -> Result<u32, CoreError> {
     core.roll_up_metrics()
 }
+
+/// Makes the Backup job work until it is cancelled (`activity-job-held`): a run is accepted, shows
+/// as running and ends only on `job_cancel`, yielding at a safe boundary each round.
+pub fn hold_backup_until_cancelled(core: &Core) {
+    struct Held;
+    impl noter_jobs::JobHandler for Held {
+        fn run<'a>(
+            &'a self,
+            ctx: &'a mut noter_jobs::RunCtx,
+        ) -> noter_jobs::BoxFuture<'a, Result<(), noter_jobs::Stop>> {
+            Box::pin(async move {
+                loop {
+                    ctx.checkpoint().await?;
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+            })
+        }
+    }
+    core.scheduler().register(
+        noter_protocol::model::JobKind::Backup,
+        std::sync::Arc::new(Held),
+    );
+}

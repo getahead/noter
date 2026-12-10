@@ -702,6 +702,160 @@ pub(super) fn change_row(c: &Value) -> noter_db::Insert {
     }
 }
 
+/// The measured ticks of `performance-*`, as `metrics` rows (the recorder's names and units).
+/// Release planning, the example call: six normal ticks, four late ones after a session reset
+/// (Claude's first token 4.4 s) and two slow ones (9.8 s in all); the 1:1 and the standup are on
+/// budget on every stage (2.35 s). Over the 20 ticks Answer card p95 is 9.8 s against 9 s.
+pub(super) fn metric_rows(name: &str, now: i64) -> Vec<noter_db::Insert> {
+    // signals, retrieval, first token, full card, merge, paint (ms)
+    const NORMAL: [f64; 6] = [200.0, 80.0, 1200.0, 800.0, 50.0, 500.0];
+    const LATE: [f64; 6] = [250.0, 90.0, 4400.0, 900.0, 50.0, 800.0];
+    const SLOW: [f64; 6] = [900.0, 300.0, 4400.0, 2900.0, 300.0, 1000.0];
+    const BUDGET: [f64; 6] = [150.0, 60.0, 1000.0, 700.0, 40.0, 400.0];
+    let backend: Vec<[f64; 6]> = [vec![NORMAL; 6], vec![LATE; 4], vec![SLOW; 2]].concat();
+    let mut calls: Vec<(&str, Vec<[f64; 6]>)> = vec![
+        ("call_release_planning", backend),
+        ("call_1on1_anna", vec![BUDGET; 4]),
+    ];
+    match name {
+        "performance-bottleneck" | "performance-failed-rollup" => {
+            calls.push(("call_standup_mon", vec![BUDGET; 4]));
+        }
+        "performance-two-calls" => {}
+        _ => return vec![],
+    }
+    let stages = [
+        ("signals", "core"),
+        ("retrieval", "retrieval"),
+        ("first_token", "claude"),
+        ("validation", "claude"),
+        ("merge", "core"),
+    ];
+    let mut rows = vec![];
+    let mut metric = |call: &str,
+                      name: &str,
+                      stage: &str,
+                      component: &str,
+                      tick: Option<String>,
+                      ts: i64,
+                      value: f64,
+                      unit: &str| {
+        let id = format!("met_{call}_{}", rows_len(&rows));
+        rows.push(noter_db::Insert {
+            table: "metrics",
+            values: vec![
+                ("id", json!(id)),
+                ("ts", json!(ts)),
+                ("call_id", json!(call)),
+                ("name", json!(name)),
+                ("stage", json!(stage)),
+                ("component", json!(component)),
+                ("value", json!(value)),
+                ("unit", json!(unit)),
+                ("agent_id", json!("agt_pm")),
+                ("tick_id", json!(tick)),
+            ],
+        });
+    };
+    for (call, ticks) in &calls {
+        let ts = now - 6 * 3_600_000;
+        for (n, tick) in ticks.iter().enumerate() {
+            let id = format!("tick_{call}_{n}");
+            for (k, (stage, component)) in stages.iter().enumerate() {
+                metric(
+                    call,
+                    "tick_stage",
+                    stage,
+                    component,
+                    Some(id.clone()),
+                    ts + n as i64 * 60_000,
+                    tick[k],
+                    "ms",
+                );
+            }
+            metric(
+                call,
+                "card_shown",
+                "",
+                "",
+                Some(id),
+                ts + n as i64 * 60_000 + 1,
+                tick[5],
+                "ms",
+            );
+        }
+        metric(call, "lag", "hypothesis", "engine", None, ts, 1_200.0, "ms");
+        // The two-call scope is sparse: no confirmed lag and no outputs-ready time yet.
+        if name != "performance-two-calls" {
+            metric(call, "lag", "confirmed", "engine", None, ts, 2_000.0, "ms");
+            metric(
+                call,
+                "outputs_ready",
+                "",
+                "claude",
+                None,
+                ts,
+                90_000.0,
+                "ms",
+            );
+        }
+        metric(call, "dropout", "", "engine", None, ts, 0.0, "ms");
+    }
+    rows
+}
+
+/// One cloud run per measured call, each with its audit row: every request that left the Mac is
+/// logged (the Cloud requests logged tile). The ids carry `stamp` because the audit log is
+/// append-only and a scenario may be applied again.
+pub(super) fn cloud_rows(name: &str, stamp: u128) -> Vec<noter_db::Insert> {
+    let calls: &[&str] = match name {
+        "performance-bottleneck" | "performance-failed-rollup" => &[
+            "call_release_planning",
+            "call_1on1_anna",
+            "call_standup_mon",
+        ],
+        "performance-two-calls" => &["call_release_planning", "call_1on1_anna"],
+        _ => return vec![],
+    };
+    let mut rows = vec![];
+    for call in calls {
+        let run = format!("run_perf_{call}_{stamp}");
+        rows.push(noter_db::Insert {
+            table: "llm_runs",
+            values: vec![
+                ("id", json!(run)),
+                ("adapter", json!("claude")),
+                ("runtime_choice", json!("claude_account")),
+                ("model", json!("claude")),
+                ("skill", json!("council-tick")),
+                ("skill_version", json!("1")),
+                ("call_id", json!(call)),
+                ("prompt_hash", json!("perf")),
+            ],
+        });
+        rows.push(noter_db::Insert {
+            table: "audit_log",
+            values: vec![
+                ("id", json!(format!("aud_perf_{call}_{stamp}"))),
+                ("ts", json!(0)),
+                ("kind", json!("run")),
+                ("what", json!("council tick")),
+                ("destination", json!("anthropic")),
+                ("runtime_choice", json!("claude_account")),
+                ("call_id", json!(call)),
+                ("llm_run_id", json!(run)),
+                ("bytes_out", json!(1)),
+                ("payload_hash", json!("perf")),
+            ],
+        });
+    }
+    rows
+}
+
+fn rows_len(rows: &[noter_db::Insert]) -> usize {
+    rows.len()
+}
+
 /// A job of the world as the `jobs` row the scheduler defines it with.
 pub(super) fn job_row(j: &Value) -> noter_db::Insert {
     noter_db::Insert {

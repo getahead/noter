@@ -40,10 +40,17 @@ const STAGES: [(&str, &str, f64); 6] = [
 const TILES: [(&str, &str, &str, f64, bool, bool); 6] = [
     ("hypothesis_lag", "Hypothesis lag", "s", 2.0, false, false),
     ("answer_card", "Answer card", "s", 9.0, false, false),
-    ("confirmed_lag", "Confirmed lag", "s", 4.0, false, false),
+    (
+        "confirmed_lag",
+        "Confirmed text lag",
+        "s",
+        4.0,
+        false,
+        false,
+    ),
     (
         "outputs_ready_cloud",
-        "Outputs ready (cloud)",
+        "Outputs ready, cloud",
         "min",
         2.0,
         false,
