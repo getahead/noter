@@ -3776,6 +3776,17 @@ async fn the_failed_run_scenarios_leave_a_failed_last_run_on_the_job() {
         Some(json!("failed")),
         "{list}"
     );
+    // The row Activity shows reads "Jira not reachable", with Try Again and Open Settings.
+    let evidence = list["jobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|j| j["kind"] == "evidence_collection");
+    assert_eq!(
+        evidence.unwrap()["last_run"]["error"],
+        "tracker_unreachable",
+        "{list}"
+    );
     r.ok(
         "main",
         "harness.scenario",
@@ -4129,5 +4140,82 @@ async fn a_world_with_an_empty_log_leaves_no_changes_proposals_or_job_runs() {
             .all(|j| j["last_run"].is_null()),
         "{jobs}"
     );
+    r.finish().await;
+}
+
+// X-4: the example call of the bottleneck has some, not all, ticks late (the 4.4 s first token
+// against 1.5 s after a session reset); the 1:1 has none.
+#[tokio::test]
+async fn the_bottleneck_example_call_has_some_late_ticks_and_the_one_on_one_has_none() {
+    let mut r = start().await;
+    r.ok(
+        "main",
+        "harness.scenario",
+        json!({ "name": "performance-bottleneck" }),
+    )
+    .await;
+    let late = |detail: &Value| {
+        let ticks = detail["ticks"].as_array().unwrap();
+        (
+            ticks.iter().filter(|t| t["late"] == true).count(),
+            ticks.len(),
+        )
+    };
+    let example = r
+        .ok(
+            "main",
+            "perf_call",
+            json!({ "call_id": "call_release_planning" }),
+        )
+        .await;
+    let (n, all) = late(&example);
+    assert!(n > 0 && n < all, "{n} late of {all}: {example}");
+    let one = r
+        .ok("main", "perf_call", json!({ "call_id": "call_1on1_anna" }))
+        .await;
+    assert_eq!(late(&one).0, 0, "{one}");
+    r.finish().await;
+}
+
+// X-4: the harness core's evidence tools are scripted (Jira and GitHub signed in, nothing found),
+// so retrying the failed evidence run succeeds and clears the attention row.
+#[tokio::test]
+async fn retrying_the_failed_evidence_run_succeeds_on_the_scripted_tools() {
+    let mut r = start().await;
+    r.ok(
+        "main",
+        "harness.scenario",
+        json!({ "name": "activity-failed-evidence" }),
+    )
+    .await;
+    let status = |list: &Value| {
+        let jobs = list["jobs"].as_array().unwrap().iter();
+        jobs.filter(|j| j["kind"] == "evidence_collection")
+            .map(|j| j["last_run"]["status"].clone())
+            .next()
+    };
+    let before = r.ok("main", "jobs_list", json!({})).await;
+    assert_eq!(status(&before), Some(json!("failed")));
+    let id = before["jobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|j| j["kind"] == "evidence_collection")
+        .unwrap()["id"]
+        .clone();
+    r.ok("main", "job_run_now", json!({ "job_id": id })).await;
+    // The run is visible for a moment (the tools take about a second to answer), so a page can
+    // show it running before the row clears.
+    let during = r.ok("main", "jobs_list", json!({})).await;
+    assert_eq!(status(&during), Some(json!("running")), "{during}");
+    let mut now = Value::Null;
+    for _ in 0..100 {
+        now = r.ok("main", "jobs_list", json!({})).await;
+        if status(&now) == Some(json!("succeeded")) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(status(&now), Some(json!("succeeded")), "{now}");
     r.finish().await;
 }

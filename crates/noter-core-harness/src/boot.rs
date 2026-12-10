@@ -771,7 +771,7 @@ pub fn scenario(name: &str, now: TimestampMs, w: &mut FakeWorld) -> Result<(), S
                 JobKind::EvidenceCollection,
                 "Evidence collection",
             ),
-            ErrorCode::EvidenceToolMissing,
+            ErrorCode::TrackerUnreachable,
         )?,
         "activity-failed-rollup" => failed_run(
             w,
@@ -971,6 +971,7 @@ impl Harness {
         // @cpt-begin:cpt-noter-algo-core-harness-boot:p1:inst-build-core
         let core = Arc::new(Core::open(&dir, deps).map_err(|e| e.to_string())?);
         core.start_first_run();
+        core.set_evidence_tools(Arc::new(ScriptedEvidenceTools));
         // The core reads the accounts once at launch on its own (issue 1139): the world is
         // seeded only after that read, so a CLI probe answering late never overwrites it.
         core.accounts_read_at_launch().await;
