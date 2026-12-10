@@ -148,8 +148,8 @@ export function MaintenanceView(p: MaintenanceViewProps) {
       </Group>
       <Group title={t("maintenance.evidence")} foot={t("maintenance.policy")}>
         {EVIDENCE.map(([key, label, tool]) => {
-          // the core names the tool in `jobs_list`; compared as text because the contract's CliTool does not list evidence tools yet
-          const info = tool && p.list?.evidence_tools.find((x) => String(x.tool) === tool);
+          // the core names each evidence tool's state in `jobs_list` (CliTool acli, bkt, gh)
+          const info = tool && p.list?.evidence_tools.find((x) => x.tool === tool);
           return (
             <Row key={key} note={tool && info ? (info.installed ? [t("maintenance.tool_detected"), info.version].filter(Boolean).join(" · ") : t("maintenance.tool_missing", { tool })) : undefined}>
               <Checkbox label={t(label)} checked={p.evidence[key]} onAction={(on) => p.onEvidence(key, on)} />
