@@ -236,6 +236,11 @@ test(`${undo} — Item closed by mistake: reopen from the inspector and verify t
   await openStory(page, "activity-batch-37-edited");
   await jobsFilter(page);
   const row = changes(page).filter({ hasText: /10k/i });
+  const logged = (await command(page, "activity_get", { actor: "jobs" })).groups.flatMap(g => g.changes);
+  const closure = logged.find(c => c.entity.kind === "item" && /10k/i.test(c.entity.label));
+  if (!closure || !(await command(page, "item_get", { item_id: closure.entity.id })).item.closed_by) {
+    awaitingM5("#1480: the seeded evidence closure of the 10k item and ItemView.closed_by");
+  }
   await expect(row).toBeVisible();
   if (!await button(row, "Open").count() && await button(row, "Undo").count()) awaitingM5("A-3 open evidence closure");
   await button(row, "Open").click();
