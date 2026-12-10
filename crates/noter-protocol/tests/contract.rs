@@ -736,6 +736,23 @@ fn the_m5_asks_are_additive_on_the_wire() {
     assert_eq!(brief.markdown, None);
 }
 
+// #1424: every current reason an agent is not running sits beside its single `status`, optional
+// on the wire, so a payload written before it reads as no reasons.
+#[test]
+fn an_agents_reasons_are_optional_on_the_wire() {
+    use noter_protocol::model::{AgentStatus, AgentView};
+    let world = noter_protocol::fixtures::world();
+    let mut payload = serde_json::to_value(&world.agents.agents[0]).unwrap();
+    payload.as_object_mut().unwrap().remove("reasons");
+    let read: AgentView = serde_json::from_value(payload).unwrap();
+    assert!(read.reasons.is_empty());
+    // The fixture keeps the rule: `status` is the first reason, or ok when there is none.
+    for agent in &world.agents.agents {
+        let first = agent.reasons.first().cloned().unwrap_or(AgentStatus::Ok);
+        assert_eq!(agent.status, first, "{}", agent.id.0);
+    }
+}
+
 // #1441: noter-mcp's staged corrections have a proposal kind, additive on the frozen enum.
 #[test]
 fn a_staged_correction_is_a_proposal_kind() {

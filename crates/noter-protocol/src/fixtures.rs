@@ -664,6 +664,7 @@ fn agents_view() -> AgentsView {
         call_types: vec![ct("planning"), ct("cross_team")],
         budget_share: share,
         status: AgentStatus::Ok,
+        reasons: vec![],
         skill_path: format!("skills/roles/{}/SKILL.md", id.trim_start_matches("agt_")),
         stats: AgentStats {
             cards_7d: 20,
@@ -676,6 +677,7 @@ fn agents_view() -> AgentsView {
         reason: RuntimeUnavailableReason::NoKey,
         fix: None,
     };
+    designer.reasons = vec![designer.status.clone()];
     AgentsView {
         agents: vec![
             mk("agt_pm", "Product manager", "target", 1, 20),
