@@ -703,9 +703,16 @@ fn the_m5_asks_are_additive_on_the_wire() {
         NavTarget::Settings {
             pane: SettingsPane::Repositories,
             call_id: None,
-            unmapped_key: None
+            unmapped_key: None,
+            source_id: None
         }
     );
+    // The failed sync row of Activity opens Knowledge Sources on that source.
+    let source: NavTarget = serde_json::from_value(
+        json!({ "type": "settings", "pane": "knowledge_sources", "source_id": "src_1" }),
+    )
+    .unwrap();
+    assert_eq!(serde_json::to_value(&source).unwrap()["source_id"], "src_1");
     let keyed: NavTarget = serde_json::from_value(
         json!({ "type": "settings", "pane": "repositories", "unmapped_key": "Noter" }),
     )
