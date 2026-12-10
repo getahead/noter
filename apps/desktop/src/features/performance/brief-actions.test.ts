@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Bridge } from "../../app/bridge/bridge";
-import { briefState, closeBrief, copyBrief, endCopied, openBrief, openIn, resetBrief, saveBrief } from "./brief-actions";
+import { briefState, closeBrief, copyBrief, endCopied, refreshMapping, openBrief, openIn, resetBrief, saveBrief } from "./brief-actions";
 
 const scope = { period: "days7" as const, callType: null };
 const ok = (data: unknown) => ({ status: "ok", data });
@@ -72,6 +72,17 @@ describe("improvement brief store (cpt-noter-state-ui-performance-brief)", () =>
     expect(briefState().phase).toBe("NO_MAPPING");
     endCopied();
     expect(briefState().phase).toBe("NO_MAPPING");
+  });
+  it("a mapping added elsewhere enables Open in the same sheet once the readiness is reread", async () => {
+    let mappings: unknown[] = [];
+    const bridge = { act: (_k: string, _c: string, run: () => unknown) => run(), core: { perfBrief: preview, reposList: async () => ok({ mappings }) } } as unknown as Bridge;
+    await openBrief(bridge, scope);
+    expect(briefState()).toMatchObject({ phase: "NO_MAPPING", mapped: false });
+    await refreshMapping(bridge);
+    expect(briefState().phase).toBe("NO_MAPPING");
+    mappings = [{ id: "r1", key: "noter", local_path: "/x", default_tool: "claude_code", path_exists: true }];
+    await refreshMapping(bridge);
+    expect(briefState()).toMatchObject({ phase: "READY", mapped: true, markdown: "# Brief" });
   });
   it("closing ignores a late preview", async () => {
     const late = deferred<unknown>();

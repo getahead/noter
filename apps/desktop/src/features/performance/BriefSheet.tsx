@@ -31,12 +31,17 @@ export function BriefSheet({ close, bridge, onAddMapping }: Props) {
     return () => clearTimeout(id);
   }, [s.phase]);
   // @cpt-end:cpt-noter-flow-ui-performance-brief:p6:inst-copy-end
-  // the mapping may have been added in Settings: look again when this window is focused
+  // the mapping is added in the Settings window and repository commands have no change event: look again on focus,
+  // and every second while the sheet waits for a mapping
   useEffect(() => {
     const again = () => void refreshMapping(bridge);
     window.addEventListener("focus", again);
-    return () => window.removeEventListener("focus", again);
-  }, [bridge]);
+    const poll = s.phase === "NO_MAPPING" ? setInterval(again, 1000) : undefined;
+    return () => {
+      window.removeEventListener("focus", again);
+      clearInterval(poll);
+    };
+  }, [bridge, s.phase]);
 
   const busy = s.phase === "PREPARING" || s.phase === "SAVING" || s.phase === "OPENING";
   const open = canOpen({ phase: s.phase, mapped: s.mapped, previewScope: s.previewScope, scope: s.scope });
