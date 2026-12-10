@@ -1054,7 +1054,7 @@ async fn propose_correction_records_a_proposed_change_and_never_applies_it() {
             json!({ "actor": "llm_run:run_fix", "entity_type": "segment", "entity_id": "seg_1",
                  "field": "text", "before": "We will ship the importer.",
                  "after": "We will ship the importer on Monday.", "status": "proposed",
-                 "proposal_kind": "correction", "reason": "Anna said Monday", "undoable": 0 })
+                 "proposal_kind": "correction", "reason": "Anna said Monday", "undoable": 1 })
         ]
     );
     // The segment itself is unchanged.
@@ -1084,6 +1084,118 @@ async fn propose_correction_records_a_proposed_change_and_never_applies_it() {
     other["entity"] = json!("call");
     assert_eq!(mcp.tool("propose_correction", other).await, Err(-32602));
     assert_eq!(rig.sql("SELECT id FROM changes").len(), n);
+}
+
+// #1486: a staged correction waits in Activity and Today like any proposal; accepting it writes
+// the corrected text, and undoing the acceptance puts the old text back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_staged_correction_is_listed_accepted_into_the_segment_and_undone() {
+    use noter_protocol::ipc::{Caller, CommandCtx, CoreApi};
+    use noter_protocol::model::*;
+    use noter_protocol::{ChangeId, Cursor, NoArgs, PageRequest};
+
+    let rig = rig().await;
+    let (token, config) = rig.local("run_fix");
+    let mut mcp = Mcp::start(&config, &token).await;
+    let staged = mcp
+        .tool(
+            "propose_correction",
+            json!({ "entity": "segment", "entity_id": "seg_1", "field": "text",
+                    "before": "We will ship the importer.",
+                    "after": "We will ship the importer on Monday.", "reason": "Anna said Monday",
+                    "evidence_segment_ids": ["seg_1"] }),
+        )
+        .await
+        .unwrap();
+    let reference = staged["reference"].as_str().unwrap().to_owned();
+    let ctx = CommandCtx {
+        caller: Caller::Window {
+            label: WindowLabel::Main,
+        },
+    };
+    let list = |kinds: Vec<ProposalKind>| ProposalsListArgs {
+        kinds,
+        page: PageRequest {
+            cursor: None::<Cursor>,
+            limit: None,
+        },
+    };
+    let page = rig
+        .core
+        .proposals_list(&ctx, list(vec![ProposalKind::Correction]))
+        .await
+        .unwrap();
+    assert_eq!(page.total, Some(1));
+    let proposal = &page.rows[0];
+    assert_eq!(proposal.id.as_str(), reference);
+    assert_eq!(proposal.kind, ProposalKind::Correction);
+    assert_eq!(proposal.target.kind, EntityKind::Segment);
+    assert_eq!(proposal.reason, "Anna said Monday");
+    // Activity shows the before and after of the segment.
+    assert_eq!(proposal.spans_total, 1);
+    assert_eq!(
+        (
+            proposal.spans[0].before.as_str(),
+            proposal.spans[0].after.as_str()
+        ),
+        (
+            "We will ship the importer.",
+            "We will ship the importer on Monday."
+        )
+    );
+    let snapshot = rig.core.app_snapshot(&ctx, NoArgs {}).await.unwrap();
+    assert_eq!(snapshot.proposals.waiting, 1, "the sidebar counts it");
+    let today = rig.core.today_get(&ctx, NoArgs {}).await.unwrap();
+    assert!(
+        today.proposals.iter().any(|p| p.id.as_str() == reference),
+        "Today lists the correction"
+    );
+
+    let outcome = rig
+        .core
+        .proposal_decide(
+            &ctx,
+            ProposalDecideArgs {
+                proposal_id: ChangeId::new(&reference),
+                rev: proposal.rev,
+                decision: ProposalDecision::Accept,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (outcome.status, outcome.applied),
+        (ChangeStatus::Applied, 1)
+    );
+    assert_eq!(
+        rig.sql("SELECT text FROM segments WHERE id = 'seg_1'"),
+        [json!({ "text": "We will ship the importer on Monday." })]
+    );
+    let waiting = rig.core.proposals_list(&ctx, list(vec![])).await.unwrap();
+    assert_eq!(waiting.total, Some(0));
+
+    // Undoing the Accepted decision row reverts the segment.
+    let decision = rig.sql(
+        "SELECT id FROM changes WHERE reason = 'proposal_decision' AND summary LIKE 'Accepted%'",
+    );
+    let decision = decision[0]["id"].as_str().unwrap();
+    let undone = rig
+        .core
+        .change_undo(
+            &ctx,
+            UndoArgs {
+                target: UndoTarget::Change {
+                    change_id: ChangeId::new(decision),
+                },
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(undone.undone, 1);
+    assert_eq!(
+        rig.sql("SELECT text FROM segments WHERE id = 'seg_1'"),
+        [json!({ "text": "We will ship the importer." })]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

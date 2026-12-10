@@ -680,3 +680,137 @@ async fn an_item_edited_before_the_list_was_read_still_conflicts_and_dismiss_kee
     assert_eq!(text_of(&core, "itm_2"), "edited by you");
     assert_eq!(status(&statuses(&core), "chg_s1"), "rejected");
 }
+
+/// A correction as noter-mcp's `propose_correction` stages it: one undoable proposed row, no
+/// batch, written by an agent run.
+fn correction(id: &str, item: &str, values: (&str, &str)) -> Insert {
+    row(
+        "changes",
+        &[
+            ("id", json!(id)),
+            ("ts", json!(NOW - 1_000)),
+            ("actor", json!("llm_run:run_fix")),
+            ("entity_type", json!("item")),
+            ("entity_id", json!(item)),
+            ("field", json!("text")),
+            ("before", json!(values.0)),
+            ("after", json!(values.1)),
+            ("summary", json!("Proposed a correction to a item text")),
+            ("reason", json!("Anna said Monday")),
+            ("evidence_ids", json!("[]")),
+            ("status", json!("proposed")),
+            ("undoable", json!(1)),
+            ("proposal_kind", json!("correction")),
+        ],
+    )
+}
+
+// #1486: a staged correction is a proposal like the others.
+#[tokio::test]
+async fn a_correction_is_listed_and_counted_accepts_into_its_field_and_undoes() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, _) = open(dir.path());
+    seed(&core);
+    core.store()
+        .insert_batch(vec![correction(
+            "chg_fix",
+            "itm_1",
+            ("the o-store plan", "the o-store plan for Monday"),
+        )])
+        .unwrap();
+    core.proposals_changed();
+    let only = core
+        .proposals_list(
+            &main_window(),
+            ProposalsListArgs {
+                kinds: vec![ProposalKind::Correction],
+                page: PageRequest {
+                    cursor: None,
+                    limit: None,
+                },
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(only.total, Some(1));
+    assert_eq!(only.rows[0].kind, ProposalKind::Correction);
+    assert_eq!(only.rows[0].target.kind, EntityKind::Item);
+    assert_eq!(
+        core.app_snapshot(&main_window(), NoArgs {})
+            .await
+            .unwrap()
+            .proposals
+            .waiting,
+        3,
+        "the correction counts with the term batch and the single proposal"
+    );
+
+    let rev = rev_of(&core, "chg_fix").await;
+    let out = decide(&core, "chg_fix", rev.0, ProposalDecision::Accept)
+        .await
+        .unwrap();
+    assert_eq!((out.status, out.applied), (ChangeStatus::Applied, 1));
+    assert_eq!(text_of(&core, "itm_1"), "the o-store plan for Monday");
+    let decision = history(&core, true, None).await.remove(0);
+    assert_eq!(undo(&core, decision.id.as_str()).await.unwrap().undone, 1);
+    assert_eq!(text_of(&core, "itm_1"), "the o-store plan");
+}
+
+#[tokio::test]
+async fn a_correction_whose_field_moved_is_a_conflict_and_one_whose_target_is_gone_is_not_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, _) = open(dir.path());
+    seed(&core);
+    core.store()
+        .insert_batch(vec![
+            correction("chg_fix", "itm_1", ("the o-store plan", "the plan")),
+            correction("chg_gone", "itm_2", ("o-store sizing", "sizing")),
+        ])
+        .unwrap();
+    // The field no longer reads `before`: refused, nothing written, still waiting.
+    edit(&core, "item", "items", "itm_1", "text", "edited by you");
+    let rev = rev_of(&core, "chg_fix").await;
+    let err = decide(&core, "chg_fix", rev.0, ProposalDecision::Accept)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::Conflict);
+    assert_eq!(text_of(&core, "itm_1"), "edited by you");
+    assert_eq!(status(&statuses(&core), "chg_fix"), "proposed");
+
+    let rev = rev_of(&core, "chg_gone").await;
+    // The item is deleted outside any command (no command deletes an item and its proposals).
+    noter_db::rusqlite::Connection::open(dir.path().join("noter.db"))
+        .unwrap()
+        .execute_batch("PRAGMA foreign_keys = OFF; DELETE FROM items WHERE id = 'itm_2';")
+        .unwrap();
+    let err = decide(&core, "chg_gone", rev.0, ProposalDecision::Accept)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::NotFound);
+    assert_eq!(status(&statuses(&core), "chg_gone"), "proposed");
+}
+
+#[tokio::test]
+async fn rejecting_a_correction_logs_one_decision_leaves_the_field_and_undo_restores_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, _) = open(dir.path());
+    seed(&core);
+    core.store()
+        .insert_batch(vec![correction(
+            "chg_fix",
+            "itm_1",
+            ("the o-store plan", "the plan"),
+        )])
+        .unwrap();
+    let rev = rev_of(&core, "chg_fix").await;
+    let out = decide(&core, "chg_fix", rev.0, ProposalDecision::Reject)
+        .await
+        .unwrap();
+    assert_eq!(out.status, ChangeStatus::Rejected);
+    assert_eq!(text_of(&core, "itm_1"), "the o-store plan");
+    let decisions = history(&core, true, None).await;
+    assert_eq!(decisions.len(), 1);
+    assert!(!waiting(&core).await.contains(&"chg_fix".to_string()));
+    undo(&core, decisions[0].id.as_str()).await.unwrap();
+    assert!(waiting(&core).await.contains(&"chg_fix".to_string()));
+}

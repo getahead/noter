@@ -794,12 +794,16 @@ impl Core {
         })?;
         // @cpt-end:cpt-noter-flow-core-mcp-stage:p1:inst-stage-validate
         let evidence: Vec<String> = segments.iter().map(|s| s.id.clone()).collect();
-        let meta = self.staged_by(
-            t,
-            format!("Proposed a correction to a {entity} {column}"),
-            &reason,
-            &evidence,
-        );
+        // Undoable like every proposal: accepting replays it, and undoing the acceptance reverts it.
+        let meta = ChangeMeta {
+            undoable: true,
+            ..self.staged_by(
+                t,
+                format!("Proposed a correction to a {entity} {column}"),
+                &reason,
+                &evidence,
+            )
+        };
         let (entity_id, before) = (a.entity_id.clone(), a.before.clone());
         let logged = Logged {
             entity_type: entity,
@@ -833,9 +837,10 @@ impl Core {
         // @cpt-end:cpt-noter-algo-core-mcp-stage-write:p1:inst-staging-commit
         // @cpt-end:cpt-noter-algo-core-mcp-stage-write:p1:inst-staging-write
         // @cpt-end:cpt-noter-algo-core-mcp-stage-write:p1:inst-staging-recheck
-        // No owning notification exists for a proposed correction until the proposal inbox (M5):
-        // nothing is published, and nothing is applied.
+        // Nothing is applied here: the proposal waits for the user's decision in Activity and Today,
+        // and the sidebar's waiting count moves.
         let written = written.map_err(staging_error)?;
+        self.proposals_changed();
         written
             .change_ids
             .first()

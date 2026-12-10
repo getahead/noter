@@ -166,12 +166,13 @@ fn seed(core: &Core) {
                 item,
                 None,
             ),
-            // noter-mcp stages corrections with a kind `ProposalKind` does not name yet: not listed.
+            // A kind `ProposalKind` does not name (a newer writer's): neither listed nor counted.
+            // noter-mcp's `correction` is named and listed (proposal_decide.rs).
             change(
                 7,
-                "chg_e_correction",
+                "chg_e_unnamed",
                 "proposed",
-                Some("correction"),
+                Some("rewrite_summary"),
                 item,
                 None,
             ),
