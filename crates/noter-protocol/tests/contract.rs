@@ -709,3 +709,13 @@ fn the_m5_asks_are_additive_on_the_wire() {
         serde_json::from_value(json!({"path": "p", "opened_with": null})).unwrap();
     assert_eq!(brief.markdown, None);
 }
+
+// #1441: noter-mcp's staged corrections have a proposal kind, additive on the frozen enum.
+#[test]
+fn a_staged_correction_is_a_proposal_kind() {
+    use noter_protocol::model::ProposalKind;
+    use serde_json::json;
+    assert_eq!(json!(ProposalKind::Correction), "correction");
+    let kind: ProposalKind = serde_json::from_value(json!("correction")).unwrap();
+    assert_eq!(kind, ProposalKind::Correction);
+}

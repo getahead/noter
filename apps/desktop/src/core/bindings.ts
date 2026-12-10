@@ -2919,7 +2919,12 @@ export type ProposalDecision = "accept" | "reject" |
 /**  Leave it for now: removed from the list without a rule or a change (Dismiss). */
 "dismiss";
 
-export type ProposalKind = "close_item" | "apply_term" | "relink_reference" | "name_speaker" | "merge_topics" | "merge_people";
+export type ProposalKind = "close_item" | "apply_term" | "relink_reference" | "name_speaker" | "merge_topics" | "merge_people" | 
+/**
+ *  A correction a model staged through noter-mcp's `propose_correction`: one field of a
+ *  segment, item, speaker or glossary term, `before` to `after`, applied only when accepted.
+ */
+"correction";
 
 export type ProposalOutcome = {
 	proposal: ProposalRow,
@@ -4116,7 +4121,7 @@ export type WriterInfo = {
 // ───────────────────────── contract surface ─────────────────────────
 
 // @cpt-interface:cpt-noter-interface-ui-core-ipc:p1
-export const CONTRACT_VERSION = "2.45";
+export const CONTRACT_VERSION = "2.46";
 
 export type Result<T, E = CoreError> = { status: "ok"; data: T } | { status: "error"; error: E };
 

@@ -74,6 +74,46 @@ describe("Activity and proposals (E-6)", () => {
   });
 });
 
+describe("Correction proposals (#1441)", () => {
+  // noter-mcp's `propose_correction` stages a change of kind `correction` on a segment's text.
+  const stage = (w: Parameters<Parameters<Scenario["change"]>[0]>[0]) => {
+    const transcript = w.transcripts.find((t) => t.segments.length > 0)!;
+    const segment = transcript.segments[0]!;
+    w.proposals.unshift({
+      ...w.proposals[0]!,
+      id: "chg_correction",
+      batch_id: null,
+      kind: "correction",
+      title: "Proposed a correction to a segment text",
+      reason: "Anna said Monday",
+      target: { kind: "segment", id: segment.id, label: segment.text },
+      count: 1,
+      evidence: [],
+      term: null,
+      spans: [{ call_id: transcript.call_id, t0_ms: segment.t0_ms, t1_ms: segment.t1_ms, before: segment.text.split(" ")[0]!, after: "Monday" }],
+      spans_total: 1,
+    });
+  };
+
+  it("are listed under their kind and decided like any proposal", async () => {
+    const main = s.core("main");
+    // Every core takes the kind as a filter and answers only rows of it.
+    const filtered = await main.proposalsList({ kinds: ["correction"], page });
+    if (pending(filtered)) return;
+    expect(ok(filtered).rows.every((p) => p.kind === "correction")).toBe(true);
+    // The real core's harness refuses a proposals slice in world_set until #1462, and its list
+    // skips this kind until the core follow-up #1486; the fake seeds, lists and decides it today.
+    if (s.target !== "fake") return;
+    await s.change(stage);
+    const row = ok(await main.proposalsList({ kinds: ["correction"], page })).rows[0];
+    expect(row).toMatchObject({ id: "chg_correction", kind: "correction" });
+    expect(ok(await main.proposalsList({ kinds: ["close_item"], page })).rows.map((p) => p.id)).not.toContain(row!.id);
+    const decided = ok(await main.proposalDecide({ proposal_id: row!.id, rev: row!.rev, decision: "reject" }));
+    expect(decided.status).toBe("rejected");
+    expect(ok(await main.proposalsList({ kinds: ["correction"], page })).rows).toEqual([]);
+  });
+});
+
 describe("Maintenance jobs (M-8)", () => {
   it("are Settings and Main, and only Settings edits a job", async () => {
     for (const window of ["settings", "main"] as const) ok(await s.core(window).jobsList({}));
