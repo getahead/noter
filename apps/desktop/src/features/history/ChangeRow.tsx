@@ -20,12 +20,14 @@ export interface ChangeRowProps {
   lead?: string;
   /** Activity's additions, none of them drawn in History: a line under the target, more actions, and what the row expands to. */
   note?: string;
+  /** Return on the focused row: a batch expands to its changes. */
+  onActivate?: () => void;
   actionsExtra?: ReactNode;
   children?: ReactNode;
 }
 
 // @cpt-component:cpt-noter-component-ui-change-row:p1
-export function ChangeRow({ row, prefs, busy, onReverse, tabIndex = -1, lead, note, actionsExtra, children }: ChangeRowProps) {
+export function ChangeRow({ row, prefs, busy, onReverse, tabIndex = -1, lead, note, onActivate, actionsExtra, children }: ChangeRowProps) {
   // @cpt-begin:cpt-noter-flow-ui-history-undo-read:p1:inst-diff
   const [diff, setDiff] = useState(false);
   // @cpt-end:cpt-noter-flow-ui-history-undo-read:p1:inst-diff
@@ -37,7 +39,9 @@ export function ChangeRow({ row, prefs, busy, onReverse, tabIndex = -1, lead, no
   const target = [entityLabel(row.entity), fieldLabel(row.field)].filter(Boolean).join(" › ");
   const meta = [target, row.actor.type === "model" && `${runtimeLabel(row.actor.runtime)} · ${row.actor.model}`].filter(Boolean).join(" · ");
   const onKey = (e: KeyboardEvent) => {
-    if (e.target !== e.currentTarget || e.metaKey || e.ctrlKey || e.altKey || e.code !== "KeyU") return;
+    if (e.target !== e.currentTarget || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.code === "Enter" && onActivate) return void (e.preventDefault(), onActivate());
+    if (e.code !== "KeyU") return;
     e.preventDefault();
     if (canUndo) onReverse(row, "undo");
     else if (canRedo) onReverse(row, "redo");

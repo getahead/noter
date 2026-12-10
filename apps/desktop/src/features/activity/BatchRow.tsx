@@ -44,6 +44,7 @@ export function BatchRow({ bridge, row, prefs, busy, tabIndex, note, lead, onRev
       tabIndex={tabIndex}
       note={note}
       lead={lead}
+      onActivate={toggle}
       onReverse={onReverse}
       actionsExtra={
         <>

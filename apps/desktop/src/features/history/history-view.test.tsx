@@ -100,6 +100,18 @@ describe("ChangeRow (cpt-noter-component-ui-change-row)", () => {
     expect(out).toContain("Settings › Call screen");
     expect(out).not.toContain("settings › ");
   });
+  it("Return on the row itself runs its activation, never with a modifier or from an inner control, and not without one", () => {
+    const li = {};
+    const press = (tree: ReturnType<typeof rendered>, extra: object = {}) => (tree.props.onKeyDown as (e: unknown) => void)({ target: li, currentTarget: li, code: "Enter", metaKey: false, ctrlKey: false, altKey: false, preventDefault: vi.fn(), ...extra });
+    const onActivate = vi.fn();
+    const tree = rendered(ChangeRow, { ...props(row("a"), vi.fn()), onActivate });
+    press(tree);
+    expect(onActivate).toHaveBeenCalledOnce();
+    press(tree, { metaKey: true });
+    press(tree, { target: {} });
+    expect(onActivate).toHaveBeenCalledOnce();
+    expect(() => press(rendered(ChangeRow, props(row("a"), vi.fn())))).not.toThrow();
+  });
   it("no Diff without before and after, no action when not undoable, batch badge and model metadata", () => {
     const out = renderToString(<ChangeRow {...props(row("a", { before: null, after: null, undoable: false, batch_id: "b1", batch_size: 37, actor: { type: "model", llm_run_id: "r", runtime: "claude_account", model: "sonnet" } }))} />);
     expect(out).not.toContain("Diff");
