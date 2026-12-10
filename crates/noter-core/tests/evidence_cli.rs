@@ -34,8 +34,9 @@ esac
 async fn the_real_tools_parse_what_acli_and_gh_print_and_report_a_missing_or_failing_tool() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path();
-    // Only the fake tools are on PATH (the scripts need `sh` and its builtin `echo`).
-    std::env::set_var("PATH", format!("{}:/bin", path.display()));
+    // Only the fake tools are on PATH, so a host's own acli or gh is never found. The scripts
+    // need nothing else: `#!/bin/sh` is an absolute path and `case` and `echo` are builtins.
+    std::env::set_var("PATH", path);
     let tools = CliTools;
 
     script(path, "acli", &ACLI.replace("STATUS", "done"));
