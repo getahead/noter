@@ -26,6 +26,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Main's script, never the finished run's head: that commit may be a PR's.
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       - run: python3 scripts/harness/runner_requeue.py
         env:
