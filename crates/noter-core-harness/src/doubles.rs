@@ -702,7 +702,24 @@ pub(super) struct ScriptedEvidenceTools;
 
 impl noter_core::EvidenceTools for ScriptedEvidenceTools {
     fn version(&self, _: noter_core::EvidenceTool) -> noter_core::ToolFuture<'_, Option<String>> {
-        Box::pin(async { Some("signed in".to_string()) })
+        // The real tools answer in a moment: a run shows as running before its row clears.
+        Box::pin(async {
+            tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+            Some("signed in".to_string())
+        })
+    }
+
+    /// Detection is instant (Maintenance reads it on every `jobs_list`); only a run waits.
+    fn detect(
+        &self,
+        _: noter_core::EvidenceTool,
+    ) -> noter_core::ToolFuture<'_, Option<noter_core::ToolInfo>> {
+        Box::pin(async {
+            Some(noter_core::ToolInfo {
+                path: None,
+                version: Some("signed in".to_string()),
+            })
+        })
     }
 
     fn lookup(

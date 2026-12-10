@@ -4204,8 +4204,12 @@ async fn retrying_the_failed_evidence_run_succeeds_on_the_scripted_tools() {
         .unwrap()["id"]
         .clone();
     r.ok("main", "job_run_now", json!({ "job_id": id })).await;
+    // The run is visible for a moment (the tools take about a second to answer), so a page can
+    // show it running before the row clears.
+    let during = r.ok("main", "jobs_list", json!({})).await;
+    assert_eq!(status(&during), Some(json!("running")), "{during}");
     let mut now = Value::Null;
-    for _ in 0..50 {
+    for _ in 0..100 {
         now = r.ok("main", "jobs_list", json!({})).await;
         if status(&now) == Some(json!("succeeded")) {
             break;
