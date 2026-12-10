@@ -1254,10 +1254,12 @@ impl Harness {
         db.execute_batch("DELETE FROM metrics")
             .map_err(crate::internal)?;
         let mut rows = seed::metric_rows(name, self.clock.now().0);
-        let nonce = std::time::SystemTime::now()
+        // The audit log is append-only, so a scenario applied again writes rows under new ids.
+        let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos());
-        rows.extend(seed::cloud_rows(name, nonce));
+            .unwrap_or_default()
+            .as_nanos();
+        rows.extend(seed::cloud_rows(name, stamp));
         if !rows.is_empty() {
             self.core.store().insert_batch(rows)?;
         }

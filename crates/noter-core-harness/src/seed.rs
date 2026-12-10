@@ -805,9 +805,9 @@ pub(super) fn metric_rows(name: &str, now: i64) -> Vec<noter_db::Insert> {
 }
 
 /// One cloud run per measured call, each with its audit row: every request that left the Mac is
-/// logged (the Cloud requests logged tile). The ids carry `nonce` because the audit log is
+/// logged (the Cloud requests logged tile). The ids carry `stamp` because the audit log is
 /// append-only and a scenario may be applied again.
-pub(super) fn cloud_rows(name: &str, nonce: u128) -> Vec<noter_db::Insert> {
+pub(super) fn cloud_rows(name: &str, stamp: u128) -> Vec<noter_db::Insert> {
     let calls: &[&str] = match name {
         "performance-bottleneck" | "performance-failed-rollup" => &[
             "call_release_planning",
@@ -819,7 +819,7 @@ pub(super) fn cloud_rows(name: &str, nonce: u128) -> Vec<noter_db::Insert> {
     };
     let mut rows = vec![];
     for call in calls {
-        let run = format!("run_perf_{call}_{nonce}");
+        let run = format!("run_perf_{call}_{stamp}");
         rows.push(noter_db::Insert {
             table: "llm_runs",
             values: vec![
@@ -836,7 +836,7 @@ pub(super) fn cloud_rows(name: &str, nonce: u128) -> Vec<noter_db::Insert> {
         rows.push(noter_db::Insert {
             table: "audit_log",
             values: vec![
-                ("id", json!(format!("aud_perf_{call}_{nonce}"))),
+                ("id", json!(format!("aud_perf_{call}_{stamp}"))),
                 ("ts", json!(0)),
                 ("kind", json!("run")),
                 ("what", json!("council tick")),
