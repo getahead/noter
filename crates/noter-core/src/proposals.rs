@@ -143,6 +143,33 @@ fn evidence_of(c: &Connection, group: &str) -> Db<Vec<EvidenceView>> {
     rows.collect()
 }
 
+/// What a proposal over transcript segments would change: the first `SPAN_DELTAS_MAX` spans (by
+/// call, then time) and how many there are.
+fn spans_of(c: &Connection, group: &str) -> Db<(Vec<SpanDelta>, u32)> {
+    const FROM: &str = "FROM changes c JOIN segments s ON s.id = c.entity_id
+         WHERE c.entity_type = 'segment' AND c.status = 'proposed'
+           AND COALESCE(c.batch_id, c.id) = ?1";
+    let total = c.query_row(&format!("SELECT count(*) {FROM}"), params![group], |r| {
+        r.get(0)
+    })?;
+    let spans = c
+        .prepare(&format!(
+            "SELECT s.call_id, s.t0_ms, s.t1_ms, c.before, c.after {FROM}
+             ORDER BY s.call_id, s.t0_ms LIMIT {SPAN_DELTAS_MAX}"
+        ))?
+        .query_map(params![group], |r| {
+            Ok(SpanDelta {
+                call_id: CallId::new(r.get::<_, String>(0)?),
+                t0_ms: OffsetMs(r.get(1)?),
+                t1_ms: OffsetMs(r.get(2)?),
+                before: r.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                after: r.get::<_, Option<String>>(4)?.unwrap_or_default(),
+            })
+        })?
+        .collect::<Db<Vec<_>>>()?;
+    Ok((spans, total))
+}
+
 pub(crate) type Found = Vec<(i64, Result<ProposalRow, CoreError>)>;
 
 /// The first `limit` proposals after `cursor` (plus one more, to tell whether a page follows)
@@ -214,6 +241,7 @@ pub(crate) fn waiting(
                     .into_iter()
                     .find(|l| evidence.iter().any(|e| e.confidence == *l))
             });
+            let (spans, spans_total) = spans_of(c, &group).map_err(unreadable)?;
             Ok(ProposalRow {
                 rev: rev_of(c, &head.entity).map_err(unreadable)?,
                 evidence,
@@ -227,11 +255,11 @@ pub(crate) fn waiting(
                 count: head.batch_size,
                 created_at: head.at,
                 target: head.entity,
-                // The actor, editor and span preview are filled by the decide flow (E-4).
+                // The actor and editor are not read yet (E-4 follow-up).
                 actor: None,
                 editor: None,
-                spans: vec![],
-                spans_total: 0,
+                spans,
+                spans_total,
             })
         });
         found.push((rowid, proposal));

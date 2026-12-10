@@ -3730,9 +3730,10 @@ async fn the_activity_proposals_scenario_puts_three_waiting_proposals_in_the_cor
         (
             ostor.len(),
             ostor[0]["count"].as_u64(),
+            ostor[0]["spans_total"].as_u64(),
             ostor[0]["term"].as_str()
         ),
-        (1, Some(14), Some("ostor"))
+        (1, Some(14), Some(13), Some("ostor"))
     );
     let closes = of("close_item");
     assert_eq!(closes.len(), 2);

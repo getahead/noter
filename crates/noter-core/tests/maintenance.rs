@@ -334,7 +334,7 @@ async fn cancel_removes_a_queued_run_before_it_starts() {
     assert_eq!(last.status, JobRunStatus::Cancelled);
 }
 
-/// `acli` is installed, `gh` is missing.
+/// `acli` is installed, `bkt` and `gh` are missing.
 struct Detected;
 
 impl EvidenceTools for Detected {
@@ -360,6 +360,7 @@ async fn the_job_list_reports_the_detected_evidence_tools() {
         seen,
         [
             (CliTool::Acli, true, Some("1.2.3".to_string())),
+            (CliTool::Bkt, false, None),
             (CliTool::Gh, false, None)
         ]
     );

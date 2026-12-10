@@ -657,3 +657,26 @@ async fn a_close_proposal_seeded_with_a_text_delta_accepts_and_the_item_reads_it
         "PR #448 merged on 14 Oct"
     );
 }
+
+#[tokio::test]
+async fn an_item_edited_before_the_list_was_read_still_conflicts_and_dismiss_keeps_the_later_text()
+{
+    let dir = tempfile::tempdir().unwrap();
+    let (core, _) = open(dir.path());
+    seed(&core);
+    // The user edited the item after the proposal was made and before Activity listed it, so the
+    // revision the list shows is already the new one: the guard is the value the proposal replaces.
+    edit(&core, "item", "items", "itm_2", "text", "edited by you");
+    let shown = rev_of(&core, "chg_s1").await;
+    let err = decide(&core, "chg_s1", shown.0, ProposalDecision::Accept)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::Conflict);
+    assert_eq!(text_of(&core, "itm_2"), "edited by you");
+    // Dismiss works on the stale proposal and writes nothing to the item.
+    decide(&core, "chg_s1", shown.0, ProposalDecision::Dismiss)
+        .await
+        .unwrap();
+    assert_eq!(text_of(&core, "itm_2"), "edited by you");
+    assert_eq!(status(&statuses(&core), "chg_s1"), "rejected");
+}
