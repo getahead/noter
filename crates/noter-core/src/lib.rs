@@ -49,6 +49,7 @@ mod privacy;
 mod profiles;
 mod proposals;
 mod quality;
+mod reconcile;
 mod recovery;
 mod reimport;
 mod retention;
