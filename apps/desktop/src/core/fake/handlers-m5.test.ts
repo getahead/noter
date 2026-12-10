@@ -208,6 +208,18 @@ describe("fake core Performance parity", () => {
     expect(thin.quality!.every((q) => q.rate === null)).toBe(true);
   });
 
+  it("prints the cause of each bottleneck in the brief, in the words of the UI's cause strings", async () => {
+    const fake = core();
+    Object.assign(fake.world.performance.tiles[0]!, { metric: "answer_card", state: "over", p95: 9.8, target: 9 });
+    fake.world.performance.bottlenecks[0] = { ...fake.world.performance.bottlenecks[0]!, stage: "first_token", metrics: ["answer_card"], cause: "slow_first_token" };
+    fake.world.performance.bottlenecks.push({ ...fake.world.performance.bottlenecks[0]!, stage: "merge", metrics: [], cause: "slow_merge" });
+
+    const brief = (await fake.invoke("perf_brief", { period: "days7", call_type: null, action: { type: "preview" } })) as { markdown: string };
+
+    expect(brief.markdown).toContain("- Cause: Claude first token after session reset");
+    expect(brief.markdown).toContain("- Cause: Merge across agents above budget");
+  });
+
   it("writes a brief preview with the measured sections of the core's brief", async () => {
     const fake = core();
     Object.assign(fake.world.performance.tiles[0]!, { label: "Answer card", p95: 9.8, target: 9, unit: "s", state: "over", trend: [8, 8.5, 9, 9.5, 9.8] });

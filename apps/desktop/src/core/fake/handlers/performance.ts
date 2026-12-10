@@ -101,6 +101,17 @@ export function performanceHandlers(fake: Core.FakeCore): Core.Handlers {
   };
 }
 
+// The cause line of a bottleneck, in the words of the UI's perf.cause.* strings so the brief and the page cannot drift.
+const CAUSE_TEXT: Record<BottleneckCause, string> = {
+  slow_signals: "Signals above budget",
+  slow_retrieval: "Retrieval above budget",
+  slow_first_token: "Claude first token after session reset",
+  slow_full_card: "Full card streaming above budget",
+  slow_merge: "Merge across agents above budget",
+  slow_confirmed_text: "Confirmed text above budget",
+  other: "Cause not classified",
+};
+
 // The core's brief (core-metrics, P-5): the scope, then a section per tile that is near or over its target and per stage
 // that misses, each with its measured numbers; a proposed change is marked as not measured.
 function briefMarkdown(a: BriefArgs, o: PerfOverview): string {
@@ -114,13 +125,14 @@ function briefMarkdown(a: BriefArgs, o: PerfOverview): string {
     if (t.trend_word) md += `- Trend: ${t.trend_word}.\n`;
     for (const b of o.bottlenecks.filter((x) => x.metrics?.includes(t.metric))) {
       md += `- Bottleneck: stage ${b.stage} (${b.component}), over budget ${b.over} time(s), near ${b.near}; example calls: ${b.example_calls.map((c) => c.id).join(", ") || "none"}.\n`;
+      md += `- Cause: ${CAUSE_TEXT[b.cause ?? "other"]}\n`;
       md += `- Proposed change (not a measured result): reduce time in ${b.stage} so the p95 reaches the target.\n`;
     }
     md += "\n";
   }
   const judged = off.map((t) => t.metric);
   const stray = o.bottlenecks.filter((b) => !b.metrics?.some((m) => judged.includes(m)));
-  for (const b of stray) md += `## Stage ${b.stage} (${b.component})\n\n- Over budget ${b.over} time(s), near ${b.near}.\n- Proposed change (not a measured result): reduce time in ${b.stage}.\n\n`;
+  for (const b of stray) md += `## Stage ${b.stage} (${b.component})\n\n- Over budget ${b.over} time(s), near ${b.near}.\n- Cause: ${CAUSE_TEXT[b.cause ?? "other"]}\n- Proposed change (not a measured result): reduce time in ${b.stage}.\n\n`;
   if (!off.length && !stray.length) md += `Nothing is off target in the ${n} measured call${n === 1 ? "" : "s"}.\n`;
   return md;
 }
