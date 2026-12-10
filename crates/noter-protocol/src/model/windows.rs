@@ -160,6 +160,10 @@ pub enum NavTarget {
         #[serde(default)]
         #[specta(optional)]
         unmapped_key: Option<String>,
+        /// Knowledge Sources opened from a failed sync row of Activity: the pane selects this source.
+        #[serde(default)]
+        #[specta(optional)]
+        source_id: Option<SourceId>,
     },
     FirstRun {
         #[serde(default)]

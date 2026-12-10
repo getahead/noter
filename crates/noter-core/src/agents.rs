@@ -506,6 +506,8 @@ fn view_of(row: &Row, order: usize, v: &AccountsView) -> AgentView {
         // @cpt-begin:cpt-noter-algo-core-agents-effective:p1:inst-effective-status
         status: status_of(row, v),
         // @cpt-end:cpt-noter-algo-core-agents-effective:p1:inst-effective-status
+        // shortcut: no reasons until the core lists every one (#1537).
+        reasons: vec![],
         skill_path: row.skill_path.clone(),
         // @cpt-begin:cpt-noter-algo-core-agents-effective:p1:inst-effective-return
         // shortcut: `cards_7d` stays 0 until the `cards` table (core-copilot-cards, 2.28) lands.

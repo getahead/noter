@@ -1,6 +1,8 @@
 import type { Bridge } from "../../app/bridge/bridge";
 import type { CallRow } from "../../core/bindings";
 import { chord, isModalOpen, isTyping, type ShortcutEvent } from "../../app/a11y/keys";
+import { callRoute } from "../performance/call-model";
+import { navigate } from "../shell/navigate";
 import { extrasOf, holdDeleteError, holdExtras, holdTypes } from "./cache";
 import { exportOpener, runShare } from "./share-run";
 import { shareKey } from "./share-logic";
@@ -126,6 +128,7 @@ export function menuActs(bridge: Bridge, call: Pick<CallRow, "id" | "rev" | "pri
     type: (id: string) => void setCallType(bridge, call.id, call.rev, id),
     sensitive: () => void setSensitive(bridge, call.id, call.privacy !== "sensitive"),
     finder: () => void revealFolder(bridge, call.id),
+    performance: () => navigate(callRoute(call.id)),
     // @cpt-begin:cpt-noter-flow-ui-call-page-frame-more-menu:p1:inst-case-delete
     remove: slots.deleteCall ? () => void deleteCall(bridge, call.id) : null,
     // @cpt-end:cpt-noter-flow-ui-call-page-frame-more-menu:p1:inst-case-delete

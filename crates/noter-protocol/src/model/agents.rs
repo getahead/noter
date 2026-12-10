@@ -56,6 +56,13 @@ pub struct AgentView {
     /// Percent of the per-call budget.
     pub budget_share: u8,
     pub status: AgentStatus,
+    /// Every current reason the agent is not running, in `status`'s order: `Disabled`, one
+    /// `SwitchedOff` per switched-off call type, then `Paused` for an unavailable runtime.
+    /// `status` is the first of them, or `Ok` when the list is empty (#1424). Absent in older
+    /// payloads: no reasons.
+    #[serde(default)]
+    #[specta(optional)]
+    pub reasons: Vec<AgentStatus>,
     pub skill_path: String,
     pub stats: AgentStats,
 }

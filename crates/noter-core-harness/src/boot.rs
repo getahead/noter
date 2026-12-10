@@ -771,7 +771,7 @@ pub fn scenario(name: &str, now: TimestampMs, w: &mut FakeWorld) -> Result<(), S
                 JobKind::EvidenceCollection,
                 "Evidence collection",
             ),
-            ErrorCode::EvidenceToolMissing,
+            ErrorCode::TrackerUnreachable,
         )?,
         "activity-failed-rollup" => failed_run(
             w,
@@ -842,6 +842,8 @@ pub struct Harness {
     panel: Arc<ScriptedPanel>,
     /// The shortcut host, for the chords `world_set` holds for another app.
     shortcuts: Arc<ScriptedShortcuts>,
+    /// The user's evidence tools as a scripted Mac has them.
+    evidence_tools: Arc<ScriptedEvidenceTools>,
     /// The last world `world_set` accepted, for the slices no M0 service owns.
     world: Mutex<FakeWorld>,
     dir: PathBuf,
@@ -971,6 +973,8 @@ impl Harness {
         // @cpt-begin:cpt-noter-algo-core-harness-boot:p1:inst-build-core
         let core = Arc::new(Core::open(&dir, deps).map_err(|e| e.to_string())?);
         core.start_first_run();
+        let evidence_tools = Arc::new(ScriptedEvidenceTools::new());
+        core.set_evidence_tools(evidence_tools.clone());
         // The core reads the accounts once at launch on its own (issue 1139): the world is
         // seeded only after that read, so a CLI probe answering late never overwrites it.
         core.accounts_read_at_launch().await;
@@ -991,6 +995,7 @@ impl Harness {
             skew,
             panel,
             shortcuts,
+            evidence_tools,
             world: Mutex::new(w.clone()),
             dir,
             keep_dir: options.data_dir.is_some(),
@@ -1240,6 +1245,11 @@ impl Harness {
         w["glossary"] = self
             .call(WindowLabel::Settings, "glossary_list", json!({}))
             .await?;
+        // The evidence tools are the scripted Mac's, as `jobs_list` reads them.
+        let jobs = self
+            .call(WindowLabel::Settings, "jobs_list", json!({}))
+            .await?;
+        w["jobs"]["evidence_tools"] = jobs["evidence_tools"].clone();
         w["app"] = self
             .call(WindowLabel::Main, "app_snapshot", json!({}))
             .await?;
@@ -1301,6 +1311,17 @@ impl Harness {
         let done = self.world_set(json!({ "world": w })).await?;
         self.scenario_effects(name)?;
         Ok(done)
+    }
+
+    /// The tool a control names.
+    fn evidence_tool(&self, args: &Value) -> Result<noter_core::EvidenceTool, CoreError> {
+        let name = args["tool"].as_str().unwrap_or_default();
+        ScriptedEvidenceTools::named(name).ok_or_else(|| {
+            CoreError::new(
+                ErrorCode::InvalidInput,
+                format!("unknown evidence tool {name}"),
+            )
+        })
     }
 
     /// Clears the change log and/or the job runs in the harness's own store (see `world_set`).
@@ -1580,6 +1601,28 @@ impl Harness {
             }
             proposed.extend(seed::proposal_rows(&p));
         }
+        // A tool the world installs or removes is the scripted Mac's own change.
+        for tool in wanted["jobs"]["evidence_tools"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            let Some(which) = tool["tool"].as_str().and_then(ScriptedEvidenceTools::named) else {
+                continue;
+            };
+            let now = current["jobs"]["evidence_tools"]
+                .as_array()
+                .into_iter()
+                .flatten();
+            if now.into_iter().find(|c| c["tool"] == tool["tool"]) != Some(tool) {
+                self.evidence_tools.set(
+                    which,
+                    tool["installed"] == true,
+                    tool["path"].as_str().map(str::to_string),
+                    tool["version"].as_str().map(str::to_string),
+                );
+            }
+        }
         // A last run the world adds is a `job_runs` row of a job the scheduler knows.
         let known_runs: Vec<&Value> = (accepted["jobs"]["jobs"].as_array().into_iter().flatten())
             .map(|j| &j["last_run"]["id"])
@@ -1856,6 +1899,53 @@ impl Controls for Harness {
             match name {
                 "world_get" => self.world_get().await,
                 "scenario" => self.apply_scenario(&args).await,
+                // `{ tool, installed, path?, version? }`: the scripted Mac installs or removes `acli`,
+                // `bkt` or `gh`.
+                "evidence_tool" => {
+                    let tool = self.evidence_tool(&args)?;
+                    self.evidence_tools.set(
+                        tool,
+                        args["installed"].as_bool().unwrap_or(true),
+                        args["path"].as_str().map(str::to_string),
+                        args["version"].as_str().map(str::to_string),
+                    );
+                    Ok(json!({}))
+                }
+                // `{ tool, key, reference?, summary?, default_branch? }`: what the tool finds for
+                // `key` from now on: a merged pull request (`gh`, `bkt`) or a Done issue (`acli`).
+                "evidence_merge" => {
+                    let tool = self.evidence_tool(&args)?;
+                    let key = args["key"].as_str().unwrap_or_default().to_string();
+                    let (source, completion) = match tool {
+                        noter_core::EvidenceTool::Acli => {
+                            (EvidenceSource::Jira, noter_core::Completion::JiraDone)
+                        }
+                        noter_core::EvidenceTool::Bkt => (
+                            EvidenceSource::Bitbucket,
+                            noter_core::Completion::MergedPr {
+                                default_branch: args["default_branch"].as_bool().unwrap_or(true),
+                            },
+                        ),
+                        noter_core::EvidenceTool::Gh => (
+                            EvidenceSource::Github,
+                            noter_core::Completion::MergedPr {
+                                default_branch: args["default_branch"].as_bool().unwrap_or(true),
+                            },
+                        ),
+                    };
+                    let fact = noter_core::Fact {
+                        source,
+                        reference: args["reference"].as_str().unwrap_or(&key).to_string(),
+                        summary: args["summary"].as_str().unwrap_or("Merged").to_string(),
+                        // After the call the item came from: a fact must be newer than it to close.
+                        dated_at: TimestampMs(self.clock.now().0 + 60_000),
+                        confidence: ConfidenceLevel::High,
+                        completion,
+                        key: Some(key.clone()),
+                    };
+                    self.evidence_tools.merge(tool, &key, fact);
+                    Ok(json!({}))
+                }
                 "world_set" => self.world_set(args).await,
                 "topic_centroids" => self.seed_topic_centroids(args),
                 // `{ speaker_id, as_call }`: the speaker's stored voice becomes the one the scripted

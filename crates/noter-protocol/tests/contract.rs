@@ -703,9 +703,16 @@ fn the_m5_asks_are_additive_on_the_wire() {
         NavTarget::Settings {
             pane: SettingsPane::Repositories,
             call_id: None,
-            unmapped_key: None
+            unmapped_key: None,
+            source_id: None
         }
     );
+    // The failed sync row of Activity opens Knowledge Sources on that source.
+    let source: NavTarget = serde_json::from_value(
+        json!({ "type": "settings", "pane": "knowledge_sources", "source_id": "src_1" }),
+    )
+    .unwrap();
+    assert_eq!(serde_json::to_value(&source).unwrap()["source_id"], "src_1");
     let keyed: NavTarget = serde_json::from_value(
         json!({ "type": "settings", "pane": "repositories", "unmapped_key": "Noter" }),
     )
@@ -727,6 +734,23 @@ fn the_m5_asks_are_additive_on_the_wire() {
     let brief: BriefResult =
         serde_json::from_value(json!({"path": "p", "opened_with": null})).unwrap();
     assert_eq!(brief.markdown, None);
+}
+
+// #1424: every current reason an agent is not running sits beside its single `status`, optional
+// on the wire, so a payload written before it reads as no reasons.
+#[test]
+fn an_agents_reasons_are_optional_on_the_wire() {
+    use noter_protocol::model::{AgentStatus, AgentView};
+    let world = noter_protocol::fixtures::world();
+    let mut payload = serde_json::to_value(&world.agents.agents[0]).unwrap();
+    payload.as_object_mut().unwrap().remove("reasons");
+    let read: AgentView = serde_json::from_value(payload).unwrap();
+    assert!(read.reasons.is_empty());
+    // The fixture keeps the rule: `status` is the first reason, or ok when there is none.
+    for agent in &world.agents.agents {
+        let first = agent.reasons.first().cloned().unwrap_or(AgentStatus::Ok);
+        assert_eq!(agent.status, first, "{}", agent.id.0);
+    }
 }
 
 // #1441: noter-mcp's staged corrections have a proposal kind, additive on the frozen enum.

@@ -21,11 +21,6 @@ async function queue(page: Page) {
 async function batchDetails(page: Page) {
   const row = shaman(page).first();
   await expect(row).toBeVisible();
-  // A-1 renders the existing History row until A-3 adds the batch disclosure.
-  const disclosure = button(row, /show 37 changes/i);
-  if (!await disclosure.count() && (await row.getAttribute("data-variant") === "batch" || await shaman(page).count() === 37)) {
-    awaitingM5("A-3 batch details");
-  }
   return row;
 }
 
@@ -124,8 +119,6 @@ test(`${review} — Item changed since: inspect the later text and dismiss witho
 test(`${review} — Job failed: retry the failed evidence run from Activity`, async ({ page }) => {
   await openStory(page, "activity-failed-evidence", { write: "job_run_now" });
   await expect(page.getByRole("heading", { name: /needs attention/i })).toBeVisible();
-  const readOnlyFailure = page.getByText("Evidence collection failed", { exact: true });
-  if (await readOnlyFailure.isVisible() && !await button(page, "Try Again").count()) awaitingM5("A-1 read-only failed run");
   const attention = page.getByRole("listitem").filter({ hasText: /evidence.*failed.*jira/i });
   await expect(button(attention, "Open Settings")).toBeVisible();
   const failed = (await command(page, "activity_get", { actor: "all" })).needs_attention.find(r => r.kind === "evidence_collection")!;

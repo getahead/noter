@@ -3776,6 +3776,17 @@ async fn the_failed_run_scenarios_leave_a_failed_last_run_on_the_job() {
         Some(json!("failed")),
         "{list}"
     );
+    // The row Activity shows reads "Jira not reachable", with Try Again and Open Settings.
+    let evidence = list["jobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|j| j["kind"] == "evidence_collection");
+    assert_eq!(
+        evidence.unwrap()["last_run"]["error"],
+        "tracker_unreachable",
+        "{list}"
+    );
     r.ok(
         "main",
         "harness.scenario",
@@ -4129,5 +4140,188 @@ async fn a_world_with_an_empty_log_leaves_no_changes_proposals_or_job_runs() {
             .all(|j| j["last_run"].is_null()),
         "{jobs}"
     );
+    r.finish().await;
+}
+
+// X-4: the example call of the bottleneck has some, not all, ticks late (the 4.4 s first token
+// against 1.5 s after a session reset); the 1:1 has none.
+#[tokio::test]
+async fn the_bottleneck_example_call_has_some_late_ticks_and_the_one_on_one_has_none() {
+    let mut r = start().await;
+    r.ok(
+        "main",
+        "harness.scenario",
+        json!({ "name": "performance-bottleneck" }),
+    )
+    .await;
+    let late = |detail: &Value| {
+        let ticks = detail["ticks"].as_array().unwrap();
+        (
+            ticks.iter().filter(|t| t["late"] == true).count(),
+            ticks.len(),
+        )
+    };
+    let example = r
+        .ok(
+            "main",
+            "perf_call",
+            json!({ "call_id": "call_release_planning" }),
+        )
+        .await;
+    let (n, all) = late(&example);
+    assert!(n > 0 && n < all, "{n} late of {all}: {example}");
+    let one = r
+        .ok("main", "perf_call", json!({ "call_id": "call_1on1_anna" }))
+        .await;
+    assert_eq!(late(&one).0, 0, "{one}");
+    r.finish().await;
+}
+
+// X-4: the harness core's evidence tools are scripted (Jira and GitHub signed in, nothing found),
+// so retrying the failed evidence run succeeds and clears the attention row.
+#[tokio::test]
+async fn retrying_the_failed_evidence_run_succeeds_on_the_scripted_tools() {
+    let mut r = start().await;
+    r.ok(
+        "main",
+        "harness.scenario",
+        json!({ "name": "activity-failed-evidence" }),
+    )
+    .await;
+    let status = |list: &Value| {
+        let jobs = list["jobs"].as_array().unwrap().iter();
+        jobs.filter(|j| j["kind"] == "evidence_collection")
+            .map(|j| j["last_run"]["status"].clone())
+            .next()
+    };
+    let before = r.ok("main", "jobs_list", json!({})).await;
+    assert_eq!(status(&before), Some(json!("failed")));
+    let id = before["jobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|j| j["kind"] == "evidence_collection")
+        .unwrap()["id"]
+        .clone();
+    r.ok("main", "job_run_now", json!({ "job_id": id })).await;
+    // The run is visible for a moment (the tools take about a second to answer), so a page can
+    // show it running before the row clears.
+    let during = r.ok("main", "jobs_list", json!({})).await;
+    assert_eq!(status(&during), Some(json!("running")), "{during}");
+    let mut now = Value::Null;
+    for _ in 0..100 {
+        now = r.ok("main", "jobs_list", json!({})).await;
+        if status(&now) == Some(json!("succeeded")) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(status(&now), Some(json!("succeeded")), "{now}");
+    r.finish().await;
+}
+
+// X-4: the harness core's evidence tools are a scripted Mac. The world lists them (Jira and GitHub
+// signed in, Bitbucket missing), a world that installs `bkt` is detected by `jobs_list`, and a
+// scripted merge is what the next evidence run finds.
+fn evidence_tool(list: &Value, tool: &str) -> Value {
+    let tools = list["evidence_tools"].as_array().unwrap();
+    tools.iter().find(|t| t["tool"] == tool).unwrap().clone()
+}
+
+#[tokio::test]
+async fn the_world_lists_the_evidence_tools_with_bkt_missing() {
+    let mut r = start().await;
+    let world = r.ok("main", "harness.world_get", json!({})).await;
+    let tools = &world["jobs"];
+    assert_eq!(evidence_tool(tools, "acli")["installed"], true);
+    assert_eq!(evidence_tool(tools, "gh")["installed"], true);
+    assert_eq!(evidence_tool(tools, "bkt")["installed"], false, "{tools}");
+    r.finish().await;
+}
+
+#[tokio::test]
+async fn a_world_that_installs_bkt_is_detected_and_one_that_removes_it_is_not() {
+    let mut r = start().await;
+    let mut world = r.ok("main", "harness.world_get", json!({})).await;
+    for tool in world["jobs"]["evidence_tools"].as_array_mut().unwrap() {
+        if tool["tool"] == "bkt" {
+            tool["installed"] = json!(true);
+            tool["supported"] = json!(true);
+            tool["path"] = json!("/fixture/bin/bkt");
+        }
+    }
+    r.ok(
+        "main",
+        "harness.world_set",
+        json!({ "world": world.clone() }),
+    )
+    .await;
+    let list = r.ok("main", "jobs_list", json!({})).await;
+    let bkt = evidence_tool(&list, "bkt");
+    assert_eq!(
+        (bkt["installed"].clone(), bkt["path"].clone()),
+        (json!(true), json!("/fixture/bin/bkt")),
+        "{list}"
+    );
+    r.ok(
+        "main",
+        "harness.evidence_tool",
+        json!({ "tool": "bkt", "installed": false }),
+    )
+    .await;
+    let list = r.ok("main", "jobs_list", json!({})).await;
+    assert_eq!(evidence_tool(&list, "bkt")["installed"], false, "{list}");
+    r.finish().await;
+}
+
+#[tokio::test]
+async fn a_scripted_merge_is_what_the_next_evidence_run_closes_the_linked_item_on() {
+    let mut r = start().await;
+    r.ok(
+        "main",
+        "harness.scenario",
+        json!({ "name": "activity-proposals" }),
+    )
+    .await;
+    let before = r
+        .ok("main", "item_get", json!({ "item_id": "itm_virt" }))
+        .await;
+    assert_eq!(before["item"]["status"], "open", "{before}");
+    // The job asks only the tools the user switched on.
+    let settings = r.ok("settings", "settings_get", json!({})).await;
+    let mut evidence = settings["evidence"].clone();
+    evidence["jira"] = json!(true);
+    r.ok(
+        "settings",
+        "settings_update",
+        json!({ "rev": settings["rev"], "section": { "section": "evidence", "value": evidence } }),
+    )
+    .await;
+    r.ok(
+        "main",
+        "harness.evidence_merge",
+        json!({ "tool": "acli", "key": "VSTOR-1234", "reference": "VSTOR-1234 on 16 Oct", "summary": "Moved to Done" }),
+    )
+    .await;
+    let list = r.ok("main", "jobs_list", json!({})).await;
+    let job = list["jobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|j| j["kind"] == "evidence_collection")
+        .unwrap()["id"]
+        .clone();
+    r.ok("main", "job_run_now", json!({ "job_id": job })).await;
+    let mut item = Value::Null;
+    for _ in 0..100 {
+        item = r
+            .ok("main", "item_get", json!({ "item_id": "itm_virt" }))
+            .await;
+        if item["item"]["status"] != "open" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(item["item"]["status"], "closed_by_evidence", "{item}");
     r.finish().await;
 }
