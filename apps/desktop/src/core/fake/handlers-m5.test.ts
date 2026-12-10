@@ -289,6 +289,22 @@ describe("fake core accepted term proposals", () => {
     expect(await read()).toContain("OSTOR");
   });
 
+  it("puts the old words back when the acceptance is undone", async () => {
+    const fake = core();
+    const transcript = fake.world.transcripts.find((t) => t.segments.some((s) => s.pass === "live"))!;
+    const segment = transcript.segments.find((s) => s.pass === "live")!;
+    const text = segment.text;
+    const proposal = fake.world.proposals.find((p) => p.term) as ProposalRow;
+    (proposal as unknown as { spans: unknown[] }).spans = [{ call_id: transcript.call_id, t0_ms: segment.t0_ms, t1_ms: segment.t1_ms, before: text.split(" ")[0], after: "OSTOR" }];
+    await fake.invoke("proposal_decide", { proposal_id: proposal.id, rev: proposal.rev, decision: "accept" });
+    expect(segment.text).not.toBe(text);
+    const row = fake.world.changes.find((c) => c.field === "proposal_decision")!;
+
+    await fake.invoke("change_undo", { target: { type: "change", change_id: row.id } });
+
+    expect(segment.text).toBe(text);
+  });
+
   it("leaves the transcript alone when the proposal is rejected", async () => {
     const fake = core();
     const transcript = fake.world.transcripts.find((t) => t.segments.some((s) => s.pass === "live"))!;

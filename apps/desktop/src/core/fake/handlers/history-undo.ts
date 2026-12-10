@@ -11,7 +11,7 @@ const DECISION_FIELD = "proposal_decision";
 
 // Undo of a decision row: a rejection puts its proposal back (and the counts follow), an acceptance undoes its batch.
 function undoDecision(world: World, row: ChangeRow, emit: Core.HandlerCtx<"change_undo">["emit"], fake: Core.FakeCore, publish: Core.HandlerCtx<"change_undo">["publish"]) {
-  const saved = JSON.parse(row.before ?? "{}") as Partial<ProposalRow> & { batch_id?: string };
+  const saved = JSON.parse(row.before ?? "{}") as Partial<ProposalRow> & { batch_id?: string; words?: { call_id: string; t0_ms: number; text: string }[] };
   let undone = 1;
   if (row.after === "rejected") {
     if (!world.proposals.some((p) => p.id === saved.id)) world.proposals.unshift(saved as ProposalRow);
@@ -22,6 +22,14 @@ function undoDecision(world: World, row: ChangeRow, emit: Core.HandlerCtx<"chang
     batch.forEach((r) => Object.assign(r, { status: "undone", undoable: false, redoable: false }));
     shared.replayChanges(world, batch, "before", emit, fake);
     undone += batch.length;
+    // The words the accept rewrote come back as they were.
+    for (const w of saved.words ?? []) {
+      const seg = world.transcripts.find((t) => t.call_id === w.call_id)?.segments.find((x) => x.t0_ms === w.t0_ms);
+      if (seg) {
+        seg.text = w.text;
+        fake.push("transcript_subscribe", { event: { type: "segments_updated", segments: [seg] } });
+      }
+    }
   }
   Object.assign(row, { status: "undone", undoable: false, redoable: false });
   return { undone, skipped_edited_later: 0, skipped_change_ids: [] };
@@ -37,10 +45,12 @@ function decideProposal(fake: Core.FakeCore, world: World, p: ProposalRow, decis
     emit("entity:changed", { type: "item", item });
   }
   // Accepting writes the proposal's words into the transcript: each span's segments read `after` where they read `before`
-  // (or read `after` alone when the old words are not there). shortcut: the fake's undo of a decision does not restore them.
+  // (or read `after` alone when the old words are not there); the decision row keeps the old words for its undo.
+  const words: { call_id: string; t0_ms: number; text: string }[] = [];
   if (decision === "accept") {
     for (const span of p.spans ?? []) {
       const segments = world.transcripts.find((t) => t.call_id === span.call_id)?.segments.filter((s) => s.t1_ms > span.t0_ms && s.t0_ms < span.t1_ms) ?? [];
+      segments.forEach((s) => words.push({ call_id: span.call_id, t0_ms: s.t0_ms, text: s.text }));
       segments.forEach((s, i) => (s.text = s.text.includes(span.before) ? s.text.replace(span.before, span.after) : i === 0 ? `${span.after} ${s.text}` : s.text));
       if (segments.length) fake.push("transcript_subscribe", { event: { type: "segments_updated", segments } });
     }
@@ -54,7 +64,7 @@ function decideProposal(fake: Core.FakeCore, world: World, p: ProposalRow, decis
   // The records an accept changed are its batch; the decision itself is one more row, undoable while applied: a rejection
   // keeps the proposal to put back, an acceptance the batch it wrote. It is not part of the batch and cannot be redone.
   if (accepted) for (let i = 0; i < Math.min(p.count, 200); i++) shared.logChange(fake, world, { entity: p.target, summary: p.title, reason: DECISION_REASON, undoable: true, batch_id });
-  shared.logChange(fake, world, { entity: p.target, summary: `${accepted ? "Accepted" : "Rejected"}: ${p.title}`, reason: DECISION_REASON, field: DECISION_FIELD, before: JSON.stringify(accepted ? { batch_id } : p), after: accepted ? "accepted" : "rejected", undoable: true });
+  shared.logChange(fake, world, { entity: p.target, summary: `${accepted ? "Accepted" : "Rejected"}: ${p.title}`, reason: DECISION_REASON, field: DECISION_FIELD, before: JSON.stringify(accepted ? { batch_id, words } : p), after: accepted ? "accepted" : "rejected", undoable: true });
   const rows = world.changes.filter((c) => c.batch_id === batch_id);
   rows.forEach((r) => (r.batch_size = rows.length));
   const status = accepted ? ("applied" as const) : ("rejected" as const);
