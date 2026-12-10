@@ -59,6 +59,8 @@ test.describe("cpt-noter-component-screen-activity Activity states at wide", () 
     await row.press("t");
     await expect(row.getByText(/Glossary rule: always write ostor for .*o-store.*o store/)).toBeInViewport();
     await expect(row.getByRole("button", { name: "Save Rule" })).toBeVisible();
+    // Keep the open rule below the sticky heading, regardless of where WebKit left focus.
+    await row.evaluate((el) => el.scrollIntoView({ block: "start" }));
     await shot(page, "rule", "wide");
   });
 

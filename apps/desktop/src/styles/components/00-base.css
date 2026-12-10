@@ -309,7 +309,8 @@ textarea.np-field__input { height: auto; padding: 6px 8px; resize: vertical; lin
 .np-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; align-items: baseline; }
 .np-kv dt { color: var(--label-2); font-size: 12px; }
 .np-kv dd { margin: 0; min-width: 0; }
-.np-hl-match { background: var(--match); border-radius: 2px; }
+/* own text colour: WebKit draws <mark> black, 3.57:1 on the dark highlight (#1536) */
+.np-hl-match { background: var(--match); color: var(--label); border-radius: 2px; }
 .np-hl-evidence { background: var(--evidence); box-shadow: inset 3px 0 0 var(--accent); }
 .np-ins { background: var(--diff-ins); text-decoration: underline; }
 .np-del { background: var(--diff-del); text-decoration: line-through; }

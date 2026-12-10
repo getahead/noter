@@ -16,7 +16,11 @@
 /* LIGHT (initial state): light defaults */
 :root {
   /* --label-2 is .56, not Apple's .50 (3.98:1 on white): the lightest black that keeps secondary text at 4.5:1 on every
-     light surface, the selected sidebar row the darkest (tokens.test.ts, #1377). --label-3 (.30) is for icons, rules and fills, never text. */
+     light surface, the selected sidebar row the darkest (tokens.test.ts, #1377). --label-3 (.30) is for icons, rules and fills, never text.
+     The other appearances take the smallest step that does the same (#1536): dark .55 -> .59 white and Increase Contrast
+     dark #AAAAAA -> #B2B2B2 (--diff-ins over the window), light #616161 -> #5E5E5E (the sidebar's accent selection).
+     Find matches draw their words in --label (.np-hl-match); dark --match is .32, not .38, so they read at 4.5:1 on a hovered
+     or playing transcript row too. */
   --win-bg: #F5F5F5; --side-bg: rgba(242,242,244,.62); --content-bg: #FFFFFF; --card-bg: #FFFFFF; --ctrl-bg: #FFFFFF;
   --label: rgba(0,0,0,.85); --label-2: rgba(0,0,0,.56); --label-3: rgba(0,0,0,.30); --label-dis: rgba(0,0,0,.25);
   --sep: rgba(0,0,0,.10); --ctrl-border: rgba(0,0,0,.20); --ctrl-border-soft: rgba(0,0,0,.10);
@@ -76,13 +80,13 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --win-bg: #262626; --side-bg: rgba(38,38,40,.58); --content-bg: #1E1E1E; --card-bg: #2A2A2A; --ctrl-bg: rgba(255,255,255,.12);
-    --label: rgba(255,255,255,.85); --label-2: rgba(255,255,255,.55); --label-3: rgba(255,255,255,.25); --label-dis: rgba(255,255,255,.25);
+    --label: rgba(255,255,255,.85); --label-2: rgba(255,255,255,.59); --label-3: rgba(255,255,255,.25); --label-dis: rgba(255,255,255,.25);
     --sep: rgba(255,255,255,.10); --ctrl-border: rgba(255,255,255,.22); --ctrl-border-soft: rgba(255,255,255,.10);
     --accent: #0A84FF; --accent-fill: #0A84FF; --accent-text: #419CFF; --on-accent: #FFFFFF;
     --sel-unemph: rgba(255,255,255,.08); --sel-accent: rgba(10,132,255,.30);
     --rec: #FF453A; --error: #FF453A; --warning-text: #FF9F0A; --warning: #FF9F0A; --success: #32D74B; --error-fill: #FF453A;
     --error-tint: rgba(255,69,58,.18); --warning-tint: rgba(255,159,10,.18); --success-tint: rgba(50,215,75,.16); --info-tint: rgba(10,132,255,.16);
-    --match: rgba(255,214,10,.38); --evidence: rgba(10,132,255,.24);
+    --match: rgba(255,214,10,.32); --evidence: rgba(10,132,255,.24);
     --diff-ins: rgba(50,215,75,.22); --diff-del: rgba(255,69,58,.22);
     --shadow-win: 0 0 0 .5px rgba(255,255,255,.12), 0 0 0 1px rgba(0,0,0,.6), 0 24px 70px rgba(0,0,0,.6), 0 6px 18px rgba(0,0,0,.35);
     --shadow-pop: 0 0 0 .5px rgba(255,255,255,.14), 0 12px 36px rgba(0,0,0,.55);
@@ -102,7 +106,7 @@
    which also fills the recording dot under its white warning glyph. */
 @media (prefers-contrast: more) {
   :root {
-    --label: #1D1D1F; --label-2: #616161; --label-3: #616161; --label-dis: rgba(0,0,0,.40);
+    --label: #1D1D1F; --label-2: #5E5E5E; --label-3: #616161; --label-dis: rgba(0,0,0,.40);
     --sep: rgba(0,0,0,.25); --ctrl-border: rgba(0,0,0,.60); --ctrl-border-soft: rgba(0,0,0,.35);
     --accent: #0064D1; --accent-fill: #0064D1; --accent-text: #0060C9;
     --sel-accent: rgba(0,100,209,.18);
@@ -114,7 +118,7 @@
 }
 @media (prefers-contrast: more) and (prefers-color-scheme: dark) {
   :root {
-    --label: #F2F2F2; --label-2: #AAAAAA; --label-3: #AAAAAA; --label-dis: rgba(255,255,255,.40);
+    --label: #F2F2F2; --label-2: #B2B2B2; --label-3: #AAAAAA; --label-dis: rgba(255,255,255,.40);
     --sep: rgba(255,255,255,.25); --ctrl-border: rgba(255,255,255,.60); --ctrl-border-soft: rgba(255,255,255,.35);
     --accent: #0A84FF; --accent-fill: #0A6FE0; --accent-text: #6DB4FF;
     --sel-accent: rgba(10,132,255,.30);
