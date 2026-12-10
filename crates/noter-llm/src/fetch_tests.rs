@@ -226,12 +226,11 @@ async fn a_206_from_an_earlier_byte_is_skipped_to_the_asked_one_and_a_later_one_
     assert!(got.is_empty());
 }
 
-/// Answers one request with the head and the first 5 body bytes, says so on the channel, then
-/// sends nothing more while it keeps the connection open.
-fn stalling_server(body: &'static [u8]) -> (u16, mpsc::Receiver<()>) {
+/// Answers one request with the head and the first 5 body bytes, then sends nothing more while
+/// it keeps the connection open.
+fn stalling_server(body: &'static [u8]) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
-    let (sent, wrote) = mpsc::channel();
     thread::spawn(move || {
         let (mut out, _) = listener.accept().unwrap();
         let mut reader = BufReader::new(out.try_clone().unwrap());
@@ -243,21 +242,37 @@ fn stalling_server(body: &'static [u8]) -> (u16, mpsc::Receiver<()>) {
             format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len()).into_bytes();
         reply.extend_from_slice(&body[..5]);
         out.write_all(&reply).unwrap();
-        sent.send(()).unwrap();
         let _ = reader.read_to_end(&mut Vec::new());
     });
-    (port, wrote)
+    port
 }
 
 // cpt-noter-seq-first-run-download-models (#1183): the stall is measured on the paused clock, which moves
-// only while the runtime idles. Waiting for the server on the blocking pool keeps it from idling
-// until the first bytes are on the socket, so a slow server thread can never look like a stall.
+// only while the runtime idles. A wait on the blocking pool keeps it from idling until the fetch
+// has handed over the first 5 bytes, so neither a slow server thread nor bytes the kernel has not
+// yet delivered to the client's socket can look like a stall (#1459). The wait gives up after a
+// minute of real time so a fetch that never gets them fails the assertion instead of hanging.
 #[tokio::test(start_paused = true)]
 async fn a_transfer_that_stalls_mid_body_ends_offline() {
-    let (port, wrote) = stalling_server(BODY);
-    let written = tokio::task::spawn_blocking(move || wrote.recv().unwrap());
-    let (r, got) = get_with_stall(port, "/", 0, Duration::from_millis(500)).await;
-    written.await.unwrap();
+    let port = stalling_server(BODY);
+    let (arrived, first_bytes) = mpsc::channel();
+    let held = tokio::task::spawn_blocking(move || {
+        let _ = first_bytes.recv_timeout(Duration::from_secs(60));
+    });
+    let fetcher = RangeFetcher::for_local_tests_with_stall(Duration::from_millis(500));
+    let mut got = Vec::new();
+    let r = fetcher
+        .fetch(&format!("http://127.0.0.1:{port}/"), 0, &mut |bytes| {
+            got.extend_from_slice(bytes);
+            if got.len() >= 5 {
+                let _ = arrived.send(());
+            }
+            true
+        })
+        .await;
+    // A fetch that ended without the bytes releases the wait at once.
+    drop(arrived);
+    held.await.unwrap();
     assert_eq!((r, got), (Err(FetchError::Offline), BODY[..5].to_vec()));
 }
 

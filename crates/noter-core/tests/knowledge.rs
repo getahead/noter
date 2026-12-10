@@ -1553,8 +1553,9 @@ async fn the_hourly_pass_does_not_queue_a_source_that_just_finished_syncing() {
     .await;
 
     let later = T0 + 25 * 3_600_000;
-    rig.clock.0.store(later, Ordering::SeqCst);
     let mut queued = 0;
+    // Watch before the clock moves: the scheduler's own timer may open the pass as soon as the
+    // hour has passed, and the trigger below then joins that pass instead of queuing one.
     let (reached, release) = rig.events.pause_on(move |event, payload| {
         if event == "jobs:progress"
             && payload["run"]["kind"] == "source_sync"
@@ -1566,6 +1567,7 @@ async fn the_hourly_pass_does_not_queue_a_source_that_just_finished_syncing() {
         // The first queued run is the hourly pass itself. The second is Alpha, ordered first.
         queued == 2
     });
+    rig.clock.0.store(later, Ordering::SeqCst);
     let pass = rig
         .core
         .scheduler()
