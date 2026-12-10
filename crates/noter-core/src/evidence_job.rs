@@ -114,15 +114,19 @@ impl Core {
     async fn collect_evidence(&self, ctx: &mut RunCtx) -> Result<(), Stop> {
         // @cpt-begin:cpt-noter-algo-core-evidence-proposals-collect:p1:inst-collect-tools
         let settings = lock(&self.settings).evidence.clone();
-        let wanted: Vec<EvidenceTool> = [
+        let mut wanted: Vec<EvidenceTool> = [
             settings.jira.then_some(EvidenceTool::Acli),
-            settings.bitbucket.then_some(EvidenceTool::Bkt),
             settings.github.then_some(EvidenceTool::Gh),
         ]
         .into_iter()
         .flatten()
         .collect();
         let tools = lock(&self.evidence_tools).clone();
+        // Bitbucket is asked when it is on and `bkt` is installed and signed in; without it the
+        // run goes on with the other trackers (Maintenance shows "Not configured").
+        if settings.bitbucket && tools.version(EvidenceTool::Bkt).await.is_some() {
+            wanted.push(EvidenceTool::Bkt);
+        }
         // @cpt-end:cpt-noter-algo-core-evidence-proposals-collect:p1:inst-collect-tools
         // @cpt-begin:cpt-noter-algo-core-evidence-proposals-collect:p1:inst-collect-tool-error
         for tool in &wanted {
