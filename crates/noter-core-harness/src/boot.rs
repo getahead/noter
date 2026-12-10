@@ -425,9 +425,17 @@ fn waiting_proposals(w: &mut FakeWorld) {
         }
     }
     for item in w.items.iter_mut() {
-        if matches!(item.id.as_str(), "itm_virt" | "itm_token") {
+        if item.id.as_str() == "itm_virt" {
             item.status = ItemStatus::Open;
             (item.handoff, item.closed_by, item.done_at) = (None, None, None);
+        }
+        // The replay item was marked done, and its text edited, after its close proposal was
+        // staged: accepting that proposal is a conflict.
+        if item.id.as_str() == "itm_replay" {
+            item.status = ItemStatus::Done;
+            item.done_at = Some(TimestampMs(w.now.0 - 1_800_000));
+            item.text = "Replay buffer for websocket reconnects, now 5 minutes deep".into();
+            item.edited = true;
         }
     }
     let at = |ms: i64| TimestampMs(w.now.0 + ms);
@@ -513,34 +521,34 @@ fn waiting_proposals(w: &mut FakeWorld) {
             at(-86_400_000),
         ),
     ];
-    let mut token = row(
-        "chg_prop_token",
+    let mut replay = row(
+        "chg_prop_replay",
         ProposalKind::CloseItem,
-        "Close “Rotate the staging Jira token”",
-        "VSTOR-9790 moved to Done",
-        item("itm_token", "Rotate the staging Jira token"),
+        "Close “Replay buffer for websocket reconnects”",
+        "VSTOR-9912 moved to Done",
+        item("itm_replay", "Replay buffer for websocket reconnects"),
         1,
         -2 * 3_600_000,
     );
-    token.evidence = vec![evidence(
-        "evd_token",
+    replay.evidence = vec![evidence(
+        "evd_replay",
         EvidenceSource::Jira,
-        "VSTOR-9790",
+        "VSTOR-9912",
         "Moved to Done",
         at(-86_400_000),
     )];
-    w.proposals = vec![virt, token, ostor];
-    // The user edited the token item after it was proposed: the proposal is stale.
+    w.proposals = vec![virt, replay, ostor];
+    // The user marked the replay item done and edited its text after the proposal was staged.
     w.changes.push(ChangeRow {
-        id: ChangeId("chg_prop_token_edit".into()),
+        id: ChangeId("chg_prop_replay_edit".into()),
         batch_id: None,
         batch_size: 1,
         at: at(-1_800_000),
         actor: Actor::You,
-        entity: item("itm_token", "Rotate the staging Jira token"),
+        entity: item("itm_replay", "Replay buffer for websocket reconnects"),
         field: Some("text".into()),
-        before: Some("Rotate the staging Jira token".into()),
-        after: Some("Rotate the staging Jira token before Friday".into()),
+        before: Some("Replay buffer for websocket reconnects".into()),
+        after: Some("Replay buffer for websocket reconnects, now 5 minutes deep".into()),
         summary: "Edited the item".into(),
         reason: None,
         evidence: vec![],
