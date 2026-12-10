@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use test_support::FixedClock;
 
-use noter_core::{Core, CoreDeps};
+use noter_core::{Core, CoreDeps, EvidenceTool, EvidenceTools, Fact, ToolError, ToolFuture};
 use noter_jobs::{BoxFuture, CaptureGuardState, JobHandler, RunCtx, Stop};
 use noter_protocol::ipc::{dispatch_json, Caller, CommandCtx, CoreApi};
 use noter_protocol::model::*;
@@ -65,6 +65,8 @@ async fn open(battery: bool) -> (Arc<Core>, Arc<Events>) {
         )
         .unwrap(),
     );
+    // The machine's own acli and gh must not decide these tests.
+    core.set_evidence_tools(Arc::new(Detected));
     core.start_first_run();
     tokio::time::sleep(Duration::from_millis(10)).await;
     (core, events)
@@ -330,4 +332,35 @@ async fn cancel_removes_a_queued_run_before_it_starts() {
         .rfind(|r| r.id == queued)
         .unwrap();
     assert_eq!(last.status, JobRunStatus::Cancelled);
+}
+
+/// `acli` is installed, `gh` is missing.
+struct Detected;
+
+impl EvidenceTools for Detected {
+    fn version(&self, tool: EvidenceTool) -> ToolFuture<'_, Option<String>> {
+        Box::pin(async move { (tool == EvidenceTool::Acli).then(|| "1.2.3".to_string()) })
+    }
+    fn lookup(&self, _: EvidenceTool, _: &str) -> ToolFuture<'_, Result<Vec<Fact>, ToolError>> {
+        Box::pin(async { Ok(vec![]) })
+    }
+}
+
+// @cpt-flow:cpt-noter-flow-core-maintenance-list-update:p1
+#[tokio::test(start_paused = true)]
+async fn the_job_list_reports_the_detected_evidence_tools() {
+    let (core, _events) = open(false).await;
+    let list = core.jobs_list(&settings(), NoArgs {}).await.unwrap();
+    let seen: Vec<_> = list
+        .evidence_tools
+        .iter()
+        .map(|t| (t.tool, t.installed, t.version.clone()))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            (CliTool::Acli, true, Some("1.2.3".to_string())),
+            (CliTool::Gh, false, None)
+        ]
+    );
 }
