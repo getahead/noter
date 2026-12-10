@@ -21,8 +21,8 @@ const MAX_PAGE: u32 = 500;
 
 /// A `changes` row as selected for History, before its labels are looked up.
 pub(crate) struct Raw {
-    rowid: i64,
-    id: String,
+    pub(crate) rowid: i64,
+    pub(crate) id: String,
     batch_id: Option<String>,
     batch_size: u32,
     ts: i64,
@@ -199,7 +199,11 @@ impl Core {
         Ok(UndoResult {
             undone: reversed.done,
             skipped_edited_later: reversed.skipped,
-            skipped_change_ids: vec![],
+            skipped_change_ids: reversed
+                .skipped_ids
+                .into_iter()
+                .map(ChangeId::new)
+                .collect(),
         })
         // @cpt-end:cpt-noter-flow-core-history-undo-reverse:p1:inst-reverse-return
     }
@@ -435,7 +439,7 @@ pub(crate) fn raw_rows(
 }
 
 /// The WHERE clause and its binds for a target, actor, job and period.
-fn filter_of(args: &HistoryListArgs) -> (String, Vec<Sql>) {
+pub(crate) fn filter_of(args: &HistoryListArgs) -> (String, Vec<Sql>) {
     let mut clauses = vec![format!("c.entity_type IN {LISTED}")];
     let mut binds: Vec<Sql> = Vec::new();
     let text = |s: &str| Sql::Text(s.to_string());

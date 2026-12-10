@@ -3,6 +3,7 @@
 //! Every later feature plugs its service in through [`CoreDeps`] and this crate.
 
 mod accounts;
+mod activity;
 mod agents;
 mod app;
 mod archive;

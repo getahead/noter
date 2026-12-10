@@ -52,25 +52,32 @@ fn firsts(kinds: &str) -> String {
     )
 }
 
+/// The newest failed run of each job and subject that no later success has cleared (one warning
+/// per job and subject), newest first.
+// @cpt-begin:cpt-noter-algo-core-evidence-proposals-activity:p1:inst-activity-attention
+pub(crate) fn uncleared_failures(c: &Connection) -> Db<Vec<String>> {
+    c.prepare(
+        "SELECT r.id, MAX(r.started_at) AS at FROM job_runs r
+         WHERE r.status = 'failed'
+           AND NOT EXISTS (SELECT 1 FROM job_runs s
+                           WHERE s.job_id = r.job_id AND s.subject IS r.subject
+                             AND s.status = 'succeeded' AND s.started_at >= r.started_at)
+         GROUP BY r.job_id, r.subject ORDER BY at DESC",
+    )?
+    .query_map([], |r| r.get(0))?
+    .collect()
+}
+// @cpt-end:cpt-noter-algo-core-evidence-proposals-activity:p1:inst-activity-attention
+
 /// The waiting proposals count and the failed runs no later success has cleared.
+// @cpt-begin:cpt-noter-algo-core-evidence-proposals-activity:p1:inst-activity-counts
 fn counts_of(c: &Connection) -> Db<(u32, u32)> {
     let waiting = c.query_row(&format!("SELECT count(*) FROM ({})", firsts("")), [], |r| {
         r.get(0)
     })?;
-    // One warning per job and subject, cleared by a later successful run of the same.
-    let attention = c.query_row(
-        "SELECT count(*) FROM (
-           SELECT 1 FROM job_runs r
-           WHERE r.status = 'failed'
-             AND NOT EXISTS (SELECT 1 FROM job_runs s
-                             WHERE s.job_id = r.job_id AND s.subject IS r.subject
-                               AND s.status = 'succeeded' AND s.started_at >= r.started_at)
-           GROUP BY r.job_id, r.subject)",
-        [],
-        |r| r.get(0),
-    )?;
-    Ok((waiting, attention))
+    Ok((waiting, uncleared_failures(c)?.len() as u32))
 }
+// @cpt-end:cpt-noter-algo-core-evidence-proposals-activity:p1:inst-activity-counts
 
 fn kind_of(text: &str) -> Result<ProposalKind, CoreError> {
     serde_json::from_value(serde_json::Value::String(text.to_string()))
@@ -111,11 +118,11 @@ fn evidence_of(c: &Connection, group: &str) -> Db<Vec<EvidenceView>> {
     rows.collect()
 }
 
-type Found = Vec<(i64, Result<ProposalRow, CoreError>)>;
+pub(crate) type Found = Vec<(i64, Result<ProposalRow, CoreError>)>;
 
 /// The first `limit` proposals after `cursor` (plus one more, to tell whether a page follows)
 /// and the total for the kind filter.
-fn waiting(
+pub(crate) fn waiting(
     c: &Connection,
     kinds: &[ProposalKind],
     cursor: Option<i64>,
@@ -208,7 +215,10 @@ fn waiting(
 }
 
 /// The page's rows and the cursor of the next page, from `limit` + 1 found rows.
-fn paged(found: Found, limit: u32) -> Result<(Vec<ProposalRow>, Option<Cursor>), CoreError> {
+pub(crate) fn paged(
+    found: Found,
+    limit: u32,
+) -> Result<(Vec<ProposalRow>, Option<Cursor>), CoreError> {
     let limit = limit as usize;
     let next = (found.len() > limit)
         .then(|| {
