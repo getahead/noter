@@ -274,7 +274,7 @@ The system **MUST** correlate tick stages and LLM runs, measure lag from engine 
 
 ### Roll-ups and Performance reads
 
-- [ ] `p1` - **ID**: `cpt-noter-dod-core-metrics-performance-read`
+- [x] `p1` - **ID**: `cpt-noter-dod-core-metrics-performance-read`
 
 The system **MUST** roll measurements up nightly, keep last valid data on failure, and serve filtered headline tiles, trends, bottlenecks and per-call timelines using PRD targets and settings thresholds. Missing data never appears as healthy zeroes.
 
@@ -311,14 +311,14 @@ The system **MUST** build a measured Markdown improvement brief, save it through
 
 ## 6. Acceptance Criteria
 
-- [ ] Unit tests use injected engine and elapsed clocks to prove lag, stage correlation and ten-second sampling with no sampler left after capture. A gap exactly two seconds does not count; qualifying gaps contribute their full duration once.
-- [ ] Unit tests prove every tick under default sampling has all executed stage timings, including failed/late/dropped results, and core/UI display stamps do not double-count. Nothing in measurement storage contains transcript text or prompt bodies.
-- [ ] Quality tests prove correction, reopen, proposal/citation acceptance and unedited-prompt denominators, preserve the one-week reopen observation window, price API-key runs only and never back-compute opted-out talk time.
-- [ ] Roll-up tests cover p50/p95 from raw observations across unequal daily sample sizes, retry without duplication, transaction rollback, period and call-type isolation, twenty-call ordering and exact 90%/105% boundaries; privacy and capture blocker failures never receive duration tolerance.
-- [ ] Conformance against the real core verifies main-only scope for all three M5 commands, unknown call types, missing calls, empty periods, result shapes and preserved draft stability until the M5 gate. Each command succeeds at least once in real-core E2E even while draft commands are excluded from the frozen-command denominator.
+- [x] Unit tests use injected engine and elapsed clocks to prove lag, stage correlation and ten-second sampling with no sampler left after capture. A gap exactly two seconds does not count; qualifying gaps contribute their full duration once.
+- [x] Unit tests prove every tick under default sampling has all executed stage timings, including failed/late/dropped results, and core/UI display stamps do not double-count. Nothing in measurement storage contains transcript text or prompt bodies.
+- [x] Quality tests prove correction, reopen, proposal/citation acceptance and unedited-prompt denominators, preserve the one-week reopen observation window, price API-key runs only and never back-compute opted-out talk time.
+- [x] Roll-up tests cover p50/p95 from raw observations across unequal daily sample sizes, retry without duplication, transaction rollback, period and call-type isolation, twenty-call ordering and exact 90%/105% boundaries; privacy and capture blocker failures never receive duration tolerance.
+- [x] Conformance against the real core verifies main-only scope for all three M5 commands, unknown call types, missing calls, empty periods, result shapes and preserved draft stability until the M5 gate. Each command succeeds at least once in real-core E2E even while draft commands are excluded from the frozen-command denominator.
 - [ ] E2E against the real core, story `cpt-noter-seq-performance-find-bottleneck`: show answer-card p95 9.8 s against 9 s, a first-token overrun and matching example call; inspect every tick, show no late ticks and empty/no-data periods, retry a failed roll-up and clear its failure flag.
 - [ ] E2E against the real core, story `cpt-noter-seq-performance-export-brief`: save the selected period's brief, open it through the Noter repository mapping in each target with the prompt not sent, and cover missing mapping/path, cancelled save and launch/write failures through scripted native adapters.
-- [ ] Contract gaps stay explicit: `PerfOverview` has no p50, overall stage timeline, quality/cost blocks or machine profile; `MetricTile` has no missing-sample count. The designs' exact “Needs 3 more calls” threshold is not defined upstream. `CallPerf` has no card column, and `BriefArgs`/`BriefResult` have no preview, copy or metric-selection operation. Those UI details need an upstream contract decision before they can be delivered; this file defines no replacement fields or commands.
+- [x] Contract gaps stay explicit: `PerfOverview` has no p50, overall stage timeline, quality/cost blocks or machine profile; `MetricTile` has no missing-sample count. The designs' exact “Needs 3 more calls” threshold is not defined upstream. `CallPerf` has no card column, and `BriefArgs`/`BriefResult` have no preview, copy or metric-selection operation. Those UI details need an upstream contract decision before they can be delivered; this file defines no replacement fields or commands.
 - [ ] In-app collection and read-model performance meet the harness limits; a 90-minute capture checks the PRD footprint targets (4 GB without local LLM, 8 GB with it) and thermal behaviour. Raw retention belongs to maintenance (one year by default).
-- [ ] Cross-tenant auth, hosted service deployment and regulatory certification are not applicable to local metrics. Existing handoff/native services own path handling and launching; the UI owns keyboard navigation, chart accessibility and announcements. The brief stays local until the user chooses its handoff.
+- [x] Cross-tenant auth, hosted service deployment and regulatory certification are not applicable to local metrics. Existing handoff/native services own path handling and launching; the UI owns keyboard navigation, chart accessibility and announcements. The brief stays local until the user chooses its handoff.
 - [ ] `just gate` passes.
