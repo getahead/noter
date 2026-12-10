@@ -3,7 +3,7 @@
 // the strip never writes an inverse itself, it re-reads through `refresh`.
 import { useSyncExternalStore } from "react";
 import type { Bridge } from "../../app/bridge/bridge";
-import type { UndoResult, UndoTarget } from "../../core/bindings";
+import type { ChangeId, UndoResult, UndoTarget } from "../../core/bindings";
 import { t } from "../../i18n/format";
 import type { MsgKey } from "../../i18n/en";
 import { statusTimer, type Clock, type StatusTimer } from "../../ui/feedback/status-timer";
@@ -19,6 +19,8 @@ export interface UndoEntry {
   /** What the strip's button does next. */
   mode: "undo" | "redo";
   phase: UndoPhase;
+  /** A partial result's **Show**: opens the kept changes where the strip's owner lists them. */
+  show?: () => void;
 }
 
 export interface HoldUndo {
@@ -29,6 +31,8 @@ export interface HoldUndo {
   mode?: "undo" | "redo";
   /** Re-reads what the command touched (History, or the record's own read) once it settled. */
   refresh?: () => void | Promise<void>;
+  /** The strip's **Show** after a partial result, with the kept changes. */
+  onPartial?: (kept: ChangeId[]) => void;
 }
 
 const NAMED: Record<string, string> = Object.fromEntries(["not_undoable", "already_undone", "not_undone", "edited_later", "undo_expired", "not_found"].map((c) => [c, c]));
@@ -36,6 +40,7 @@ const NAMED: Record<string, string> = Object.fromEntries(["not_undoable", "alrea
 let clock: Clock | undefined;
 let entry: UndoEntry | null = null;
 let refresh: HoldUndo["refresh"];
+let onPartial: HoldUndo["onPartial"];
 /** The last applicable change: ⌘Z and ⇧⌘Z keep using it after the strip is hidden, until another action replaces it. */
 let last: HoldUndo | null = null;
 let timer: StatusTimer | null = null;
@@ -78,6 +83,7 @@ function arm() {
 // @cpt-state:cpt-noter-state-ui-history-undo-strip:p1
 export function holdUndo(h: HoldUndo) {
   refresh = h.refresh;
+  onPartial = h.onPartial;
   last = { ...h, mode: h.mode ?? "undo" };
   // @cpt-begin:cpt-noter-state-ui-history-undo-strip:p1:inst-show
   set({ target: h.target, message: h.message, context: h.context, mode: h.mode ?? "undo", phase: "VISIBLE" });
@@ -149,6 +155,7 @@ export async function runUndo(bridge: Bridge): Promise<void> {
   // @cpt-end:cpt-noter-state-ui-history-undo-strip:p1:inst-work
   // @cpt-end:cpt-noter-algo-ui-history-undo-strip:p1:inst-work
   // @cpt-end:cpt-noter-flow-ui-history-undo-reverse:p1:inst-working
+  const keptHandler = onPartial;
   const reread = refresh; // the strip may be dismissed or replaced while the command runs; the source view is still re-read
   const id = e.target.type === "change" ? e.target.change_id : e.target.batch_id;
   // @cpt-begin:cpt-noter-flow-ui-history-undo-reverse:p1:inst-call
@@ -160,11 +167,12 @@ export async function runUndo(bridge: Bridge): Promise<void> {
   if (entry?.target !== e.target) return void (await reread?.()); // a newer action replaced this strip while the command ran
   if (res.status === "ok") {
     const partial = res.data.skipped_edited_later > 0;
+    const kept = res.data.skipped_change_ids ?? [];
     // @cpt-begin:cpt-noter-flow-ui-history-undo-reverse:p1:inst-strip
     // @cpt-begin:cpt-noter-algo-ui-history-undo-strip:p1:inst-switch
     // @cpt-begin:cpt-noter-state-ui-history-undo-strip:p1:inst-undo
     // @cpt-begin:cpt-noter-state-ui-history-undo-strip:p1:inst-partial
-    set({ target: e.target, message: done(res.data, e.mode), mode: e.mode === "undo" ? "redo" : "undo", phase: partial ? "PARTIAL" : "SWITCHED" });
+    set({ target: e.target, message: done(res.data, e.mode), mode: e.mode === "undo" ? "redo" : "undo", phase: partial ? "PARTIAL" : "SWITCHED", show: partial && keptHandler ? () => keptHandler(kept) : undefined });
     last = { target: e.target, message: done(res.data, e.mode), mode: e.mode === "undo" ? "redo" : "undo", refresh: reread };
     // @cpt-end:cpt-noter-state-ui-history-undo-strip:p1:inst-partial
     // @cpt-end:cpt-noter-state-ui-history-undo-strip:p1:inst-undo

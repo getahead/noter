@@ -2,11 +2,12 @@
 // renders; deciding a proposal, undoing a batch and Maintenance arrive with A-2 to A-4.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
+import type { Bridge } from "../../app/bridge/bridge";
 import { useBridge } from "../../app/bridge/context";
 import { useWindow } from "../../app/use-window";
 import { afterTimer } from "../../app/use-after";
 import { useAnnounce } from "../../app/a11y/announce";
-import type { ActivityView as View, ChangeRow as Change, GlossaryTerm, ProposalRow as Proposal, UiPrefs } from "../../core/bindings";
+import type { ActivityView as View, ChangeRow as Change, GlossaryTerm, JobRunRow, ProposalRow as Proposal, UiPrefs } from "../../core/bindings";
 import { t } from "../../i18n/format";
 import { useSheet } from "../../ui/dialogs/host";
 import { EmptyState } from "../../ui/feedback/empty-state";
@@ -15,12 +16,15 @@ import { PushButton } from "../../ui/primitives/push-button";
 import { SegmentedControl } from "../../ui/primitives/segmented-control";
 import { moveFocus } from "../../ui/primitives/roving";
 import { ChangeRow } from "../history/ChangeRow";
+import { slots as itemSlots } from "../items/slots";
 import { groupByDay, sameTarget, undoTarget } from "../history/history";
 import { holdUndo, runUndo, undoWorking, useUndo } from "../history/undo";
 import "../history/history.css";
-import { activityState, sectionsOf, type ActivityFilter, type ActivityState } from "./activity";
+import { activityState, failureReason, runningJobs, sectionsOf, type ActivityFilter, type ActivityState } from "./activity";
 import { decide, loadActivity, readCurrent, readTerm, saveRule } from "./actions";
 import { INITIAL, ruleVariants, shownProposals, step, type Ev, type Op, type RowState } from "./proposal";
+import { BatchRow } from "./BatchRow";
+import { readKept } from "./batch";
 import { ProposalRow } from "./ProposalRow";
 
 const FILTERS: { value: ActivityFilter; label: "history.all" | "activity.proposals" | "history.jobs" | "history.models" | "history.you" }[] = [
@@ -49,6 +53,12 @@ export function ActivityPage({ filter, setFilter }: { filter: ActivityFilter; se
   const [current, setCurrent] = useState<Record<string, string | null>>({});
   const [terms, setTerms] = useState<Record<string, GlossaryTerm | null>>({});
   const [saved, setSaved] = useState<string | null>(null);
+  const [kept, setKept] = useState<Change[] | null>(null);
+  const [started, setStarted] = useState<ReadonlySet<string>>(new Set());
+  // a failed run stays on its row while its retry runs, though the core no longer lists it as failed
+  const [held, setHeld] = useState<Record<string, JobRunRow>>({});
+  const runs = useWindow(bridge, (w) => w.jobs);
+  const running = runningJobs(runs, started);
   const dispatch = useCallback((id: string, ev: Ev) => setRows((r) => ({ ...r, [id]: step(r[id] ?? INITIAL, ev) })), []);
 
   const load = useCallback(async () => {
@@ -60,6 +70,11 @@ export function ActivityPage({ filter, setFilter }: { filter: ActivityFilter; se
   }, [bridge, filter]);
   const reload = useRef(load);
   reload.current = load;
+  // @cpt-begin:cpt-noter-flow-ui-activity-maintenance:p6:inst-finish
+  // a terminal run event rereads Activity: a failure goes only when the core says it is resolved
+  const terminal = Object.values(runs).filter((r) => r.status === "succeeded" || r.status === "failed" || r.status === "cancelled").length;
+  useEffect(() => void (terminal && reload.current()), [terminal]);
+  // @cpt-end:cpt-noter-flow-ui-activity-maintenance:p6:inst-finish
   // @cpt-begin:cpt-noter-flow-ui-activity-browse:p6:inst-open
   useEffect(() => void load(), [load]);
   // @cpt-end:cpt-noter-flow-ui-activity-browse:p6:inst-open
@@ -74,14 +89,35 @@ export function ActivityPage({ filter, setFilter }: { filter: ActivityFilter; se
   const failed = failedFor === filter;
   useEffect(() => afterTimer(300, !loaded && !failed, setLate), [loaded, failed]);
   const base = loaded ? sectionsOf(data.view, filter) : { failures: [], proposals: [], changes: [] };
-  const sections = filter === "all" || filter === "proposals" ? { ...base, proposals: shownProposals(base.proposals, rows, retained) } : base;
+  const withProposals = filter === "all" || filter === "proposals" ? { ...base, proposals: shownProposals(base.proposals, rows, retained) } : base;
+  const retry = Object.values(held).filter((r) => running.has(r.job_id) && !withProposals.failures.some((f) => f.job_id === r.job_id));
+  const sections = withProposals.failures.length || filter === "all" || filter === "jobs" ? { ...withProposals, failures: [...withProposals.failures, ...(filter === "all" || filter === "jobs" ? retry : [])] } : withProposals;
   const state = activityState({ loaded, failed, sections, filtered: filter !== "all" });
 
   const reverse = (row: Change, mode: "undo" | "redo") => {
     if (undoWorking()) return;
-    holdUndo({ target: undoTarget(row), message: row.summary, mode, refresh: () => reload.current() });
+    const target = undoTarget(row);
+    // @cpt-begin:cpt-noter-flow-ui-activity-undo-batch:p6:inst-if-kept
+    const onPartial = (skipped: string[]) => target.type === "batch" && void readKept(bridge, target.batch_id, skipped).then((edits) => setKept(edits ?? []));
+    // @cpt-end:cpt-noter-flow-ui-activity-undo-batch:p6:inst-if-kept
+    holdUndo({ target, message: row.summary, mode, refresh: () => reload.current(), onPartial });
     void runUndo(bridge);
   };
+  // @cpt-begin:cpt-noter-flow-ui-activity-undo-batch:p6:inst-inspector
+  // @cpt-begin:cpt-noter-flow-ui-activity-maintenance:p6:inst-run
+  const retryJob = async (run: JobRunRow) => {
+    setHeld((x) => ({ ...x, [run.job_id]: run }));
+    setStarted((x) => new Set(x).add(run.job_id));
+    await bridge.act("jobs:run", "job_run_now", () => bridge.core.jobRunNow({ job_id: run.job_id }));
+    setStarted((x) => new Set([...x].filter((id) => id !== run.job_id)));
+    void load();
+  };
+  // @cpt-end:cpt-noter-flow-ui-activity-maintenance:p6:inst-run
+  // @cpt-begin:cpt-noter-flow-ui-activity-maintenance:p6:inst-enter
+  const openSettings = () => void bridge.act("window:navigate", "window_navigate", () => bridge.core.windowNavigate({ target: { type: "settings", pane: "maintenance" } }));
+  // @cpt-end:cpt-noter-flow-ui-activity-maintenance:p6:inst-enter
+  const openItem = (row: Change) => itemSlots.inspect?.(bridge, row.entity.id);
+  // @cpt-end:cpt-noter-flow-ui-activity-undo-batch:p6:inst-inspector
   // @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-if-decision
   const run = async (row: Proposal, op: Op, retry = false) => {
     dispatch(row.id, retry ? { t: "retry" } : { t: "apply", op });
@@ -162,6 +198,13 @@ export function ActivityPage({ filter, setFilter }: { filter: ActivityFilter; se
       exported={exported}
       saved={saved}
       lead={leadOf}
+      kept={kept}
+      onCloseKept={() => setKept(null)}
+      onOpen={openItem}
+      running={running}
+      onRetryJob={(r) => void retryJob(r)}
+      onOpenSettings={openSettings}
+      bridge={bridge}
       renderProposal={renderProposal}
       busyTarget={strip?.phase === "WORKING" ? strip.target : null}
       onFilter={(f) => setFilter(f as ActivityFilter)}
@@ -185,6 +228,16 @@ export interface ActivityViewProps {
   saved?: string | null;
   /** "Accepted" or "Rejected" for a log row the user just decided here. */
   lead?: (row: Change) => string | undefined;
+  /** The user's later edits a partial undo kept, while the panel is open. */
+  kept?: Change[] | null;
+  onCloseKept?: () => void;
+  /** Open on an evidence closure: the Item inspector. */
+  onOpen?: (row: Change) => void;
+  /** Jobs with a run in progress: their failed row shows it instead of Try Again. */
+  running?: ReadonlySet<string>;
+  onRetryJob?: (run: JobRunRow) => void;
+  onOpenSettings?: () => void;
+  bridge?: Bridge;
   renderProposal: (row: Proposal, tabIndex: number) => ReactNode;
   busyTarget: Parameters<typeof sameTarget>[0] | null;
   onFilter: (f: string) => void;
@@ -207,6 +260,17 @@ export function ActivityView(p: ActivityViewProps) {
         <span className="np-tb__spacer" />
         <PushButton label={t("history.export")} size="small" onAction={p.onExport} />
       </div>
+      {p.kept && (
+        <section className="pc-hist__group" data-region="AC-R5" aria-label={t("activity.kept_title", { count: p.kept.length })}>
+          <h3 className="pc-hist__day">{t("activity.kept_title", { count: p.kept.length })}</h3>
+          <ul className="pc-hist__list">
+            {p.kept.map((r) => (
+              <li key={r.id} className="pc-chg"><span /><div className="pc-chg__main"><span className="pc-chg__what">{r.entity.label}</span><span className="pc-chg__meta">{r.after}</span></div></li>
+            ))}
+          </ul>
+          <PushButton label={t("activity.close")} size="small" onAction={p.onCloseKept ?? (() => {})} />
+        </section>
+      )}
       {p.saved && <div role="status" className="np-dim">{t("activity.rule_saved", { term: p.saved })}</div>}
       {state === "ERROR" && <InlineBanner banner={{ id: "activity-error", severity: "error", text: t("activity.log_error"), actions: [{ label: t("action.try_again"), onAction: p.onRetry }] }} />}
       {state === "LOADING" && p.late && (
@@ -222,12 +286,22 @@ export function ActivityView(p: ActivityViewProps) {
             <div className="pc-hist__group" data-region="AC-R2">
               <h3 className="pc-hist__day">{t("activity.attention")}</h3>
               <ul className="pc-hist__list">
-                {sections.failures.map((r, i) => (
-                  <li key={r.id} className="pc-chg ac-prop" tabIndex={i === 0 ? 0 : -1}>
-                    <span />
-                    <div className="pc-chg__main"><span className="pc-chg__what">{t("activity.job_failed", { name: r.name })}</span></div>
-                  </li>
-                ))}
+                {sections.failures.map((r, i) => {
+                  const going = p.running?.has(r.job_id);
+                  return (
+                    <li key={r.id} className="pc-chg ac-prop" tabIndex={i === 0 ? 0 : -1} data-state={going ? "running" : "failed"}>
+                      <span />
+                      <div className="pc-chg__main">
+                        <span className="pc-chg__what">{t("activity.job_failed", { name: r.name, reason: t(failureReason(r.error)) })}</span>
+                        {going && <span className="np-dim" role="status">{t("activity.job_running")}</span>}
+                      </div>
+                      <div className="pc-chg__actions">
+                        {!going && p.onRetryJob && <PushButton label={t("action.try_again")} size="small" onAction={() => p.onRetryJob!(r)} />}
+                        {p.onOpenSettings && <PushButton label={t("activity.open_settings")} size="small" variant="quiet" onAction={p.onOpenSettings} />}
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           )}
@@ -245,9 +319,17 @@ export function ActivityView(p: ActivityViewProps) {
             <div key={g.day} className="pc-hist__group" data-region="AC-R4">
               <h3 className="pc-hist__day">{g.day}</h3>
               <ul className="pc-hist__list">
-                {g.rows.map((r, i) => (
-                  <ChangeRow key={r.id} row={r} prefs={prefs} tabIndex={gi === 0 && i === 0 && !sections.failures.length && !sections.proposals.length ? 0 : -1} busy={p.busyTarget !== null && sameTarget(p.busyTarget, undoTarget(r))} lead={p.lead?.(r)} onReverse={p.onReverse} />
-                ))}
+                {g.rows.map((r, i) => {
+                  const stop = gi === 0 && i === 0 && !sections.failures.length && !sections.proposals.length ? 0 : -1;
+                  const busy = p.busyTarget !== null && sameTarget(p.busyTarget, undoTarget(r));
+                  const note = r.status === "undone" ? t("activity.undone_by_you") : undefined;
+                  const open = r.entity.kind === "item" && r.evidence.some((e) => e.closed_item) && p.onOpen ? <PushButton label={t("activity.open")} size="small" variant="quiet" onAction={() => p.onOpen!(r)} /> : undefined;
+                  return r.batch_size > 1 && r.batch_id && p.bridge ? (
+                    <BatchRow key={r.id} bridge={p.bridge} row={r} prefs={prefs} busy={busy} tabIndex={stop} note={note} lead={p.lead?.(r)} onReverse={p.onReverse} actionsExtra={open} />
+                  ) : (
+                    <ChangeRow key={r.id} row={r} prefs={prefs} tabIndex={stop} busy={busy} note={note} lead={p.lead?.(r)} actionsExtra={open} onReverse={p.onReverse} />
+                  );
+                })}
               </ul>
             </div>
           ))}
