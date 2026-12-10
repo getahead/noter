@@ -45,8 +45,9 @@ async fn the_job_list_reports_which_evidence_tools_are_installed_and_their_versi
     let dir = tempfile::tempdir().unwrap();
     let bin = dir.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
-    // Only the fake tools are on PATH (the scripts need `sh` and its builtin `echo`).
-    std::env::set_var("PATH", format!("{}:/bin", bin.display()));
+    // Only the fake tools are on PATH, so a host's own acli, bkt or gh is never found. The
+    // scripts need nothing else: `#!/bin/sh` is an absolute path and `echo` is a builtin.
+    std::env::set_var("PATH", &bin);
     let deps = CoreDeps::new(
         Arc::new(FixedClock::at(1_792_137_600_000)),
         Arc::new(Events::default()),
