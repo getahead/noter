@@ -10,7 +10,8 @@ export function performanceHandlers(fake: Core.FakeCore): Core.Handlers {
   // The period and call type scope the measured calls; a tile with too few says how many more it needs.
   perf_overview: (a, { world }) => {
     const all = world.performance.calls_measured;
-    const inPeriod = a.period === "last_call" ? Math.min(1, all) : a.period === "days7" ? Math.round((all * 7) / 30) : all;
+    // The world says how many calls it measured; only Last Call narrows that to one.
+    const inPeriod = a.period === "last_call" ? Math.min(1, all) : all;
     const typed = a.call_type ? world.calls.filter((c) => c.call_type === a.call_type).length : inPeriod;
     const measured = Math.min(inPeriod, typed);
     // The world's tiles are what a test seeded: they pass through unless the period or call type narrowed
