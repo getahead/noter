@@ -7,6 +7,25 @@ import type { World } from "../fake-core";
 
 /** The change reason that marks a row as a proposal decision (`HistoryListArgs.proposal_decisions`). */
 const DECISION_REASON = "proposal_decision";
+const DECISION_FIELD = "proposal_decision";
+
+// Undo of a decision row: a rejection puts its proposal back (and the counts follow), an acceptance undoes its batch.
+function undoDecision(world: World, row: ChangeRow, emit: Core.HandlerCtx<"change_undo">["emit"], fake: Core.FakeCore, publish: Core.HandlerCtx<"change_undo">["publish"]) {
+  const saved = JSON.parse(row.before ?? "{}") as Partial<ProposalRow> & { batch_id?: string };
+  let undone = 1;
+  if (row.after === "rejected") {
+    if (!world.proposals.some((p) => p.id === saved.id)) world.proposals.unshift(saved as ProposalRow);
+    world.app.proposals.waiting = world.proposals.length;
+    publish("proposals:counts");
+  } else {
+    const batch = world.changes.filter((c) => c.batch_id && c.batch_id === saved.batch_id && c.status !== "undone");
+    batch.forEach((r) => Object.assign(r, { status: "undone", undoable: false, redoable: false }));
+    shared.replayChanges(world, batch, "before", emit, fake);
+    undone += batch.length;
+  }
+  Object.assign(row, { status: "undone", undoable: false, redoable: false });
+  return { undone, skipped_edited_later: 0, skipped_change_ids: [] };
+}
 
 function decideProposal(fake: Core.FakeCore, world: World, p: ProposalRow, decision: ProposalDecision, emit: Core.HandlerCtx<"proposal_decide">["emit"]) {
   if (decision === "accept" && p.kind === "close_item") {
@@ -32,8 +51,10 @@ function decideProposal(fake: Core.FakeCore, world: World, p: ProposalRow, decis
   // rejection); the rows carry the decision marker the Proposals filter reads, never an English summary.
   const batch_id = p.batch_id ?? shared.nextId(fake, "bat");
   const accepted = decision === "accept";
-  const n = accepted ? Math.min(p.count, 200) : 1;
-  for (let i = 0; i < n; i++) shared.logChange(fake, world, { entity: p.target, summary: accepted ? p.title : `Rejected: ${p.title}`, reason: DECISION_REASON, undoable: accepted, batch_id });
+  // The records an accept changed are its batch; the decision itself is one more row, undoable while applied: a rejection
+  // keeps the proposal to put back, an acceptance the batch it wrote. It is not part of the batch and cannot be redone.
+  if (accepted) for (let i = 0; i < Math.min(p.count, 200); i++) shared.logChange(fake, world, { entity: p.target, summary: p.title, reason: DECISION_REASON, undoable: true, batch_id });
+  shared.logChange(fake, world, { entity: p.target, summary: `${accepted ? "Accepted" : "Rejected"}: ${p.title}`, reason: DECISION_REASON, field: DECISION_FIELD, before: JSON.stringify(accepted ? { batch_id } : p), after: accepted ? "accepted" : "rejected", undoable: true });
   const rows = world.changes.filter((c) => c.batch_id === batch_id);
   rows.forEach((r) => (r.batch_size = rows.length));
   const status = accepted ? ("applied" as const) : ("rejected" as const);
@@ -56,12 +77,14 @@ export function historyHandlers(fake: Core.FakeCore): Core.Handlers {
     );
     return shared.pageRows(a.page, shared.historyRows(world, rows));
   },
-  change_undo: (a, { world, emit, fake }) => {
+  change_undo: (a, { world, emit, fake, publish }) => {
     const target = a.target;
     const rows = world.changes.filter((c) => (target.type === "change" ? c.id === target.change_id : c.batch_id === target.batch_id));
     if (!rows.length) throw coreError("not_found");
     const open = rows.filter((r) => r.status !== "undone");
     if (!open.length) throw coreError("already_undone");
+    const decision = open.find((r) => r.field === DECISION_FIELD);
+    if (decision) return undoDecision(world, decision, emit, fake, publish);
     if (open.some((r) => !r.undoable)) throw coreError("not_undoable");
     // Rows edited later keep their value and are counted; the rest are undone.
     const undo = open.filter((r) => !shared.editedLater(world, r));
@@ -76,6 +99,7 @@ export function historyHandlers(fake: Core.FakeCore): Core.Handlers {
     const target = a.target;
     const rows = world.changes.filter((c) => (target.type === "change" ? c.id === target.change_id : c.batch_id === target.batch_id));
     if (!rows.length) throw coreError("not_found");
+    if (rows.some((r) => r.field === DECISION_FIELD)) throw coreError("not_undoable", "a decision cannot be redone");
     // After a partial undo the rows edited later are still applied: redo the undone ones.
     const undone = rows.filter((r) => r.status === "undone");
     if (!undone.length) throw coreError("not_undone");
