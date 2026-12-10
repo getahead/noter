@@ -88,7 +88,7 @@ Keep the app usable without tending its database or models. A corrupted database
 
 ### Inspect and configure jobs
 
-- [ ] `p1` - **ID**: `cpt-noter-flow-core-maintenance-list-update`
+- [x] `p1` - **ID**: `cpt-noter-flow-core-maintenance-list-update`
 
 **Actor**: Primary user (Settings; main window for reads)
 
@@ -100,17 +100,17 @@ Keep the app usable without tending its database or models. A corrupted database
 - Unknown job: `not_found`; `job_update` from the main window: `window_not_allowed`.
 
 **Steps**:
-1. [ ] - `p1` - API: `jobs_list` from Settings or main - `inst-list-call`
-2. [ ] - `p1` - DB: SELECT jobs and their last runs; combine scheduler state, power policy and evidence tool detection into `JobList` - `inst-list-read`
-3. [ ] - `p1` - **IF** the user changes a switch in Settings - `inst-update-if`
-   1. [ ] - `p1` - API: `job_update` with job id and optional enabled and battery switches - `inst-update-call`
-   2. [ ] - `p1` - Validate the job exists; **RETURN** `not_found` otherwise - `inst-update-check`
-   3. [ ] - `p1` - DB: persist supplied switches through the writer and change log; refresh scheduler policy without starting a run - `inst-update-write`
-4. [ ] - `p1` - **RETURN** `JobList` - `inst-list-return`
+1. [x] - `p1` - API: `jobs_list` from Settings or main - `inst-list-call`
+2. [x] - `p1` - DB: SELECT jobs and their last runs; combine scheduler state, power policy and evidence tool detection into `JobList` - `inst-list-read`
+3. [x] - `p1` - **IF** the user changes a switch in Settings - `inst-update-if`
+   1. [x] - `p1` - API: `job_update` with job id and optional enabled and battery switches - `inst-update-call`
+   2. [x] - `p1` - Validate the job exists; **RETURN** `not_found` otherwise - `inst-update-check`
+   3. [x] - `p1` - DB: persist supplied switches through the writer and change log; refresh scheduler policy without starting a run - `inst-update-write`
+4. [x] - `p1` - **RETURN** `JobList` - `inst-list-return`
 
 ### Run or cancel a job
 
-- [ ] `p1` - **ID**: `cpt-noter-flow-core-maintenance-run-cancel`
+- [x] `p1` - **ID**: `cpt-noter-flow-core-maintenance-run-cancel`
 
 **Actor**: Primary user (Settings or main window, including Activity retry and Performance roll-up retry)
 
@@ -123,15 +123,15 @@ Keep the app usable without tending its database or models. A corrupted database
 - Evidence tools or trackers can report `evidence_tool_missing`, `cli_version_unsupported` or `tracker_unreachable` through the owning runner.
 
 **Steps**:
-1. [ ] - `p1` - API: `job_run_now` with job id - `inst-run-call`
-2. [ ] - `p1` - Validate the id; **RETURN** `not_found` if absent - `inst-run-find`
-3. [ ] - `p1` - **IF** a call is live and the kind is not PostCall, or effective battery policy forbids the run, **RETURN** `job_blocked` without queuing work - `inst-run-block`
-4. [ ] - `p1` - Ask the M2 scheduler to accept the run and persist its queued state; **RETURN** `JobAccepted` - `inst-run-accept`
-5. [ ] - `p1` - Publish `jobs:progress` when the run starts, advances, pauses or finishes - `inst-run-progress`
-6. [ ] - `p1` - **IF** the user selects Cancel - `inst-cancel-if`
-   1. [ ] - `p1` - API: `job_cancel` with the job id; resolve its queued or active run through the scheduler - `inst-cancel-call`
-   2. [ ] - `p1` - Cancel queued work or signal the active runner, including a run paused for capture; rollback its unfinished transaction and release its resources - `inst-cancel-stop`
-   3. [ ] - `p1` - Persist cancelled status and finish time, publish `jobs:progress`, and **RETURN** `JobList`; a terminal run is not restarted by Cancel - `inst-cancel-return`
+1. [x] - `p1` - API: `job_run_now` with job id - `inst-run-call`
+2. [x] - `p1` - Validate the id; **RETURN** `not_found` if absent - `inst-run-find`
+3. [x] - `p1` - **IF** a call is live and the kind is not PostCall, or effective battery policy forbids the run, **RETURN** `job_blocked` without queuing work - `inst-run-block`
+4. [x] - `p1` - Ask the M2 scheduler to accept the run and persist its queued state; **RETURN** `JobAccepted` - `inst-run-accept`
+5. [x] - `p1` - Publish `jobs:progress` when the run starts, advances, pauses or finishes - `inst-run-progress`
+6. [x] - `p1` - **IF** the user selects Cancel - `inst-cancel-if`
+   1. [x] - `p1` - API: `job_cancel` with the job id; resolve its queued or active run through the scheduler - `inst-cancel-call`
+   2. [x] - `p1` - Cancel queued work or signal the active runner, including a run paused for capture; rollback its unfinished transaction and release its resources - `inst-cancel-stop`
+   3. [x] - `p1` - Persist cancelled status and finish time, publish `jobs:progress`, and **RETURN** `JobList`; a terminal run is not restarted by Cancel - `inst-cancel-return`
 
 ## 3. Processes / Business Logic (CDSL)
 

@@ -457,7 +457,12 @@ impl CoreApi for Core {
     }
 
     async fn jobs_list(&self, _ctx: &CommandCtx, _args: NoArgs) -> Result<JobList, CoreError> {
-        self.job_list()
+        // @cpt-begin:cpt-noter-flow-core-maintenance-list-update:p1:inst-list-call
+        // @cpt-begin:cpt-noter-flow-core-maintenance-list-update:p1:inst-list-return
+        let list = self.job_list().await;
+        // @cpt-end:cpt-noter-flow-core-maintenance-list-update:p1:inst-list-return
+        // @cpt-end:cpt-noter-flow-core-maintenance-list-update:p1:inst-list-call
+        list
     }
 
     async fn job_update(
@@ -465,9 +470,13 @@ impl CoreApi for Core {
         _ctx: &CommandCtx,
         args: JobUpdateArgs,
     ) -> Result<JobList, CoreError> {
+        // @cpt-begin:cpt-noter-flow-core-maintenance-list-update:p1:inst-update-if
+        // @cpt-begin:cpt-noter-flow-core-maintenance-list-update:p1:inst-update-call
         self.jobs
             .update_job(&args.job_id, args.enabled, args.allow_on_battery)?;
-        self.job_list()
+        // @cpt-end:cpt-noter-flow-core-maintenance-list-update:p1:inst-update-call
+        // @cpt-end:cpt-noter-flow-core-maintenance-list-update:p1:inst-update-if
+        self.job_list().await
     }
 
     async fn job_run_now(
@@ -475,13 +484,22 @@ impl CoreApi for Core {
         _ctx: &CommandCtx,
         args: JobIdArgs,
     ) -> Result<JobAccepted, CoreError> {
+        // @cpt-begin:cpt-noter-flow-core-maintenance-run-cancel:p1:inst-run-call
         let job_run_id = self.jobs.run_job_now(&args.job_id)?;
+        // @cpt-end:cpt-noter-flow-core-maintenance-run-cancel:p1:inst-run-call
         Ok(JobAccepted { job_run_id })
     }
 
     async fn job_cancel(&self, _ctx: &CommandCtx, args: JobIdArgs) -> Result<JobList, CoreError> {
+        // @cpt-begin:cpt-noter-flow-core-maintenance-run-cancel:p1:inst-cancel-if
+        // @cpt-begin:cpt-noter-flow-core-maintenance-run-cancel:p1:inst-cancel-call
         self.jobs.cancel_job(&args.job_id)?;
-        self.job_list()
+        // @cpt-end:cpt-noter-flow-core-maintenance-run-cancel:p1:inst-cancel-call
+        // @cpt-end:cpt-noter-flow-core-maintenance-run-cancel:p1:inst-cancel-if
+        // @cpt-begin:cpt-noter-flow-core-maintenance-run-cancel:p1:inst-cancel-return
+        let list = self.job_list().await;
+        // @cpt-end:cpt-noter-flow-core-maintenance-run-cancel:p1:inst-cancel-return
+        list
     }
 
     async fn items_list(

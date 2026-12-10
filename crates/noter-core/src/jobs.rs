@@ -7,12 +7,12 @@ use noter_jobs::{
     BoxFuture, CaptureGuardState, JobHandler, PowerSource, ProgressSink, RunCtx, Scheduler, Stop,
 };
 use noter_protocol::ipc::event_names;
-use noter_protocol::model::{JobKind, JobProgress, JobRunRow, JobRunStatus};
+use noter_protocol::model::{CliInfo, CliTool, JobKind, JobProgress, JobRunRow, JobRunStatus};
 use noter_protocol::TimestampMs;
 use serde_json::json;
 use tokio::sync::watch;
 
-use crate::{object, to_json, Clock, Core, CoreDeps, EventEmitter};
+use crate::{object, to_json, Clock, Core, CoreDeps, EventEmitter, EvidenceTool};
 
 struct CoreClock(Arc<dyn Clock>);
 
@@ -28,7 +28,9 @@ struct Sink(Arc<dyn EventEmitter>, Arc<OnceLock<Weak<Core>>>);
 impl ProgressSink for Sink {
     fn publish(&self, run: &JobRunRow) {
         let progress = JobProgress { run: run.clone() };
+        // @cpt-begin:cpt-noter-flow-core-maintenance-run-cancel:p1:inst-run-progress
         self.0.emit(event_names::JOBS_PROGRESS, to_json(&progress));
+        // @cpt-end:cpt-noter-flow-core-maintenance-run-cancel:p1:inst-run-progress
         // A failed run adds a warning to Activity and a later success clears it.
         if matches!(run.status, JobRunStatus::Failed | JobRunStatus::Succeeded) {
             if let Some(core) = self.1.get().and_then(Weak::upgrade) {
@@ -112,16 +114,35 @@ impl Core {
         &self.jobs
     }
 
-    /// The Maintenance page's list. `evidence_tools` stays empty: the contract's `CliTool` has no
-    /// `acli`, `bkt` or `gh` (gap reported with M-1).
-    pub(crate) fn job_list(
+    /// The Maintenance page's list, with the evidence tools the job can use (`acli`, `gh`) and
+    /// whether each is installed and signed in.
+    // @cpt-begin:cpt-noter-flow-core-maintenance-list-update:p1:inst-list-read
+    pub(crate) async fn job_list(
         &self,
     ) -> Result<noter_protocol::model::JobList, noter_protocol::CoreError> {
+        let tools = crate::lock(&self.evidence_tools).clone();
+        let mut evidence_tools = vec![];
+        for (tool, cli) in [
+            (EvidenceTool::Acli, CliTool::Acli),
+            (EvidenceTool::Gh, CliTool::Gh),
+        ] {
+            let version = tools.version(tool).await;
+            evidence_tools.push(CliInfo {
+                tool: cli,
+                installed: version.is_some(),
+                path: None,
+                supported: version.is_some(),
+                version,
+                untested: false,
+                tested: None,
+            });
+        }
         Ok(noter_protocol::model::JobList {
             jobs: self.jobs.job_rows()?,
-            evidence_tools: vec![],
+            evidence_tools,
         })
     }
+    // @cpt-end:cpt-noter-flow-core-maintenance-list-update:p1:inst-list-read
 
     /// Points the scheduler's nightly window at Settings › Maintenance, in the user's civil time:
     /// the start hour rounds down and the end hour up (the scheduler reads whole hours).
