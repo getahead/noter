@@ -44,4 +44,25 @@ describe("Performance page (cpt-noter-component-screen-performance)", () => {
     expect(html).toContain("No bottleneck for this filter.");
     expect(html).toContain("Show All");
   });
+  it("renders the median, trend word, calls needed, cause, stages, quality, cost and machine only from what the core sent", () => {
+    const o = ov();
+    o.tiles[0] = { ...o.tiles[0], p50: 4.2, trend_word: "worse" };
+    o.tiles[1] = { ...o.tiles[1], calls_needed: 3 };
+    o.bottlenecks[0] = { ...o.bottlenecks[0], cause: "slow_first_token", metrics: ["answer_card"] };
+    const html = render({
+      ...o,
+      stages: [{ stage: "signals", p50_ms: 180, p95_ms: null, budget_ms: 250, state: "ok" }],
+      quality: [{ metric: "corrections", rate: 0.256, calls: 9 }, { metric: "reopened", rate: null, calls: 0 }],
+      cost_usd: 0.31,
+      machine: { chip: "M4", memory_gb: 16, os_version: "15.1" },
+    });
+    for (const text of ["Median 4.2 s", "Trend: worsening", "Needs 3 more calls", "Claude’s first token is slow.", "signals · p50 180 ms · p95 – ms · budget 250 ms", "Corrections · 26% · 9 calls", "Reopened · – · 0 calls", "$0.31", "Measured on M4, 16 GB, 15.1"])
+      expect(html.replace(/&#x27;|&#39;/g, "’")).toContain(text);
+    expect(render(ov())).not.toContain("Stages");
+  });
+  it("a selected metric narrows the rows to the ones that hold it back", () => {
+    const o = ov({ bottlenecks: [{ stage: "signals", component: "S", agent: null, over: 1, near: 0, example_calls: [], metrics: ["hypothesis_lag"] }] });
+    Object.assign(actions.performanceState(), { overview: o, read: "READY", stage: null, metric: "answer_card" });
+    expect(renderToString(<BridgeProvider value={{} as Bridge}>{pageFor("performance")!.render({ type: "performance" } as never)}</BridgeProvider>)).toContain("No bottleneck for this filter.");
+  });
 });

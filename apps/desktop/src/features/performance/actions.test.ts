@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Bridge } from "../../app/bridge/bridge";
 import type { PerfOverview } from "../../core/bindings";
-import { chooseScope, loadOverview, performanceState, pickStage, resetPerformance } from "./actions";
+import { chooseScope, loadOverview, performanceState, pickMetric, pickStage, resetPerformance } from "./actions";
 
 const ov = (calls: number): PerfOverview => ({ tiles: [], bottlenecks: [], calls_measured: calls, roll_up_failed: false });
 const deferred = <T,>() => { let resolve!: (v: T) => void; const promise = new Promise<T>((r) => (resolve = r)); return { promise, resolve }; };
@@ -34,5 +34,14 @@ describe("performance reads (cpt-noter-flow-ui-performance-bottleneck)", () => {
     first.resolve({ status: "ok", data: ov(1) });
     await stale;
     expect(performanceState()).toMatchObject({ overview: { calls_measured: 9 }, stage: null, callType: "planning" });
+  });
+  it("picks and clears a metric, and a scope change clears it", async () => {
+    pickMetric("answer_card");
+    expect(performanceState().metric).toBe("answer_card");
+    pickMetric("answer_card");
+    expect(performanceState().metric).toBeNull();
+    pickMetric("answer_card");
+    await chooseScope(bridgeOf(vi.fn(async () => ({ status: "ok", data: ov(1) }))), { period: "last_call" });
+    expect(performanceState().metric).toBeNull();
   });
 });

@@ -2,15 +2,26 @@
 import { useEffect } from "react";
 
 import { useBridge } from "../../app/bridge/context";
-import type { BudgetLevelState } from "../../core/bindings";
+import type { BottleneckCause, BudgetLevelState, TrendWord } from "../../core/bindings";
 import type { MsgKey } from "../../i18n/en";
-import { t } from "../../i18n/format";
+import { locale, t } from "../../i18n/format";
 import { InlineBanner } from "../../ui/feedback/inline-banner";
 import { PushButton } from "../../ui/primitives/push-button";
-import { clearStage, loadOverview, performanceState, usePerformance } from "./actions";
-import { scopeStatus, tileStatus, visibleBottlenecks } from "./model";
+import { clearStage, loadOverview, performanceState, pickMetric, pickStage, usePerformance } from "./actions";
+import { rateText, scopeStatus, tileStatus, visibleBottlenecks } from "./model";
 
 const STATE: Record<BudgetLevelState, MsgKey> = { ok: "perf.state.ok", near: "perf.state.near", over: "perf.state.over", not_enough_data: "perf.state.not_enough_data" };
+
+const TREND: Record<TrendWord, MsgKey> = { better: "perf.trend.better", steady: "perf.trend.steady", worse: "perf.trend.worse" };
+const CAUSE: Record<BottleneckCause, MsgKey> = {
+  slow_signals: "perf.cause.slow_signals", slow_retrieval: "perf.cause.slow_retrieval", slow_first_token: "perf.cause.slow_first_token", slow_full_card: "perf.cause.slow_full_card",
+  slow_merge: "perf.cause.slow_merge", slow_confirmed_text: "perf.cause.slow_confirmed_text", other: "perf.cause.other",
+};
+const QUALITY: Record<string, MsgKey> = {
+  corrections: "perf.quality.corrections", reopened: "perf.quality.reopened", proposals_accepted: "perf.quality.proposals_accepted",
+  citations_accepted: "perf.quality.citations_accepted", prompt_use: "perf.quality.prompt_use",
+};
+const ms = (v: number | null | undefined) => (v == null ? t("perf.no_ms") : String(Math.round(v)));
 
 // @cpt-component:cpt-noter-component-screen-performance:p6
 export function PerformancePage() {
@@ -19,7 +30,7 @@ export function PerformancePage() {
   // @cpt-begin:cpt-noter-flow-ui-performance-bottleneck:p6:inst-open
   useEffect(() => void (performanceState().overview === null && loadOverview(bridge)), [bridge]);
   // @cpt-end:cpt-noter-flow-ui-performance-bottleneck:p6:inst-open
-  const status = scopeStatus(s.overview, s.read, s.stage);
+  const status = scopeStatus(s.overview, s.read, s.stage, s.metric);
   const view = s.overview;
 
   if (status === "READ_ERROR")
@@ -32,16 +43,21 @@ export function PerformancePage() {
         <p>{t("perf.empty_body")}</p>
       </div>
     );
-  const rows = visibleBottlenecks(view.bottlenecks, s.stage);
+  const rows = visibleBottlenecks(view.bottlenecks, s.stage, s.metric);
   return (
     <div data-component="cpt-noter-component-screen-performance" data-state={status.toLowerCase()}>
       <h2>{t("perf.targets")}</h2>
       <ul aria-label={t("perf.targets")}>
         {view.tiles.map((tile) => {
-          const { word, value } = tileStatus(tile);
+          const { word, value, p50, trend, needed } = tileStatus(tile, s.period);
           return (
-            <li key={tile.metric} data-component="cpt-noter-component-ui-metric-tile" data-state={word}>
-              <span>{tile.label}</span> <strong>{value === null ? "–" : t("perf.value", { value, unit: tile.unit })}</strong> <span>{t(STATE[word])}</span> {tile.target !== null && <span>{t("perf.target", { target: tile.target, unit: tile.unit })}</span>}
+            <li key={tile.metric} data-component="cpt-noter-component-ui-metric-tile" data-state={word} data-selected={s.metric === tile.metric || undefined}>
+              <button type="button" aria-pressed={s.metric === tile.metric} aria-label={t("perf.filter_metric", { metric: tile.label })} onClick={() => pickMetric(tile.metric)}>{tile.label}</button>{" "}
+              <strong>{value === null ? "–" : t("perf.value", { value, unit: tile.unit })}</strong> <span>{t(STATE[word])}</span>{" "}
+              {tile.target !== null && <span>{t("perf.target", { target: tile.target, unit: tile.unit })}</span>}
+              {p50 !== null && <span>{t("perf.median", { value: p50, unit: tile.unit })}</span>}
+              {trend && <span>{t(TREND[trend])}</span>}
+              {needed > 0 && <span>{t("perf.calls_needed", { count: needed })}</span>}
               {tile.blocker && <span>{t("perf.blocker")}</span>}
             </li>
           );
@@ -54,10 +70,36 @@ export function PerformancePage() {
       ) : (
         <ul>
           {rows.map((b) => (
-            <li key={`${b.stage}:${b.component}:${b.agent?.id ?? ""}`} data-component="cpt-noter-component-ui-bottleneck-row">{t("perf.bottleneck_line", { component: b.component, stage: b.stage, over: b.over, near: b.near })}</li>
+            <li key={`${b.stage}:${b.component}:${b.agent?.id ?? ""}`} data-component="cpt-noter-component-ui-bottleneck-row">
+              <button type="button" aria-pressed={s.stage === b.stage} onClick={() => pickStage(b.stage)}>{t("perf.bottleneck_line", { component: b.component, stage: b.stage, over: b.over, near: b.near })}</button>
+              {b.cause && <span> {t(CAUSE[b.cause])}</span>}
+            </li>
           ))}
         </ul>
       )}
+      {view.stages && view.stages.length > 0 && (
+        <>
+          <h2>{t("perf.stages")}</h2>
+          <ul>
+            {view.stages.map((st) => (
+              <li key={st.stage} data-state={st.state}>{t("perf.stage_line", { stage: st.stage, p50: ms(st.p50_ms), p95: ms(st.p95_ms), budget: ms(st.budget_ms) })} <span>{t(STATE[st.state])}</span></li>
+            ))}
+          </ul>
+        </>
+      )}
+      {view.quality && view.quality.length > 0 && (
+        <>
+          <h2>{t("perf.quality")}</h2>
+          <ul>
+            {view.quality.map((q) => {
+              const pct = rateText(q.rate);
+              return <li key={q.metric}>{t("perf.rate_line", { metric: QUALITY[q.metric] ? t(QUALITY[q.metric]) : q.metric, rate: pct === null ? t("perf.no_ms") : t("perf.rate", { value: pct }), calls: q.calls })}</li>;
+            })}
+          </ul>
+        </>
+      )}
+      {view.cost_usd != null && <p>{t("perf.cost", { value: new Intl.NumberFormat(locale(), { style: "currency", currency: "USD" }).format(view.cost_usd) })}</p>}
+      {view.machine && <p>{t("perf.machine", { chip: view.machine.chip, memory: view.machine.memory_gb, os: view.machine.os_version })}</p>}
     </div>
   );
 }
