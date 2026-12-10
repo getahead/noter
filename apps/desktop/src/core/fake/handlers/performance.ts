@@ -1,4 +1,4 @@
-import type { TickTiming } from "../../bindings";
+import type { BottleneckCause, MetricTile, TickTiming, TrendWord } from "../../bindings";
 import * as Core from "../fake-core";
 import * as shared from "./shared";
 
@@ -20,7 +20,40 @@ export function performanceHandlers(fake: Core.FakeCore): Core.Handlers {
     const tiles = world.performance.tiles.map((t) =>
       narrowed ? { ...t, p95: null, p50: null, state: "not_enough_data" as const, trend: [], calls_needed: MIN_CALLS - measured } : { ...t, calls_needed: t.calls_needed ?? 0 },
     );
-    return { ...world.performance, calls_measured: measured, tiles };
+    const none = narrowed;
+    // What the seed leaves out is filled here as the core will report it; a seeded value always wins.
+    const half = (t: MetricTile) => {
+      const trend = t.trend.filter((x): x is number => x !== null);
+      const h = Math.floor(trend.length / 2);
+      const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+      return h === 0 ? 0 : (mean(trend.slice(h)) - mean(trend.slice(0, h))) / mean(trend.slice(0, h));
+    };
+    const word = (t: MetricTile): TrendWord | null => {
+      if (none || t.trend.length < 3) return null;
+      const change = half(t) * (t.higher_is_better ? -1 : 1);
+      return change < -0.05 ? "better" : change > 0.05 ? "worse" : "steady";
+    };
+    const richTiles = tiles.map((t) => ({ ...t, p50: t.p50 ?? (t.p95 === null || none ? null : Math.round(t.p95 * 0.72 * 10) / 10), trend_word: t.trend_word ?? word(t) }));
+    const cause: Record<string, BottleneckCause> = { signals: "slow_signals", retrieval: "slow_retrieval", first_token: "slow_first_token", full_card: "slow_full_card", merge: "slow_merge", confirmed_text: "slow_confirmed_text" };
+    const bottlenecks = world.performance.bottlenecks.map((b) => ({ ...b, cause: b.cause ?? cause[b.stage] ?? "other" }));
+    // [stage, p50, p95, budget] in ms: p95 over budget only for the full card, as in the Performance story.
+    const seededStages: [string, number, number, number][] = [["signals", 150, 230, 250], ["first_token", 1300, 1900, 2000], ["full_card", 6200, 9800, 9000], ["confirmed_text", 2100, 3600, 5000]];
+    const stages = world.performance.stages?.length
+      ? world.performance.stages
+      : seededStages.map(([stage, p50, p95, budget]) => ({ stage, p50_ms: none ? null : p50, p95_ms: none ? null : p95, budget_ms: budget, state: none ? ("not_enough_data" as const) : p95 > 1.05 * budget ? ("over" as const) : p95 > 0.9 * budget ? ("near" as const) : ("ok" as const) }));
+    // Rates are fractions from 0 to 1; null while no call gives anything to divide by.
+    const rate = (metric: string, value: number) => ({ metric, rate: none ? null : value, calls: none ? 0 : measured });
+    const quality = world.performance.quality?.length ? world.performance.quality : [rate("corrections", 0.06), rate("reopened", 0.02), rate("proposals_accepted", 0.74), rate("citations_accepted", 0.88)];
+    return {
+      ...world.performance,
+      calls_measured: measured,
+      tiles: richTiles,
+      bottlenecks,
+      stages,
+      quality,
+      cost_usd: world.performance.cost_usd ?? Math.round(measured * 31) / 100,
+      machine: world.performance.machine ?? { chip: "Apple M4 Pro", memory_gb: 36, os_version: "macOS 26.1" },
+    };
   },
   perf_call: (a, { world }) => {
     const c = shared.call(world, a.call_id);
