@@ -1998,12 +1998,30 @@
     "evidence_tools": [
       {
         "installed": true,
-        "path": "/opt/homebrew/bin/claude",
+        "path": "/opt/homebrew/bin/acli",
         "supported": true,
-        "tested": "2.1.296",
-        "tool": "claude_code",
+        "tested": null,
+        "tool": "acli",
         "untested": false,
-        "version": "2.1.296"
+        "version": "1.3.4"
+      },
+      {
+        "installed": false,
+        "path": null,
+        "supported": false,
+        "tested": null,
+        "tool": "bkt",
+        "untested": false,
+        "version": null
+      },
+      {
+        "installed": true,
+        "path": "/opt/homebrew/bin/gh",
+        "supported": true,
+        "tested": null,
+        "tool": "gh",
+        "untested": false,
+        "version": "2.62.0"
       }
     ],
     "jobs": [
