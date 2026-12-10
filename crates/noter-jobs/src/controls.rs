@@ -163,15 +163,16 @@ impl Scheduler {
     }
 
     // @cpt-begin:cpt-noter-flow-core-maintenance-run-cancel:p1:inst-cancel-stop
-    /// Cancels the job's queued or active runs; a finished job is left as it is.
+    /// Cancels the run the job's row shows (its last run) when it is still queued or active; a
+    /// finished job is left as it is. Post-call analysis has one run per call, and cancelling its
+    /// row must not stop the other calls' analysis.
     pub fn cancel_job(&self, id: &JobId) -> Result<(), CoreError> {
         let kind = kind_of(id)?;
-        let runs: Vec<JobRunId> = lock(&self.0.open)
-            .values()
-            .filter(|e| e.row.kind == kind)
-            .map(|e| e.row.id.clone())
-            .collect();
-        for run in runs {
+        let last = rows::runs(&self.0.deps.store, None, false)?
+            .iter()
+            .rfind(|r| r.row.kind == kind)
+            .map(|r| r.row.id.clone());
+        if let Some(run) = last.filter(|run| lock(&self.0.open).contains_key(run)) {
             self.0.cancel(&run);
         }
         Ok(())
