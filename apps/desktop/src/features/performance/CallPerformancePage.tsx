@@ -45,20 +45,33 @@ export function CallPerformancePage({ callId }: { callId: string }) {
           <PushButton label={t("perf.call.show_all")} onAction={() => setLateOnly(false)} />
         </>
       ) : (
-        <ol>
-          {rows.map((tick, i) => (
-            <li key={tick.tick_id} data-state={tick.late ? "over" : "ok"}>
-              {t("perf.call.tick", { number: tick.number ?? i + 1, at: clock(tick.at_ms), trigger: tick.trigger, total: tick.total_ms == null ? t("perf.call.no_total") : t("perf.call.seconds", { value: seconds(tick.total_ms) }) })}
-              {tick.late && <span> {t("perf.call.over")}</span>}
-              <ul>
-                {tick.stages.map((st) => (
-                  <li key={st.stage} data-state={st.state}>{t("perf.call.stage", { stage: st.stage, ms: Math.round(st.ms), budget: Math.round(st.budget_ms) })} <span>{t(STATE[st.state])}</span></li>
-                ))}
-              </ul>
-              <span>{tick.dropped ? t("perf.call.dropped") : cardsOf(tick.tick_id).length > 0 ? t("perf.call.shown") : null}</span>
-            </li>
-          ))}
-        </ol>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">{t("perf.call.col.tick")}</th>
+              <th scope="col">{t("perf.call.col.stages")}</th>
+              <th scope="col">{t("perf.call.col.card")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((tick, i) => (
+              <tr key={tick.tick_id} data-state={tick.late ? "over" : "ok"}>
+                <td>
+                  {t("perf.call.tick", { number: tick.number ?? i + 1, at: clock(tick.at_ms), trigger: tick.trigger, total: tick.total_ms == null ? t("perf.call.no_total") : t("perf.call.seconds", { value: seconds(tick.total_ms) }) })}
+                  {tick.late && <span> {t("perf.call.over")}</span>}
+                </td>
+                <td data-component="cpt-noter-component-ui-stage-timeline" data-variant="mini-per-tick">
+                  <ul>
+                    {tick.stages.map((st) => (
+                      <li key={st.stage} data-state={st.state}>{t("perf.call.stage", { stage: st.stage, ms: Math.round(st.ms), budget: Math.round(st.budget_ms) })} <span>{t(STATE[st.state])}</span></li>
+                    ))}
+                  </ul>
+                </td>
+                <td>{tick.dropped ? t("perf.call.dropped") : cardsOf(tick.tick_id).length > 0 ? t("perf.call.shown") : null}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
       <p>{t("perf.call.footnote", { ticks: tickedCount(perf) })}</p>
     </div>
