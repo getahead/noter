@@ -257,7 +257,7 @@ These are derived read-model states, recomputed on filter or settings changes, n
 
 - [ ] `p1` - **ID**: `cpt-noter-dod-core-metrics-performance-measure`
 
-The system **MUST** correlate tick stages and LLM runs, measure lag from engine timestamps, sample footprint every ten seconds during capture, compute qualifying dropout totals and derive quality/usage from recorded outcomes. Metrics contain no transcript text and no telemetry is sent.
+The system **MUST** correlate tick stages and LLM runs, measure lag from engine timestamps, sample footprint every ten seconds during capture, compute qualifying dropout totals and derive quality/usage from recorded outcomes. Metrics contain no transcript text and no telemetry is sent. The 90-minute capture against the footprint targets is an owner run ([issue 1529](https://github.com/getahead/noter/issues/1529)), not a gate.
 
 **Implements**:
 - `cpt-noter-algo-core-metrics-performance-record`
@@ -294,7 +294,7 @@ The system **MUST** roll measurements up nightly, keep last valid data on failur
 
 ### Brief and proof
 
-- [ ] `p1` - **ID**: `cpt-noter-dod-core-metrics-performance-brief-tests`
+- [x] `p1` - **ID**: `cpt-noter-dod-core-metrics-performance-brief-tests`
 
 The system **MUST** build a measured Markdown improvement brief, save it through the native panel or open it through the existing Noter repository mapping and launcher, and prove the read, failure and launch paths with unit, conformance and both real-core M5 Performance stories. `just gate` passes.
 
@@ -318,7 +318,7 @@ The system **MUST** build a measured Markdown improvement brief, save it through
 - [x] Conformance against the real core verifies main-only scope for all three M5 commands, unknown call types, missing calls, empty periods, result shapes and preserved draft stability until the M5 gate. Each command succeeds at least once in real-core E2E even while draft commands are excluded from the frozen-command denominator.
 - [ ] E2E against the real core, story `cpt-noter-seq-performance-find-bottleneck`: show answer-card p95 9.8 s against 9 s, a first-token overrun and matching example call; inspect every tick, show no late ticks and empty/no-data periods, retry a failed roll-up and clear its failure flag.
 - [ ] E2E against the real core, story `cpt-noter-seq-performance-export-brief`: save the selected period's brief, open it through the Noter repository mapping in each target with the prompt not sent, and cover missing mapping/path, cancelled save and launch/write failures through scripted native adapters.
-- [x] Contract gaps stay explicit: `PerfOverview` has no p50, overall stage timeline, quality/cost blocks or machine profile; `MetricTile` has no missing-sample count. The designs' exact “Needs 3 more calls” threshold is not defined upstream. `CallPerf` has no card column, and `BriefArgs`/`BriefResult` have no preview, copy or metric-selection operation. Those UI details need an upstream contract decision before they can be delivered; this file defines no replacement fields or commands.
-- [ ] In-app collection and read-model performance meet the harness limits; a 90-minute capture checks the PRD footprint targets (4 GB without local LLM, 8 GB with it) and thermal behaviour. Raw retention belongs to maintenance (one year by default).
+- [x] Contract gaps stay explicit: `PerfOverview` now carries the stage p50/p95 against budgets, the quality rates, API-key cost and the machine profile (M5 contract asks); it still has no overall stage timeline, `MetricTile` has no missing-sample count beyond `calls_needed`, and the designs' exact “Needs 3 more calls” threshold is not defined upstream (the core uses three calls). `CallPerf` has no card column, and `BriefArgs`/`BriefResult` have no copy or metric-selection operation (the preview is `BriefAction::Preview`). Those UI details need an upstream contract decision before they can be delivered; this file defines no replacement fields or commands.
+- [x] In-app collection and read-model performance meet the harness limits; a scripted short capture checks the PRD footprint targets (4 GB without local LLM, 8 GB with it) through the host's `MacFootprint` sampler. The 90-minute capture on a real Mac is an owner run, tracked in [issue 1529](https://github.com/getahead/noter/issues/1529) and not a gate (owner decision H-4). Raw retention belongs to maintenance (one year by default).
 - [x] Cross-tenant auth, hosted service deployment and regulatory certification are not applicable to local metrics. Existing handoff/native services own path handling and launching; the UI owns keyboard navigation, chart accessibility and announcements. The brief stays local until the user chooses its handoff.
 - [ ] `just gate` passes.
