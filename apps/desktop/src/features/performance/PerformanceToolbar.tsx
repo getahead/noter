@@ -1,5 +1,5 @@
 // PF-R1: Performance's period and call-type scope, and the count of measured calls.
-import type { CallTypeId, PerfPeriod } from "../../core/bindings";
+import type { CallTypeId, PerfOverview, PerfPeriod } from "../../core/bindings";
 import type { MsgKey } from "../../i18n/en";
 import { t } from "../../i18n/format";
 import { useEffect } from "react";
@@ -16,9 +16,16 @@ import { openBrief } from "./brief-actions";
 const ALL = "all";
 const PERIODS: [PerfPeriod, MsgKey][] = [["last_call", "perf.period.last_call"], ["days7", "perf.period.days7"], ["days30", "perf.period.days30"]];
 
+/** The count of measured calls and, when the core sent it, the machine they were measured on. */
+export function subtitleOf(overview: PerfOverview | null): string | undefined {
+  if (!overview) return undefined;
+  const count = t("perf.subtitle", { count: overview.calls_measured });
+  const m = overview.machine;
+  return m ? t("perf.subtitle_machine", { count, machine: t("perf.machine_line", { chip: m.chip, memory: m.memory_gb, os: m.os_version }) }) : count;
+}
+
 export function PerformanceToolbar({ base, bridge }: PageToolbarProps) {
   const s = usePerformance();
-  const count = s.overview?.calls_measured;
   const sheets = useSheet();
   useEffect(() => void sheets.register("performance-brief", BriefSheet as never), [sheets]);
   // @cpt-begin:cpt-noter-flow-ui-performance-brief:p6:inst-open
@@ -38,5 +45,5 @@ export function PerformanceToolbar({ base, bridge }: PageToolbarProps) {
       <PushButton label={t("perf.brief.export")} onAction={exportBrief} />
     </>
   );
-  return <MainToolbar {...base} region="PF-R1" title={t("perf.title")} subtitle={count === undefined ? undefined : t("perf.subtitle", { count })} hasSearch={false} trailing={trailing} />;
+  return <MainToolbar {...base} region="PF-R1" title={t("perf.title")} subtitle={subtitleOf(s.overview)} hasSearch={false} trailing={trailing} />;
 }

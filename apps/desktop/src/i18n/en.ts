@@ -2286,6 +2286,8 @@ export const en = {
   "agents.back": "Back",
   "perf.title": "Performance",
   "perf.ms": "{value} ms",
+  "perf.subtitle_machine": "{count} · {machine}",
+  "perf.machine_line": "{chip} · {memory} GB · {os}",
   "perf.brief.export": "Export Improvement Brief…",
   "perf.brief.title": "Export Improvement Brief",
   "perf.brief.period": "Period: {period}",
