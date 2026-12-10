@@ -85,6 +85,30 @@ describe("fake core Activity and proposals parity", () => {
 });
 
 describe("fake core jobs parity", () => {
+  it("lists every job kind the core lists, with its default trigger and battery setting", async () => {
+    const fake = core();
+
+    const jobs = ((await fake.invoke("jobs_list", {})) as JobList).jobs;
+
+    const kinds = ["app_update", "model_update", "integrity_check", "index_rebuild", "re_derive", "reconcile_terms", "reconcile_people", "evidence_collection", "source_sync", "metrics_roll_up", "backup", "retention", "post_call"];
+    for (const kind of kinds) expect(jobs.map((j) => j.kind)).toContain(kind);
+    const row = (kind: string) => jobs.find((j) => j.kind === kind)!;
+    expect(row("app_update")).toMatchObject({ trigger: "Startup, then daily", enabled: true, allow_on_battery: false, running: false });
+    expect(row("model_update")).toMatchObject({ trigger: "Weekly", enabled: true });
+    expect(new Set(jobs.map((j) => j.id)).size).toBe(jobs.length);
+  });
+
+  it("refuses to run a job that is switched off and queues nothing", async () => {
+    const fake = new FakeCore({ window: "settings" });
+    cores.push(fake);
+    const retention = ((await fake.invoke("jobs_list", {})) as JobList).jobs.find((j) => j.kind === "retention")!;
+    await fake.invoke("job_update", { job_id: retention.id, enabled: false });
+
+    await expect(fake.invoke("job_run_now", { job_id: retention.id })).rejects.toMatchObject({ code: "job_blocked" });
+
+    expect(((await fake.invoke("jobs_list", {})) as JobList).jobs.find((j) => j.id === retention.id)!.running).toBe(false);
+  });
+
   it("pauses a running job while a call is live and goes on when it ends", async () => {
     vi.useFakeTimers();
     const fake = core();
