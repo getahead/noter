@@ -29,7 +29,7 @@ use noter_protocol::model::*;
 use noter_protocol::{
     AudioChannel, BatchId, CallId, CallTypeId, ChangeId, ConfidenceLevel, CoreError, DetectionId,
     DurationMs, EffectiveMode, ErrorCode, EvidenceId, JobId, JobRunId, OffsetMs, PermissionKind,
-    PermissionState, Rev, SegmentId, TimestampMs,
+    PermissionState, Rev, SegmentId, SpeakerId, TimestampMs,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -406,24 +406,75 @@ fn failed_run(
     Ok(())
 }
 
+/// 14 saved calls (clones of Backend sync) holding the 21 lines of the “ostor” term proposal: line
+/// `n` (1 to 21) is in call `(n - 1) % 14 + 1`, so seven calls have two lines and seven have one.
+fn ostor_transcripts(w: &mut FakeWorld) {
+    let (Some(row), Some(detail), Some(snap)) = (
+        w.calls
+            .iter()
+            .find(|c| c.id.as_str() == "call_backend")
+            .cloned(),
+        w.call_details
+            .iter()
+            .find(|d| d.call.id.as_str() == "call_backend")
+            .cloned(),
+        w.transcripts
+            .iter()
+            .find(|t| t.call_id.as_str() == "call_backend")
+            .cloned(),
+    ) else {
+        return;
+    };
+    let Some(line) = snap.segments.first().cloned() else {
+        return;
+    };
+    for c in 1..=14u32 {
+        let id = CallId::new(format!("call_ostor_{c:02}"));
+        let mut call = row.clone();
+        call.id = id.clone();
+        call.title = format!("Backend sync {c}");
+        call.started_at = TimestampMs(w.now.0 - 14 * 86_400_000 - i64::from(c) * 3_600_000);
+        let suffix = |speaker: &str| format!("{speaker}_o{c:02}");
+        let mut d = detail.clone();
+        d.call = call.clone();
+        d.marks = vec![];
+        d.gaps = vec![];
+        d.first_recorded_call = false;
+        for sp in d.speakers.iter_mut() {
+            sp.id = SpeakerId(suffix(sp.id.as_str()));
+            sp.call_id = id.clone();
+        }
+        let mut t = snap.clone();
+        t.call_id = id.clone();
+        t.live = false;
+        (t.hypotheses, t.marks, t.gaps) = (vec![], vec![], vec![]);
+        t.speakers = d.speakers.clone();
+        t.segments = (1..=21u32)
+            .filter(|n| (n - 1) % 14 + 1 == c)
+            .map(|n| {
+                let mut s = line.clone();
+                s.id = SegmentId(seed::term_span_id("ostor", n));
+                s.call_id = id.clone();
+                s.speaker.speaker_id = SpeakerId(suffix(line.speaker.speaker_id.as_str()));
+                s.t0_ms = OffsetMs(60_000 + n * 10_000);
+                s.t1_ms = OffsetMs(60_000 + n * 10_000 + 8_000);
+                s.text = seed::term_span_before("ostor", n);
+                s
+            })
+            .collect();
+        w.calls.push(call);
+        w.call_details.push(d);
+        w.transcripts.push(t);
+    }
+}
+
 /// Three waiting proposals: the “ostor” term over 14 transcripts, a close item with Bitbucket and
 /// Jira evidence, and a close item whose target the user edited after the proposal.
 fn waiting_proposals(w: &mut FakeWorld) {
-    // The term proposal's 13 spans are real lines that still say “o-store”, and the two items it
-    // would close are open: accepting replays each row on its entity.
-    if let Some(t) = (w.transcripts.iter_mut()).find(|t| !t.live && !t.segments.is_empty()) {
-        let template = t.segments[0].clone();
-        let call = t.call_id.clone();
-        for n in 1..14u32 {
-            let mut s = template.clone();
-            s.id = SegmentId(seed::term_span_id("ostor", n));
-            s.call_id = call.clone();
-            s.t0_ms = OffsetMs(1_200_000 + n * 10_000);
-            s.t1_ms = OffsetMs(1_200_000 + n * 10_000 + 8_000);
-            s.text = seed::term_span_before("ostor", n);
-            t.segments.push(s);
-        }
-    }
+    // The term proposal's 21 spans are real lines that still say “o-store”, in 14 transcripts (one
+    // or two lines each): accepting replays each row on its line, and the items it would close
+    // are open.
+    ostor_transcripts(w);
     for item in w.items.iter_mut() {
         if item.id.as_str() == "itm_virt" {
             item.status = ItemStatus::Open;
@@ -486,7 +537,8 @@ fn waiting_proposals(w: &mut FakeWorld) {
             id: "gls_ostor".into(),
             label: "ostor".into(),
         },
-        14,
+        // The term row and its 21 lines; the title names the 14 transcripts they are in.
+        22,
         -6 * 3_600_000,
     );
     ostor.evidence = vec![evidence(

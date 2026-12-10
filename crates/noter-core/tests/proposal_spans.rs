@@ -127,7 +127,7 @@ fn open(dir: &std::path::Path, spans: &[(&str, i64)]) -> Core {
 }
 
 #[tokio::test]
-async fn a_term_proposal_lists_its_span_deltas() {
+async fn a_term_proposal_lists_its_span_deltas_and_counts_the_transcripts_they_lie_in() {
     let dir = tempfile::tempdir().unwrap();
     let core = open(
         dir.path(),
@@ -142,7 +142,7 @@ async fn a_term_proposal_lists_its_span_deltas() {
     let proposals = list(&core).await;
     assert_eq!(proposals.len(), 1, "one proposal per batch");
     let p = &proposals[0];
-    assert_eq!((p.spans_total, p.spans.len(), p.count), (5, 5, 5));
+    assert_eq!((p.spans_total, p.spans.len(), p.count), (5, 5, 3));
     // By call, then time: the first span is cal_a's earliest.
     let first = &p.spans[0];
     assert_eq!(first.call_id, CallId::new("cal_a"));
@@ -165,5 +165,5 @@ async fn the_span_list_is_capped_but_its_total_is_not() {
     let core = open(dir.path(), &many);
     let p = &list(&core).await[0];
     assert_eq!(p.spans.len(), SPAN_DELTAS_MAX);
-    assert_eq!((p.spans_total, p.count), (30, 30));
+    assert_eq!((p.spans_total, p.count), (30, 1));
 }

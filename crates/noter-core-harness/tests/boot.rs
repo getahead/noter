@@ -3733,8 +3733,15 @@ async fn the_activity_proposals_scenario_puts_three_waiting_proposals_in_the_cor
             ostor[0]["spans_total"].as_u64(),
             ostor[0]["term"].as_str()
         ),
-        (1, Some(14), Some(13), Some("ostor"))
+        (1, Some(14), Some(21), Some("ostor"))
     );
+    // The 21 spans are lines of 14 different transcripts: "14 transcripts" next to "21 spans".
+    let spans = ostor[0]["spans"].as_array().unwrap();
+    let calls: std::collections::BTreeSet<&str> = spans
+        .iter()
+        .map(|s| s["call_id"].as_str().unwrap())
+        .collect();
+    assert_eq!((spans.len(), calls.len()), (21, 14), "{spans:?}");
     let closes = of("close_item");
     assert_eq!(closes.len(), 2);
     let sources: Vec<&str> = closes

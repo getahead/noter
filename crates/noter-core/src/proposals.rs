@@ -144,14 +144,16 @@ fn evidence_of(c: &Connection, group: &str) -> Db<Vec<EvidenceView>> {
 }
 
 /// What a proposal over transcript segments would change: the first `SPAN_DELTAS_MAX` spans (by
-/// call, then time) and how many there are.
-fn spans_of(c: &Connection, group: &str) -> Db<(Vec<SpanDelta>, u32)> {
+/// call, then time), how many there are and how many calls they lie in.
+fn spans_of(c: &Connection, group: &str) -> Db<(Vec<SpanDelta>, u32, u32)> {
     const FROM: &str = "FROM changes c JOIN segments s ON s.id = c.entity_id
          WHERE c.entity_type = 'segment' AND c.status = 'proposed'
            AND COALESCE(c.batch_id, c.id) = ?1";
-    let total = c.query_row(&format!("SELECT count(*) {FROM}"), params![group], |r| {
-        r.get(0)
-    })?;
+    let (total, calls) = c.query_row(
+        &format!("SELECT count(*), count(DISTINCT s.call_id) {FROM}"),
+        params![group],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
     let spans = c
         .prepare(&format!(
             "SELECT s.call_id, s.t0_ms, s.t1_ms, c.before, c.after {FROM}
@@ -167,7 +169,7 @@ fn spans_of(c: &Connection, group: &str) -> Db<(Vec<SpanDelta>, u32)> {
             })
         })?
         .collect::<Db<Vec<_>>>()?;
-    Ok((spans, total))
+    Ok((spans, total, calls))
 }
 
 pub(crate) type Found = Vec<(i64, Result<ProposalRow, CoreError>)>;
@@ -241,7 +243,8 @@ pub(crate) fn waiting(
                     .into_iter()
                     .find(|l| evidence.iter().any(|e| e.confidence == *l))
             });
-            let (spans, spans_total) = spans_of(c, &group).map_err(unreadable)?;
+            // Over transcript spans the records are the transcripts they lie in ("14 transcripts").
+            let (spans, spans_total, calls) = spans_of(c, &group).map_err(unreadable)?;
             Ok(ProposalRow {
                 rev: rev_of(c, &head.entity).map_err(unreadable)?,
                 evidence,
@@ -252,7 +255,11 @@ pub(crate) fn waiting(
                 title: head.summary,
                 reason: head.reason.unwrap_or_default(),
                 confidence: confidence.unwrap_or(ConfidenceLevel::Low),
-                count: head.batch_size,
+                count: if spans_total > 0 {
+                    calls
+                } else {
+                    head.batch_size
+                },
                 created_at: head.at,
                 target: head.entity,
                 // The actor and editor are not read yet (E-4 follow-up).
