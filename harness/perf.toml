@@ -125,3 +125,8 @@ modes = ["ir", "wall"]
 build = ["cargo", "build", "--release", "--quiet", "-p", "noter-core", "--example", "perf_copilot_tick_scripted"]
 run = ["{target}/release/examples/perf_copilot_tick_scripted"]
 modes = ["ir", "wall"]
+
+[scenarios.jobs_integrity_recovery]
+build = ["cargo", "build", "--release", "--quiet", "-p", "noter-core", "--example", "perf_jobs_integrity_recovery"]
+run = ["{target}/release/examples/perf_jobs_integrity_recovery"]
+modes = ["ir", "wall"]
