@@ -5,6 +5,9 @@ import * as shared from "./shared";
 import type { ChangeRow, JobRunRow, ProposalDecision, ProposalRow } from "../../bindings";
 import type { World } from "../fake-core";
 
+/** The change reason that marks a row as a proposal decision (`HistoryListArgs.proposal_decisions`). */
+const DECISION_REASON = "proposal_decision";
+
 function decideProposal(fake: Core.FakeCore, world: World, p: ProposalRow, decision: ProposalDecision, emit: Core.HandlerCtx<"proposal_decide">["emit"]) {
   if (decision === "accept" && p.kind === "close_item") {
     // Guarded apply, all or nothing: a missing target or one edited since (its rev moved) refuses and keeps the proposal.
@@ -16,16 +19,15 @@ function decideProposal(fake: Core.FakeCore, world: World, p: ProposalRow, decis
   }
   world.proposals = world.proposals.filter((x) => x.id !== p.id);
   world.app.proposals.waiting = world.proposals.length;
-  let batch_id = p.batch_id;
-  if (decision !== "dismiss") {
-    batch_id = p.batch_id ?? shared.nextId(fake, "bat");
-    const accepted = decision === "accept";
-    const n = accepted ? Math.min(p.count, 200) : 1;
-    for (let i = 0; i < n; i++) shared.logChange(fake, world, { entity: p.target, summary: accepted ? p.title : `Rejected: ${p.title}`, reason: p.reason, undoable: accepted, batch_id });
-    const rows = world.changes.filter((c) => c.batch_id === batch_id);
-    rows.forEach((r) => (r.batch_size = rows.length));
-  }
-  const status = decision === "accept" ? ("applied" as const) : decision === "reject" ? ("rejected" as const) : ("proposed" as const);
+  // Accept writes one row per record, Reject and Dismiss one rejection row (the core stores a dismissal as a
+  // rejection); the rows carry the decision marker the Proposals filter reads, never an English summary.
+  const batch_id = p.batch_id ?? shared.nextId(fake, "bat");
+  const accepted = decision === "accept";
+  const n = accepted ? Math.min(p.count, 200) : 1;
+  for (let i = 0; i < n; i++) shared.logChange(fake, world, { entity: p.target, summary: accepted ? p.title : `Rejected: ${p.title}`, reason: DECISION_REASON, undoable: accepted, batch_id });
+  const rows = world.changes.filter((c) => c.batch_id === batch_id);
+  rows.forEach((r) => (r.batch_size = rows.length));
+  const status = accepted ? ("applied" as const) : ("rejected" as const);
   return { proposal: p, status, applied: decision === "accept" ? p.count : 0, batch_id };
 }
 
@@ -40,7 +42,8 @@ export function historyHandlers(fake: Core.FakeCore): Core.Handlers {
         (t.type === "all" || (t.type === "item" && c.entity.id === t.item_id) || (t.type === "call" && c.entity.id === t.call_id) || (t.type === "person" && c.entity.id === t.person_id)) &&
         (a.actor === "all" || (a.actor === "you" && c.actor.type === "you") || (a.actor === "jobs" && c.actor.type === "job") || (a.actor === "models" && c.actor.type === "model")) &&
         (!a.job_id || (c.actor.type === "job" && c.actor.job_id === a.job_id)) &&
-        (!a.batch_id || c.batch_id === a.batch_id),
+        (!a.batch_id || c.batch_id === a.batch_id) &&
+        (!a.proposal_decisions || c.reason === DECISION_REASON),
     );
     return shared.pageRows(a.page, shared.historyRows(world, rows));
   },
