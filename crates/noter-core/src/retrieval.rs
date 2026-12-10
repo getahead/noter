@@ -126,7 +126,26 @@ impl JobHandler for RebuildJob {
     fn run<'a>(&'a self, ctx: &'a mut RunCtx) -> BoxFuture<'a, Result<(), Stop>> {
         Box::pin(async move {
             let core = self.0.upgrade().ok_or(Stop::Cancelled)?;
-            noter_retrieval::rebuild(core.store(), &core.engine, &core.index, ctx).await
+            // @cpt-begin:cpt-noter-algo-core-maintenance-recover:p1:inst-recover-degraded
+            core.set_keyword_only(Some(0.0));
+            // @cpt-end:cpt-noter-algo-core-maintenance-recover:p1:inst-recover-degraded
+            // @cpt-begin:cpt-noter-algo-core-maintenance-recover:p1:inst-recover-index
+            let done = noter_retrieval::rebuild(core.store(), &core.engine, &core.index, ctx).await;
+            // @cpt-end:cpt-noter-algo-core-maintenance-recover:p1:inst-recover-index
+            // @cpt-begin:cpt-noter-algo-core-maintenance-recover:p1:inst-recover-check
+            // A failed or cancelled rebuild keeps keyword-only search and its progress; the run
+            // row is the retryable record.
+            let left = match (&done, core.index.readiness()) {
+                (Ok(()), _) => None,
+                (Err(_), noter_retrieval::Readiness::KeywordOnly { progress }) => Some(progress),
+                (Err(_), noter_retrieval::Readiness::Hybrid) => None,
+            };
+            core.set_keyword_only(left);
+            // @cpt-end:cpt-noter-algo-core-maintenance-recover:p1:inst-recover-check
+            // @cpt-begin:cpt-noter-algo-core-maintenance-recover:p1:inst-recover-return
+            // The run's counts and status reach `jobs:progress` through the scheduler.
+            done
+            // @cpt-end:cpt-noter-algo-core-maintenance-recover:p1:inst-recover-return
         })
     }
 }
@@ -139,6 +158,17 @@ pub(crate) fn register(core: &Arc<Core>) {
 }
 
 impl Core {
+    /// Publishes keyword-only search with its rebuild progress in `degraded:changed`, or clears
+    /// it with `None`; the other degraded states stay.
+    fn set_keyword_only(&self, progress: Option<f32>) {
+        let mut states = self.app().degraded.states.clone();
+        states.retain(|s| !matches!(s, DegradedState::KeywordOnlySearch { .. }));
+        if let Some(progress) = progress {
+            states.push(DegradedState::KeywordOnlySearch { progress });
+        }
+        self.set_degraded(states);
+    }
+
     /// At open: hybrid when the vector indexes hold every committed row; otherwise keyword-only
     /// until the rebuild `start_rebuild` queues has filled them.
     pub(crate) fn check_index(&self) {

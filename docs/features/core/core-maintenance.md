@@ -174,22 +174,22 @@ Keep the app usable without tending its database or models. A corrupted database
 
 ### Recover and rebuild
 
-- [ ] `p1` - **ID**: `cpt-noter-algo-core-maintenance-recover`
+- [x] `p1` - **ID**: `cpt-noter-algo-core-maintenance-recover`
 
 **Input**: Startup quick_check or nightly full integrity_check result, verified backup candidates, per-call files.
 
 **Output**: A working database and rebuilt indexes, or a visible failed recovery without overwriting the recovery sources.
 
 **Steps**:
-1. [ ] - `p1` - **IF** integrity is good, **RETURN** success without restoring - `inst-recover-healthy`
-2. [ ] - `p1` - Quiesce database access through storage; check backups newest first and select the newest one that passes quick_check - `inst-recover-select`
-3. [ ] - `p1` - **IF** none passes, fail the integrity run visibly and preserve the corrupt database and per-call files for repair; do not report recovery complete - `inst-recover-no-backup`
-4. [ ] - `p1` - **ELSE** restore the selected backup before reopening read connections - `inst-recover-restore`
-   1. [ ] - `p1` - Re-import newer calls and edits from `transcript.jsonl`, `items.json` and `summary.md` through storage, preserving ids and avoiding duplicate records on retry - `inst-recover-import`
-   2. [ ] - `p1` - Publish `degraded:changed` with keyword-only search and rebuild progress - `inst-recover-degraded`
-   3. [ ] - `p1` - Rebuild FTS5 and sqlite-vec indexes from stored rows and embeddings; re-embed only where the embedding model changed - `inst-recover-index`
-   4. [ ] - `p1` - Verify rebuilt indexes and integrity before clearing degraded state; failed or cancelled rebuilds retain keyword-only search and a retryable job record - `inst-recover-check`
-5. [ ] - `p1` - **RETURN** the recovery result through `jobs:progress`; the corruption drill measures time to the working app - `inst-recover-return`
+1. [x] - `p1` - **IF** integrity is good, **RETURN** success without restoring - `inst-recover-healthy`
+2. [x] - `p1` - Quiesce database access through storage; check backups newest first and select the newest one that passes quick_check - `inst-recover-select`
+3. [x] - `p1` - **IF** none passes, fail the integrity run visibly and preserve the corrupt database and per-call files for repair; do not report recovery complete - `inst-recover-no-backup`
+4. [x] - `p1` - **ELSE** restore the selected backup before reopening read connections - `inst-recover-restore`
+   1. [x] - `p1` - Re-import newer calls and edits from `transcript.jsonl`, `items.json` and `summary.md` through storage, preserving ids and avoiding duplicate records on retry - `inst-recover-import`
+   2. [x] - `p1` - Publish `degraded:changed` with keyword-only search and rebuild progress - `inst-recover-degraded`
+   3. [x] - `p1` - Rebuild FTS5 and sqlite-vec indexes from stored rows and embeddings; re-embed only where the embedding model changed - `inst-recover-index`
+   4. [x] - `p1` - Verify rebuilt indexes and integrity before clearing degraded state; failed or cancelled rebuilds retain keyword-only search and a retryable job record - `inst-recover-check`
+5. [x] - `p1` - **RETURN** the recovery result through `jobs:progress`; the corruption drill measures time to the working app - `inst-recover-return`
 
 ### Re-derive and propose reconciliation
 
