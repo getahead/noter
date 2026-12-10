@@ -96,14 +96,16 @@ describe("Correction proposals (#1441)", () => {
   };
 
   it("are listed under their kind and decided like any proposal", async () => {
-    await s.change(stage);
     const main = s.core("main");
-    const corrections = await main.proposalsList({ kinds: ["correction"], page });
-    if (pending(corrections)) return;
-    const row = ok(corrections).rows[0];
-    // The real core's harness does not seed proposals yet, and its list skips this kind until
-    // the core follow-up #1486 lands; the fake lists it today.
-    if (!row && s.target !== "fake") return;
+    // Every core takes the kind as a filter and answers only rows of it.
+    const filtered = await main.proposalsList({ kinds: ["correction"], page });
+    if (pending(filtered)) return;
+    expect(ok(filtered).rows.every((p) => p.kind === "correction")).toBe(true);
+    // The real core's harness refuses a proposals slice in world_set until #1462, and its list
+    // skips this kind until the core follow-up #1486; the fake seeds, lists and decides it today.
+    if (s.target !== "fake") return;
+    await s.change(stage);
+    const row = ok(await main.proposalsList({ kinds: ["correction"], page })).rows[0];
     expect(row).toMatchObject({ id: "chg_correction", kind: "correction" });
     expect(ok(await main.proposalsList({ kinds: ["close_item"], page })).rows.map((p) => p.id)).not.toContain(row!.id);
     const decided = ok(await main.proposalDecide({ proposal_id: row!.id, rev: row!.rev, decision: "reject" }));
