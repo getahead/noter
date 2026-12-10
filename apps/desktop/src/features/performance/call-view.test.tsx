@@ -31,7 +31,7 @@ beforeEach(resetCall);
 describe("Call performance page (cpt-noter-flow-ui-performance-call)", () => {
   it("shows the head, every tick with its total, stages, outcome and the footnote", () => {
     const html = render({ read: "READY", perf: perf() });
-    for (const text of ["Call performance", "Weekly sync", "25 min", "Open Call", "Over budget only", "Tick 1 · 1:01 · question · 1.9 s", "Tick 2", "over budget", "first_token 2,400 ms of 2,000 ms", "Dropped", "Ticks with a card or a drop: 1"]) expect(html).toContain(text);
+    for (const text of ["Call performance", "Weekly sync", "25 min", "Open Call", "Over budget only", "Tick 1 · 1:01 · Question · 1.9 s", "Tick 2", "over budget", "Claude first token 2,400 ms of 2,000 ms", "Dropped", "Ticks with a card or a drop: 1"]) expect(html).toContain(text);
   });
   it("shows the ticks as a table with a mini stage timeline per tick", () => {
     const html = render({ read: "READY", perf: perf() });
@@ -52,5 +52,14 @@ describe("Call performance page (cpt-noter-flow-ui-performance-call)", () => {
     expect(gone).toContain("This call no longer exists.");
     expect(gone).not.toContain("Weekly sync");
     expect(render({ read: "ERROR", perf: null })).toContain("Try Again");
+  });
+  it("names the stages as the overview does, in pipeline order, and the trigger in words", () => {
+    const p = perf();
+    p.ticks[0] = { ...p.ticks[0]!, trigger: "tick", stages: [{ stage: "merge", ms: 10, budget_ms: 50, state: "ok" }, { stage: "signals", ms: 100, budget_ms: 250, state: "ok" }] };
+    const html = render({ read: "READY", perf: p });
+    expect(html).toContain("Signals 100 ms");
+    expect(html.indexOf("Signals 100 ms")).toBeLessThan(html.indexOf("Merge across agents 10 ms"));
+    expect(html).not.toContain("signals 100");
+    expect(html).toContain("· tick ·".replace("tick", "Scheduled tick"));
   });
 });

@@ -11,6 +11,7 @@ import { Checkbox } from "../../ui/primitives/checkbox";
 import { PushButton } from "../../ui/primitives/push-button";
 import { callState, loadCall, setLateOnly, useCallPerf } from "./call-actions";
 import { callStatus, tickedCount, visibleTicks } from "./call-model";
+import { stageLabelKey, stageRank, triggerLabelKey } from "./model";
 
 const STATE: Record<BudgetLevelState, MsgKey> = { ok: "perf.state.ok", near: "perf.state.near", over: "perf.state.over", not_enough_data: "perf.state.not_enough_data" };
 const seconds = (ms: number) => String(Math.round(ms / 100) / 10);
@@ -57,13 +58,13 @@ export function CallPerformancePage({ callId }: { callId: string }) {
             {rows.map((tick, i) => (
               <tr key={tick.tick_id} data-state={tick.late ? "over" : "ok"}>
                 <td>
-                  {t("perf.call.tick", { number: tick.number ?? i + 1, at: clock(tick.at_ms), trigger: tick.trigger, total: tick.total_ms == null ? t("perf.call.no_total") : t("perf.call.seconds", { value: seconds(tick.total_ms) }) })}
+                  {t("perf.call.tick", { number: tick.number ?? i + 1, at: clock(tick.at_ms), trigger: triggerLabelKey(tick.trigger) ? t(triggerLabelKey(tick.trigger)!) : tick.trigger, total: tick.total_ms == null ? t("perf.call.no_total") : t("perf.call.seconds", { value: seconds(tick.total_ms) }) })}
                   {tick.late && <span> {t("perf.call.over")}</span>}
                 </td>
                 <td data-component="cpt-noter-component-ui-stage-timeline" data-variant="mini-per-tick">
                   <ul>
-                    {tick.stages.map((st) => (
-                      <li key={st.stage} data-state={st.state}>{t("perf.call.stage", { stage: st.stage, ms: Math.round(st.ms), budget: Math.round(st.budget_ms) })} <span>{t(STATE[st.state])}</span></li>
+                    {[...tick.stages].sort((a, b) => stageRank(a.stage) - stageRank(b.stage)).map((st) => (
+                      <li key={st.stage} data-state={st.state}>{t("perf.call.stage", { stage: stageLabelKey(st.stage) ? t(stageLabelKey(st.stage)!) : st.stage, ms: Math.round(st.ms), budget: Math.round(st.budget_ms) })} <span>{t(STATE[st.state])}</span></li>
                     ))}
                   </ul>
                 </td>

@@ -12,7 +12,7 @@ import { navigate } from "../shell/navigate";
 import { callRoute } from "./call-model";
 import { clearStage, loadOverview, performanceState, pickMetric, pickStage, usePerformance } from "./actions";
 import { StageTimeline } from "./StageTimeline";
-import { rateText, stageLabelKey, scopeStatus, tileStatus, visibleBottlenecks } from "./model";
+import { displayNumber, rateText, stageLabelKey, scopeStatus, tileStatus, visibleBottlenecks } from "./model";
 
 const STATE: Record<BudgetLevelState, MsgKey> = { ok: "perf.state.ok", near: "perf.state.near", over: "perf.state.over", not_enough_data: "perf.state.not_enough_data" };
 
@@ -61,11 +61,11 @@ export function PerformancePage() {
           return (
             <li key={tile.metric} data-component="cpt-noter-component-ui-metric-tile" data-state={word} data-selected={s.metric === tile.metric || undefined} onClick={() => pickMetric(tile.metric)}>
               <button type="button" aria-pressed={s.metric === tile.metric} aria-label={t("perf.filter_metric", { metric: tile.label })}>{tile.label}</button>{" "}
-              <strong>{value === null ? "–" : t("perf.value", { value, unit: tile.unit })}</strong> <span>{t(STATE[word])}</span>{" "}
-              {tile.target !== null && <span>{t("perf.target", { target: tile.target, unit: tile.unit })}</span>}
-              {p50 !== null && <span>{t("perf.median", { value: p50, unit: tile.unit })}</span>}
-              {trend && <span>{t(TREND[trend])}</span>}
-              {needed > 0 && <span>{t("perf.calls_needed", { count: needed })}</span>}
+              <strong>{value === null ? "–" : t("perf.value", { value: displayNumber(value, tile.unit), unit: tile.unit })}</strong> <span>{t(STATE[word])}</span>{" "}
+              {tile.target !== null && <span>{t(tile.higher_is_better ? "perf.target_atleast" : "perf.target", { target: displayNumber(tile.target, tile.unit), unit: tile.unit })}</span>}{" "}
+              {p50 !== null && <span>{t("perf.median", { value: displayNumber(p50, tile.unit), unit: tile.unit })}</span>}{" "}
+              {trend && <span>{t(TREND[trend])}</span>}{" "}
+              {needed > 0 && <span>{t("perf.calls_needed", { count: needed })}</span>}{" "}
               {tile.blocker && <span>{t("perf.blocker")}</span>}
             </li>
           );

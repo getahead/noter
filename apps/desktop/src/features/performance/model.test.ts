@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Bottleneck, MetricTile, PerfOverview } from "../../core/bindings";
-import { barFill, overviewArgs, rateText, stageLabelKey, scopeStatus, tileStatus, toggleMetric, toggleStage, visibleBottlenecks } from "./model";
+import { barFill, displayNumber, overviewArgs, rateText, stageLabelKey, stageRank, triggerLabelKey, scopeStatus, tileStatus, toggleMetric, toggleStage, visibleBottlenecks } from "./model";
 
 const tile = (o: Partial<MetricTile> = {}): MetricTile => ({ metric: "answer_card", label: "Answer card", unit: "s", p95: 9.8, target: 9, blocker: true, state: "over", trend: [], ...o });
 const bn = (stage: string, over = 1): Bottleneck => ({ stage, component: "c", agent: null, over, near: 0, example_calls: [] });
@@ -82,5 +82,22 @@ describe("stage timeline rules", () => {
     expect(barFill({ p95_ms: 4400, budget_ms: 1500 })).toBe(100);
     expect(barFill({ p95_ms: null, budget_ms: 1500 })).toBeNull();
     expect(barFill({ p95_ms: 100, budget_ms: 0 })).toBeNull();
+  });
+});
+
+describe("number presentation (ET #1567, #1571)", () => {
+  it("shows every value with one decimal, and a % unit's 0..1 fraction as a whole percent", () => {
+    expect(displayNumber(9.8, "s")).toBe(9.8);
+    expect(displayNumber(2.83, "s")).toBe(2.8);
+    expect(displayNumber(9, "s")).toBe(9);
+    expect(displayNumber(1, "%")).toBe(100);
+    expect(displayNumber(0.99, "%")).toBe(99);
+    expect(displayNumber(0.9956, "%")).toBe(99.6);
+  });
+  it("orders stages as the pipeline runs and unknown ones after, and names the known triggers", () => {
+    expect(["merge", "first_token", "x", "signals"].sort((a, b) => stageRank(a) - stageRank(b))).toEqual(["signals", "first_token", "merge", "x"]);
+    expect(triggerLabelKey("question")).toBe("perf.call.trigger.question");
+    expect(triggerLabelKey("tick")).toBe("perf.call.trigger.tick");
+    expect(triggerLabelKey("other")).toBeNull();
   });
 });

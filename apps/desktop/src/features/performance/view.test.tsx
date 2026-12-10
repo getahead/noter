@@ -96,4 +96,17 @@ describe("Performance page (cpt-noter-component-screen-performance)", () => {
     expect(html).toContain("· filtered to Answer card");
     expect(html).toContain("Clear");
   });
+  it("a rate tile reads as whole percents with a ≥ target, the median has one decimal and the parts are separated", () => {
+    const o = ov();
+    o.tiles = [
+      { metric: "calls_without_dropouts", label: "Calls without dropouts", unit: "%", p95: 1, p50: 1, target: 0.99, blocker: true, state: "ok", trend: [], higher_is_better: true },
+      { metric: "answer_card", label: "Answer card", unit: "s", p95: 9.8, p50: 2.83, target: 9, blocker: false, state: "over", trend: [] },
+    ];
+    const html = render(o);
+    expect(html).toContain("100 %");
+    expect(html).toContain("Target ≥ 99 %");
+    expect(html).toContain("Median 2.8 s");
+    expect(html).toMatch(/Target 9 s<\/span> <span>Median/);
+    expect(html).not.toContain("0.99");
+  });
 });
