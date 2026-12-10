@@ -171,6 +171,11 @@ export function replayChanges(world: World, rows: ChangeRow[], value: "before" |
       world.agents.budget_total_pct = world.agents.agents.reduce((n, a) => n + a.budget_share, 0);
       emit("entity:changed", { type: "agent", agent: sharer });
     }
+    const segment = r.entity.kind === "segment" ? world.transcripts.flatMap((t) => t.segments).find((x) => x.id === r.entity.id) : undefined;
+    if (segment && r[value] != null) {
+      segment.text = r[value]!;
+      fake.push("transcript_subscribe", { event: { type: "segments_updated", segments: [segment] } });
+    }
     const call = r.entity.kind === "call" && r.field === "title" ? world.calls.find((c) => c.id === r.entity.id) : undefined;
     if (call) {
       call.title = r[value] ?? "";
@@ -307,6 +312,11 @@ export function editedLater(world: World, r: ChangeRow): boolean {
   }
   const tagged = r.entity.kind === "call" && r.field === "tags" ? world.calls.find((c) => c.id === r.entity.id) : undefined;
   if (tagged) return JSON.stringify(tagged.tags) !== r.after;
+  // A corrected segment whose words are no longer the correction was edited after it.
+  if (r.entity.kind === "segment") {
+    const segment = world.transcripts.flatMap((t) => t.segments).find((x) => x.id === r.entity.id);
+    return !!segment && segment.text !== r.after;
+  }
   const item = r.entity.kind === "item" && r.field ? world.items.find((i) => i.id === r.entity.id) : undefined;
   return !!item && (r.field === "status" && r.after?.startsWith("{")
     ? Object.entries(JSON.parse(r.after)).some(([key, value]) => item[key as keyof ItemView] !== value)

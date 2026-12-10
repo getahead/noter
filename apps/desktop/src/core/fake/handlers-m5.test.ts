@@ -136,6 +136,31 @@ describe("fake core Activity batches", () => {
   });
 });
 
+// A-3: undoing a batch of corrected segments restores their words and keeps the ones edited later.
+describe("fake core undo of a segment batch", () => {
+  it("restores the words, keeps the two edited later and names them", async () => {
+    const fake = core();
+    const transcript = fake.world.transcripts[0]!;
+    const batch = fake.world.changes.find((c) => c.batch_id === "bat_shaman")!;
+    fake.world.changes = [];
+    for (let i = 0; i < 37; i++) {
+      const kept = i === 5 || i === 17;
+      const after = `Restart shaman in span ${i}.`;
+      transcript.segments.push({ ...transcript.segments[0]!, id: `seg_s${i}`, text: kept ? `Later edit ${i}.` : after, t0_ms: 600_000 + i * 10_000, t1_ms: 608_000 + i * 10_000 });
+      const row = { ...batch, id: `chg_s${i}`, batch_size: 1, field: "text", before: `Restart shuman in span ${i}.`, after, entity: { kind: "segment", id: `seg_s${i}`, label: after } } as ChangeRow;
+      fake.world.changes.push(row);
+      if (kept) fake.world.changes.push({ ...row, id: `chg_later_${i}`, actor: { type: "you" }, batch_id: null, before: after, after: `Later edit ${i}.`, at: row.at + 60_000 } as ChangeRow);
+    }
+
+    const r = (await fake.invoke("change_undo", { target: { type: "batch", batch_id: "bat_shaman" } })) as { undone: number; skipped_edited_later: number; skipped_change_ids?: string[] };
+
+    expect(r).toMatchObject({ undone: 35, skipped_edited_later: 2, skipped_change_ids: ["chg_s5", "chg_s17"] });
+    const text = (i: number) => transcript.segments.find((s) => s.id === `seg_s${i}`)!.text;
+    expect(text(0)).toBe("Restart shuman in span 0.");
+    expect(text(5)).toBe("Later edit 5.");
+  });
+});
+
 // X-2: Performance answers its arguments (core-metrics).
 type PerfOverview = import("../bindings").PerfOverview;
 type Overview = { calls_measured: number; roll_up_failed: boolean; tiles: { state: string; p95: number | null; calls_needed?: number }[] };
@@ -181,6 +206,20 @@ describe("fake core Performance parity", () => {
     expect(thin.tiles.every((t) => t.p50 == null && t.trend_word == null)).toBe(true);
     expect(thin.stages!.every((s) => s.p95_ms === null)).toBe(true);
     expect(thin.quality!.every((q) => q.rate === null)).toBe(true);
+  });
+
+  it("writes a brief preview with the measured sections of the core's brief", async () => {
+    const fake = core();
+    Object.assign(fake.world.performance.tiles[0]!, { label: "Answer card", p95: 9.8, target: 9, unit: "s", state: "over", trend: [8, 8.5, 9, 9.5, 9.8] });
+
+    const brief = (await fake.invoke("perf_brief", { period: "days7", call_type: null, action: { type: "preview" } })) as { markdown: string; path: string };
+
+    expect(brief.path).toBe("");
+    expect(brief.markdown).toMatch(/^# Noter performance brief/m);
+    expect(brief.markdown).toContain("## Answer card");
+    expect(brief.markdown).toMatch(/Target: 9 s; actual p95: 9\.8 s; state: over/);
+    expect(brief.markdown).toMatch(/Trend: worse/);
+    expect(brief.markdown).toMatch(/## Stage confirmed_text/);
   });
 
   it("calls a stage over only above 105 % of its budget and numbers the ticks", async () => {
