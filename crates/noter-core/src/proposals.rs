@@ -356,7 +356,6 @@ struct Decided {
 impl Core {
     /// `change_undo` on a decision row: an acceptance undoes the batch it applied, a rejection
     /// puts the proposal back to waiting. `None` when `id` is not a decision row.
-    // @cpt-flow:cpt-noter-flow-core-evidence-proposals-decide:p1
     pub(crate) async fn reverse_decision(
         &self,
         dir: Direction,
