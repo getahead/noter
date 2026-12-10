@@ -58,3 +58,11 @@ export async function readEarlier(bridge: Bridge, filter: ActivityFilter, to: nu
   return res.status === "ok" ? { rows: res.data.rows, next: res.data.next_cursor } : null;
 }
 // @cpt-end:cpt-noter-flow-ui-activity-browse:p6:inst-read
+
+// @cpt-begin:cpt-noter-flow-ui-activity-browse:p6:inst-filter-read
+/** The log under the Proposals filter: only the decisions the core marks, newest first (`proposal_decisions`). */
+export async function readDecisions(bridge: Bridge): Promise<ChangeRow[] | null> {
+  const res = await bridge.act("activity:decisions", "history_list", () => bridge.core.historyList({ target: { type: "all" }, actor: "all", proposal_decisions: true, page: { limit: WINDOW } }));
+  return res.status === "ok" ? res.data.rows : null;
+}
+// @cpt-end:cpt-noter-flow-ui-activity-browse:p6:inst-filter-read

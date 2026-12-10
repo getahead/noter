@@ -1,10 +1,11 @@
 // proposal-row (full variant, prototype C.proposalRow): a waiting proposal with its details, decisions and outcome.
 // Return opens it; A, R and T act on it while it has focus. The core owns the decision; the row only shows its state.
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import type { ProposalRow as Proposal } from "../../core/bindings";
-import { t } from "../../i18n/format";
+import type { ChangeRow, ProposalRow as Proposal, UiPrefs } from "../../core/bindings";
+import { clock, t } from "../../i18n/format";
 import { DiffView } from "../../ui/diff/DiffView";
 import { PushButton } from "../../ui/primitives/push-button";
+import { actorLabel } from "../history/history";
 import { canAct, type RowState } from "./proposal";
 
 /** The outcome stays 10 s in Activity, paused while the pointer or focus is on the row. */
@@ -13,11 +14,14 @@ export const OUTCOME_MS = 10_000;
 export interface ProposalRowProps {
   row: Proposal;
   state: RowState;
+  prefs: UiPrefs | undefined;
   /** The target's text now, for an out-of-date row. */
   current: string | null;
   /** The variants the glossary rule would cover. */
   variants: string[];
   tabIndex: number;
+  /** Take keyboard focus now: a Today link, or the row before this one left. */
+  focus?: boolean;
   onToggle: () => void;
   onDecide: (op: "accept" | "reject") => void;
   onRule: () => void;
@@ -25,13 +29,16 @@ export interface ProposalRowProps {
   onDismiss: () => void;
   onRetry: () => void;
   onUndo: () => void;
-  onLog: () => void;
+  /** `hadFocus`: focus was inside the row, so the page moves it when the row leaves. */
+  onLog: (hadFocus: boolean) => void;
 }
 
 // @cpt-component:cpt-noter-component-ui-proposal-row:p6
 export function ProposalRow(p: ProposalRowProps) {
   const { row, state } = p;
   const [held, setHeld] = useState(false);
+  const li = useRef<HTMLLIElement>(null);
+  useEffect(() => void (p.focus && li.current?.focus()), [p.focus]);
   const decided = state.phase === "ACCEPTED" || state.phase === "REJECTED";
   // @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-outcome
   // the handler is a new function each render: a ref keeps a re-render from restarting the 10 s
@@ -39,7 +46,7 @@ export function ProposalRow(p: ProposalRowProps) {
   log.current = p.onLog;
   useEffect(() => {
     if (!decided || held) return;
-    const id = setTimeout(() => log.current(), OUTCOME_MS);
+    const id = setTimeout(() => log.current(!!li.current?.contains(globalThis.document?.activeElement ?? null)), OUTCOME_MS);
     return () => clearTimeout(id);
   }, [decided, held]);
   // @cpt-end:cpt-noter-flow-ui-activity-decide:p6:inst-outcome
@@ -58,6 +65,7 @@ export function ProposalRow(p: ProposalRowProps) {
   const spans = row.spans ?? [];
   return (
     <li
+      ref={li}
       className="pc-chg ac-prop"
       data-component="cpt-noter-component-ui-proposal-row"
       data-variant="full"
@@ -73,6 +81,8 @@ export function ProposalRow(p: ProposalRowProps) {
       <span />
       <div className="pc-chg__main">
         <div className="pc-chg__line">
+          <span className="pc-chg__time np-tnum">{clock(row.created_at, p.prefs)}</span>
+          {row.actor && <span className="pc-chg__actor">{actorLabel({ actor: row.actor } as ChangeRow)}</span>}
           <span className="pc-chg__what">{row.title}</span>
           {row.editor && <span className="np-dim">{t("activity.edited_by", { who: row.editor.type === "you" ? t("history.actor_you") : t("history.jobs") })}</span>}
         </div>
@@ -80,6 +90,7 @@ export function ProposalRow(p: ProposalRowProps) {
         {state.phase === "OUT_OF_DATE" && <div role="status">{t("activity.changed_since")}</div>}
         {state.phase === "FAILED" && <div role="status">{t("activity.cant_apply")}</div>}
         {decided && <div role="status">{t(state.phase === "ACCEPTED" ? "activity.accepted" : "activity.rejected")}</div>}
+        {state.phase === "RULE_OPEN" && row.term && <div>{t("activity.rule_preview", { term: row.term, variants: p.variants.join(", ") })}</div>}
         {open && (
           <div className="ac-prop__details">
             {state.phase === "OUT_OF_DATE" && (
@@ -92,7 +103,6 @@ export function ProposalRow(p: ProposalRowProps) {
             {(row.spans_total ?? 0) > spans.length && <div className="np-dim">{t("activity.spans_shown", { shown: spans.length, total: row.spans_total ?? 0 })}</div>}
           </div>
         )}
-        {state.phase === "RULE_OPEN" && row.term && <div>{t("activity.rule_preview", { term: row.term, variants: p.variants.join(", ") })}</div>}
       </div>
       <div className="pc-chg__actions">
         {(waiting || (busy && state.op !== "dismiss")) && (
@@ -101,9 +111,9 @@ export function ProposalRow(p: ProposalRowProps) {
               <PushButton label={t("activity.save_rule")} size="small" loading={busy} onAction={p.onSaveRule} />
             ) : (
               <>
-                <PushButton label={t("activity.accept")} size="small" disabled={busy} onAction={() => p.onDecide("accept")} />
-                <PushButton label={t("activity.reject")} size="small" disabled={busy} onAction={() => p.onDecide("reject")} />
                 {row.term && <PushButton label={t("activity.always")} size="small" variant="quiet" disabled={busy} onAction={p.onRule} />}
+                <PushButton label={t("activity.reject")} size="small" disabled={busy} onAction={() => p.onDecide("reject")} />
+                <PushButton label={t("activity.accept")} size="small" disabled={busy} onAction={() => p.onDecide("accept")} />
               </>
             )}
           </>

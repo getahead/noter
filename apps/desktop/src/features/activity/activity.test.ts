@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActivityView, ChangeRow, JobRunRow, ProposalRow } from "../../core/bindings";
-import { activityState, actorOf, failureReason, mergeRows, oldestBefore, runningJobs, sectionsOf, WINDOW } from "./activity";
+import { activityState, actorOf, failureReason, focusAfter, mergeRows, oldestBefore, openOf, proposalOf, runningJobs, sectionsOf, settingsPaneFor, WINDOW } from "./activity";
 import { createBridge } from "../../app/bridge/bridge";
 import { FakeCore } from "../../core/fake/fake-core";
 import { decide, loadActivity, readCurrent, readEarlier, readTerm, saveRule } from "./actions";
@@ -24,8 +24,11 @@ describe("sectionsOf", () => {
     expect(sectionsOf(view(), "jobs")).toEqual({ failures: [run], proposals: [], changes: [change] });
     expect(sectionsOf(view(), "models")).toEqual({ failures: [], proposals: [], changes: [change] });
   });
-  it("shows no day log under Proposals: decisions cannot be told apart yet (contract gap)", () => {
+  it("under Proposals the day log is the proposal decisions the core lists, nothing else", () => {
+    const decision = { id: "chg_d" } as ChangeRow;
+    expect(sectionsOf(view(), "proposals", [decision])).toEqual({ failures: [], proposals: [prop], changes: [decision] });
     expect(sectionsOf(view(), "proposals")).toEqual({ failures: [], proposals: [prop], changes: [] });
+    expect(sectionsOf(view(), "all", [decision]).changes).toEqual([change]);
   });
 });
 
@@ -125,5 +128,31 @@ describe("readEarlier", () => {
     fake.failNext("history_list", "change_log_unreadable");
     expect(await readEarlier(bridge, "jobs", Date.now(), "cur")).toBeNull();
     bridge.close();
+  });
+});
+
+describe("A-5 helpers", () => {
+  it("reads the proposal a Today link names from the route key, and nothing from any other key", () => {
+    expect(proposalOf("proposal:chg_9")).toBe("chg_9");
+    expect(proposalOf("root")).toBeNull();
+    expect(proposalOf("item:itm_1")).toBeNull();
+  });
+  it("after a row leaves, focus goes to the next row, else the one before it, else nothing", () => {
+    expect(focusAfter(["a", "b", "c"], "b")).toBe("c");
+    expect(focusAfter(["a", "b", "c"], "c")).toBe("b");
+    expect(focusAfter(["a"], "a")).toBeNull();
+    expect(focusAfter(["a", "b"], "z")).toBeNull();
+  });
+  it("Open routes an item to the inspector, a call to its page and a person to theirs; other records have none", () => {
+    const row = (kind: string, id: string) => ({ entity: { kind, id } }) as ChangeRow;
+    expect(openOf(row("item", "itm_1"))).toBe("inspector");
+    expect(openOf(row("call", "call_1"))).toEqual({ type: "call_page", call_id: "call_1", tab: "summary" });
+    expect(openOf(row("person", "per_1"))).toEqual({ type: "person", person_id: "per_1" });
+    expect(openOf(row("segment", "seg_1"))).toBeNull();
+    expect(openOf(row("glossary", "gls_1"))).toBeNull();
+  });
+  it("a failed sync opens Knowledge Sources, any other failed job Maintenance", () => {
+    expect(settingsPaneFor("source_sync")).toBe("knowledge_sources");
+    expect(settingsPaneFor("evidence_collection")).toBe("maintenance");
   });
 });
