@@ -933,6 +933,13 @@ pub(super) fn proposal_rows(p: &Value) -> Vec<noter_db::Insert> {
         .unwrap_or_default()
         .to_string();
     let term = p["kind"] == "apply_term";
+    let close = !term;
+    // The first evidence is what closes the item; accepting points the item at it.
+    let close_delta = json!({
+        "status": ["open", "closed_by_evidence"],
+        "closed_by_evidence_id": [null, evidence_ids.first().cloned().unwrap_or(Value::Null)],
+    })
+    .to_string();
     for n in 0..count {
         let id = if n == 0 {
             p["id"].clone()
@@ -945,9 +952,9 @@ pub(super) fn proposal_rows(p: &Value) -> Vec<noter_db::Insert> {
             (
                 p["target"]["kind"].clone(),
                 p["target"]["id"].clone(),
-                "status".to_string(),
-                "open".to_string(),
-                "closed_by_evidence".to_string(),
+                String::new(),
+                String::new(),
+                String::new(),
             )
         } else if n == 0 {
             (
@@ -980,9 +987,18 @@ pub(super) fn proposal_rows(p: &Value) -> Vec<noter_db::Insert> {
                 ("actor", json!("job:job_evidence")),
                 ("entity_type", entity_type),
                 ("entity_id", entity_id),
-                ("field", json!(field)),
-                ("before", json!(before)),
-                ("after", json!(after)),
+                // Closing an item sets two columns, as the evidence job's proposals do: a delta.
+                ("field", if close { Value::Null } else { json!(field) }),
+                ("before", if close { Value::Null } else { json!(before) }),
+                ("after", if close { Value::Null } else { json!(after) }),
+                (
+                    "delta",
+                    if close {
+                        json!(close_delta.clone())
+                    } else {
+                        Value::Null
+                    },
+                ),
                 ("summary", p["title"].clone()),
                 ("reason", p["reason"].clone()),
                 ("evidence_ids", json!(evidence.to_string())),
@@ -1006,7 +1022,10 @@ pub(super) fn proposal_rows(p: &Value) -> Vec<noter_db::Insert> {
                 ("confidence", e["confidence"].clone()),
                 ("dated_at", e["dated_at"].clone()),
                 ("collected_at", e["collected_at"].clone()),
-                ("closed_item", json!(0)),
+                (
+                    "closed_item",
+                    json!(i32::from(close && e["id"] == evidence_ids[0])),
+                ),
             ],
         });
     }

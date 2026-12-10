@@ -35,6 +35,8 @@ pub struct Reversed {
     pub done: u32,
     /// Changes kept because their target was edited later.
     pub skipped: u32,
+    /// The ids of those kept changes, for Activity's "Show".
+    pub skipped_ids: Vec<String>,
     /// The entities whose rows moved, as `(entity_type, entity_id)`; a setting is its key.
     pub touched: Vec<(String, String)>,
     /// Restored agents or agents whose skill text moved. Only these need a skill file update.
@@ -223,7 +225,13 @@ fn row_from(r: &rusqlite::Row) -> rusqlite::Result<Row> {
         field: r.get(3)?,
         before: r.get(4)?,
         after: r.get(5)?,
-        delta: r.get(6)?,
+        // The core writes a blob; a row seeded as JSON text (the harness) reads the same.
+        delta: match r.get_ref(6)? {
+            rusqlite::types::ValueRef::Blob(b) | rusqlite::types::ValueRef::Text(b) => {
+                Some(b.to_vec())
+            }
+            _ => None,
+        },
         status: r.get(7)?,
         batch_id: r.get(8)?,
         undoable: r.get(9)?,
@@ -335,6 +343,7 @@ fn reverse_tx(
     }
     let mut done = 0;
     let mut skipped = 0;
+    let mut skipped_ids = Vec::new();
     let mut conflict_skipped = false;
     let mut touched = BTreeSet::new();
     let mut agent_skills = BTreeSet::new();
@@ -352,6 +361,7 @@ fn reverse_tx(
             // @cpt-begin:cpt-noter-state-core-history-undo-change:p1:inst-st-ineligible
             // @cpt-begin:cpt-noter-state-core-history-undo-change:p1:inst-st-redo-blocked
             skipped += 1;
+            skipped_ids.push(latest.id.clone());
             continue;
             // @cpt-end:cpt-noter-state-core-history-undo-change:p1:inst-st-redo-blocked
             // @cpt-end:cpt-noter-state-core-history-undo-change:p1:inst-st-ineligible
@@ -375,6 +385,7 @@ fn reverse_tx(
                 )
                 .map_err(internal)?;
                 skipped += 1;
+                skipped_ids.push(latest.id.clone());
                 conflict_skipped = true;
                 continue;
             }
@@ -444,6 +455,7 @@ fn reverse_tx(
     Ok(Reversed {
         done,
         skipped,
+        skipped_ids,
         touched: touched.into_iter().collect(),
         agent_skills,
     })

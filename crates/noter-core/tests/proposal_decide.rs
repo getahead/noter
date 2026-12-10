@@ -592,3 +592,68 @@ async fn undoing_an_acceptance_undoes_the_batch() {
         ErrorCode::AlreadyUndone
     );
 }
+
+#[tokio::test]
+async fn a_close_proposal_seeded_with_a_text_delta_accepts_and_the_item_reads_its_evidence_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, _) = open(dir.path());
+    seed(&core);
+    // How the harness seeds one: the two columns accepting sets, as JSON text, and the evidence.
+    core.store()
+        .insert_batch(vec![
+            row(
+                "evidence",
+                &[
+                    ("id", json!("evd_c")),
+                    ("item_id", json!("itm_1")),
+                    ("source", json!("github")),
+                    ("ref", json!("https://example.test/pr/448")),
+                    ("summary", json!("PR #448 merged on 14 Oct")),
+                    ("confidence", json!("high")),
+                    ("dated_at", json!(NOW - 5_000)),
+                    ("collected_at", json!(NOW - 4_000)),
+                    ("closed_item", json!(1)),
+                ],
+            ),
+            row(
+                "changes",
+                &[
+                    ("id", json!("chg_close")),
+                    ("ts", json!(NOW - 1_000)),
+                    ("actor", json!("job:job_evidence")),
+                    ("entity_type", json!("item")),
+                    ("entity_id", json!("itm_1")),
+                    (
+                        "delta",
+                        json!(r#"{"status":["open","closed_by_evidence"],"closed_by_evidence_id":[null,"evd_c"]}"#),
+                    ),
+                    ("summary", json!("Close the o-store item")),
+                    ("reason", json!("PR merged")),
+                    ("evidence_ids", json!(r#"["evd_c"]"#)),
+                    ("status", json!("proposed")),
+                    ("proposal_kind", json!("close_item")),
+                ],
+            ),
+        ])
+        .unwrap();
+    let rev = rev_of(&core, "chg_close").await;
+    let out = decide(&core, "chg_close", rev.0, ProposalDecision::Accept)
+        .await
+        .unwrap();
+    assert_eq!(out.applied, 1);
+    let item = core
+        .item_get(
+            &main_window(),
+            ItemIdArgs {
+                item_id: ItemId::new("itm_1"),
+            },
+        )
+        .await
+        .unwrap()
+        .item;
+    assert_eq!(item.status, ItemStatus::ClosedByEvidence);
+    assert_eq!(
+        item.closed_by.expect("closed by").summary,
+        "PR #448 merged on 14 Oct"
+    );
+}

@@ -205,13 +205,19 @@ impl Options {
 
 /// The 37 spans of the “shaman” batch: each says “shuman” before the reconciliation and “shaman”
 /// after it; with `edited`, spans 5 and 17 were edited by the user afterwards.
-fn shaman_batch(w: &mut FakeWorld, edited: bool) -> Result<(), String> {
+fn shaman_batch(w: &mut FakeWorld, edited: bool, now: TimestampMs) -> Result<(), String> {
     let transcript = (w.transcripts.iter_mut())
         .find(|t| !t.live && !t.segments.is_empty())
         .ok_or("shaman batch scenario: no saved transcript to put the spans in")?;
     let template = transcript.segments[0].clone();
     let call = transcript.call_id.clone();
-    let at = TimestampMs(w.now.0 - 5 * 3_600_000);
+    // Last night's run, counted from the core's clock (the E2E core runs on the wall clock while
+    // the world's `now` is the fixture's) and kept inside today's UTC day: 5 hours before 03:00
+    // is yesterday, where the day view does not look.
+    let day_start = now.0 - now.0.rem_euclid(86_400_000);
+    let at = TimestampMs((now.0 - 5 * 3_600_000).max(day_start + 60_000));
+    // The user's later edits come after the run and before now.
+    let later = TimestampMs(at.0 + (2 * 3_600_000).min((now.0 - at.0) / 2));
     let mut rows = vec![];
     for n in 0..37u32 {
         let before = format!("Then the shuman service restarts, span {n}.");
@@ -224,7 +230,7 @@ fn shaman_batch(w: &mut FakeWorld, edited: bool) -> Result<(), String> {
                 &seg,
                 (&after, &user),
                 (Actor::You, None),
-                TimestampMs(at.0 + 2 * 3_600_000),
+                later,
             ));
             after = user;
         }
@@ -700,8 +706,8 @@ pub fn scenario(name: &str, now: TimestampMs, w: &mut FakeWorld) -> Result<(), S
         }
         // X-4, `cpt-noter-seq-activity-undo-batch`: last night's “shaman” reconciliation as 37 real
         // changes on 37 transcript spans; the variant has two spans the user edited later.
-        "activity-batch-37" => shaman_batch(w, false)?,
-        "activity-batch-37-edited" => shaman_batch(w, true)?,
+        "activity-batch-37" => shaman_batch(w, false, now)?,
+        "activity-batch-37-edited" => shaman_batch(w, true, now)?,
         "activity-proposals" => waiting_proposals(w),
         // X-4: the failed runs Activity lists as needing attention, on the real scheduler's jobs.
         "activity-failed-evidence" => failed_run(
@@ -1229,6 +1235,7 @@ impl Harness {
         let name = args["name"].as_str().unwrap_or_default();
         let mut w: FakeWorld =
             serde_json::from_value(self.world_get().await?).map_err(crate::internal)?;
+        // Counted from the core's clock, as at boot, not from the fixture world's constant `now`.
         scenario(name, self.clock.now(), &mut w)
             .map_err(|e| CoreError::new(ErrorCode::InvalidInput, e))?;
         let done = self.world_set(json!({ "world": w })).await?;

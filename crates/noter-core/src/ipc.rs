@@ -432,6 +432,14 @@ impl CoreApi for Core {
         self.always_for_term(ctx, args)
     }
 
+    async fn activity_get(
+        &self,
+        _ctx: &CommandCtx,
+        args: ActivityArgs,
+    ) -> Result<ActivityView, CoreError> {
+        self.activity_view(args)
+    }
+
     async fn history_export(
         &self,
         _ctx: &CommandCtx,

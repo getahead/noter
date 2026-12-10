@@ -384,7 +384,8 @@ async fn a_batch_with_one_row_edited_later_reverses_two_and_counts_one() {
         UndoResult {
             undone: 2,
             skipped_edited_later: 1,
-            skipped_change_ids: vec![]
+            // The kept row is the batch's row on call_b, for Activity's "Show".
+            skipped_change_ids: vec![written[1].change_id.clone()]
         }
     );
     assert_eq!(title_of(&core, "call_a"), "Call call_a");
