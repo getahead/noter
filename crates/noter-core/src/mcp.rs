@@ -834,17 +834,23 @@ impl Core {
                 Some(_) => {
                     // A segment's keyword shadow moves with its text, as a term fix moves it:
                     // accepting replays both columns, undoing restores both.
+                    // Its term ranges follow their terms into the new text (#1552).
                     if table == "segments" {
-                        let norm: String = tx
+                        let (norm, ranges): (String, String) = tx
                             .query_row(
-                                "SELECT text_norm FROM segments WHERE id = ?1",
+                                "SELECT text_norm, corrections FROM segments WHERE id = ?1",
                                 [&entity_id],
-                                |r| r.get(0),
+                                |r| Ok((r.get(0)?, r.get(1)?)),
                             )
                             .map_err(internal)?;
+                        // Unreadable ranges are stale: the corrected line keeps none of them.
+                        let terms: Vec<TermCorrection> =
+                            serde_json::from_str(&ranges).unwrap_or_default();
+                        let moved = crate::archive::rebase_terms(&before, &after, &terms);
                         logged.delta = Some(json!({
                             "text": [before, after],
                             "text_norm": [norm, crate::transcript::shadow(&after)],
+                            "corrections": [ranges, serde_json::to_string(&moved).map_err(internal)?],
                         }));
                     }
                     Ok(((), vec![logged]))

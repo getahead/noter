@@ -161,6 +161,26 @@ fn corrected_text(line: &LiveLine, candidate: &str) -> Result<(), CoreError> {
     }
 }
 
+/// Whether the engine's words must still match the line under its term fixes. Not for a line the
+/// user approved through an accepted correction (its words are the user's), nor for one with a
+/// saved range that no longer fits (it is skipped, never a reason to stop the rerun).
+fn checked(line: &LiveLine) -> bool {
+    !line.accepted && fitting_terms(line).1 == 0
+}
+
+/// The protected line's words, its keyword shadow and the term ranges that still fit it.
+fn keep_words(row: &mut Insert, line: &LiveLine) -> Result<(), CoreError> {
+    let (kept, _) = fitting_terms(line);
+    set(row, "text", json!(line.text));
+    set(row, "text_norm", json!(shadow(&line.text)));
+    set(
+        row,
+        "corrections",
+        json!(serde_json::to_string(&kept).map_err(internal)?),
+    );
+    Ok(())
+}
+
 fn check_links(result: &ArchiveResult, rows: &[Insert], links: &[Link]) -> Result<(), CoreError> {
     let split: HashSet<_> = links
         .iter()
@@ -258,7 +278,7 @@ fn reconcile(
     let mut moved = HashMap::<usize, &str>::new();
     let mut edited = HashSet::new();
     for line in &old {
-        let protected = line.moved || !line.corrections.is_empty();
+        let protected = line.moved || !line.corrections.is_empty() || line.accepted;
         let stable = if protected {
             Some(edit_target(result, line)?)
         } else {
@@ -278,18 +298,13 @@ fn reconcile(
             if protected || !edited.contains(&index) {
                 set(&mut segments[index], "id", json!(line.id));
             }
-            if !line.corrections.is_empty() {
+            if !line.corrections.is_empty() || line.accepted {
                 let row = &mut segments[index];
-                if corrected_text(line, field(row, "text")).is_err() {
+                let check = checked(line);
+                if check && corrected_text(line, field(row, "text")).is_err() {
                     corrected_text(line, &result.segments[index].text)?;
                 }
-                set(row, "text", json!(line.text));
-                set(row, "text_norm", json!(shadow(&line.text)));
-                set(
-                    row,
-                    "corrections",
-                    json!(serde_json::to_string(&line.corrections).map_err(internal)?),
-                );
+                keep_words(row, line)?;
             }
             if line.moved {
                 moved.insert(index, &line.speaker_id);
@@ -310,18 +325,14 @@ fn reconcile(
 
     // A live edit that never reached the archive is still an input to the replacement.
     for line in &live {
-        if !line.corrections.is_empty() {
+        if !line.corrections.is_empty() || line.accepted {
             let index = edit_target(result, line)?;
             if !edited.contains(&index) {
                 let row = &mut segments[index];
-                corrected_text(line, field(row, "text"))?;
-                set(row, "text", json!(line.text));
-                set(row, "text_norm", json!(shadow(&line.text)));
-                set(
-                    row,
-                    "corrections",
-                    json!(serde_json::to_string(&line.corrections).map_err(internal)?),
-                );
+                if checked(line) {
+                    corrected_text(line, field(row, "text"))?;
+                }
+                keep_words(row, line)?;
             }
         }
     }
@@ -493,6 +504,14 @@ impl Core {
             snapshot.commit()?;
             Ok((live, old))
         })?;
+        let stale = stale_ranges(&live.1) + stale_ranges(&old.1);
+        if stale > 0 {
+            // A saved term range that no longer fits its line is skipped, not a conflict.
+            self.log(crate::object(json!({
+                "level": "warn", "module": "archive", "code": "stale_term_range",
+                "skipped": stale
+            })));
+        }
         if result.segments.is_empty() && (!live.1.is_empty() || !old.1.is_empty()) {
             return Err(internal("the archive heard none of the existing speech").into());
         }
