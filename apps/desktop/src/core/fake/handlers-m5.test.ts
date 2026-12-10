@@ -109,6 +109,7 @@ describe("fake core jobs parity", () => {
 });
 
 // X-2: Performance answers its arguments (core-metrics).
+type PerfOverview = import("../bindings").PerfOverview;
 type Overview = { calls_measured: number; roll_up_failed: boolean; tiles: { state: string; p95: number | null; calls_needed?: number }[] };
 type Tick = { stages: { ms: number; budget_ms: number; state: string }[]; number?: number | null; total_ms?: number | null; outcome?: string | null };
 
@@ -126,6 +127,32 @@ describe("fake core Performance parity", () => {
     const thin = (await fake.invoke("perf_overview", { period: "days7", call_type: "no_such_type" })) as Overview;
     expect(thin.calls_measured).toBe(0);
     expect(thin.tiles.every((t) => t.state === "not_enough_data" && t.p95 === null && (t.calls_needed ?? 0) > 0)).toBe(true);
+  });
+
+  it("emits the median, trend word, causes, stage p50/p95, 0..1 quality rates, API-key cost and the machine", async () => {
+    const fake = core();
+
+    const o = (await fake.invoke("perf_overview", { period: "days30" })) as PerfOverview;
+
+    const tile = o.tiles[0]!;
+    expect(tile.p50).toBeGreaterThan(0);
+    expect(tile.p50!).toBeLessThan(tile.p95!);
+    expect(["better", "steady", "worse"]).toContain(tile.trend_word);
+    expect(o.bottlenecks.every((b) => !!b.cause)).toBe(true);
+    expect(o.stages!.length).toBeGreaterThan(2);
+    expect(o.stages!.every((s) => s.p50_ms! <= s.p95_ms! && s.budget_ms > 0)).toBe(true);
+    expect(o.quality!.length).toBeGreaterThan(0);
+    expect(o.quality!.every((q) => q.rate === null || (q.rate >= 0 && q.rate <= 1))).toBe(true);
+    expect(o.cost_usd).toBeGreaterThan(0);
+    expect(o.machine!.chip).not.toBe("");
+
+    const last = (await fake.invoke("perf_overview", { period: "last_call" })) as PerfOverview;
+    expect(last.tiles.every((t) => t.trend.length === 0 && t.trend_word == null)).toBe(true);
+
+    const thin = (await fake.invoke("perf_overview", { period: "days7", call_type: "no_such_type" })) as PerfOverview;
+    expect(thin.tiles.every((t) => t.p50 == null && t.trend_word == null)).toBe(true);
+    expect(thin.stages!.every((s) => s.p95_ms === null)).toBe(true);
+    expect(thin.quality!.every((q) => q.rate === null)).toBe(true);
   });
 
   it("calls a stage over only above 105 % of its budget and numbers the ticks", async () => {
