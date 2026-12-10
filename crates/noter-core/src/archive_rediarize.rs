@@ -162,24 +162,27 @@ impl Core {
             return Ok(());
         }
         // @cpt-begin:cpt-noter-flow-core-postcall-regenerate:p1:inst-regen-archive
-        if self.store().read(list)?.is_none() {
-            self.store().write_with(meta(), |tx| {
-                // Every installed archive is from before this build; the newest calls go first.
-                let calls = match list(tx).map_err(internal)? {
-                    Some(calls) => calls,
-                    None => tx
-                        .prepare(
-                            "SELECT id FROM calls WHERE archive_status = 'done'
-                             ORDER BY COALESCE(ended_at, started_at) DESC, id",
-                        )
-                        .and_then(|mut q| {
-                            q.query_map([], |r| r.get::<_, String>(0))?
-                                .collect::<Result<Vec<_>, _>>()
-                        })
-                        .map_err(internal)?,
-                };
-                Ok(((), vec![save(tx, &calls).map_err(internal)?]))
-            })?;
+        // Every installed archive is from before this build; the newest calls go first.
+        let calls = self.store().read(|c| {
+            if list(c)?.is_some() {
+                return Ok(None);
+            }
+            let mut q = c.prepare(
+                "SELECT id FROM calls WHERE archive_status = 'done'
+                 ORDER BY COALESCE(ended_at, started_at) DESC, id",
+            )?;
+            let rows = q.query_map([], |r| r.get::<_, String>(0))?;
+            Ok(Some(rows.collect::<Result<Vec<_>, _>>()?))
+        })?;
+        if let Some(calls) = calls {
+            // The job's own state, not a change of the user's data: no change row.
+            self.store().insert_batch(vec![Insert {
+                table: "settings",
+                values: vec![
+                    ("key", json!(KEY)),
+                    ("value", json!(json!(calls).to_string())),
+                ],
+            }])?;
         }
         self.rediarize_next()
         // @cpt-end:cpt-noter-flow-core-postcall-regenerate:p1:inst-regen-archive
