@@ -19,6 +19,8 @@ import type { CallRow, CallTypeInfo, CallPageTab } from "../../core/bindings";
 import { archiveRerunKey, menuActs, readCall, saveTitle } from "./actions";
 import { review, reviewAll } from "../items/actions";
 import { focusNext } from "../items/ActionItemRow";
+import { callRoute } from "../performance/call-model";
+import { navigate } from "../shell/navigate";
 import { useExtras } from "./cache";
 import { useExport } from "./ExportSheet";
 import { deleteAudio, revealExport } from "./share-actions";
@@ -106,7 +108,7 @@ export async function rerunArchive(bridge: Bridge, call: CallRow) {
 }
 
 /** The ⋯ menu's items for a call (the later items join with their features). */
-export function moreItems(call: CallRow, types: CallTypeInfo[], act: { rename: () => void; deleteAudio?: (() => void) | null; type: (id: string) => void; sensitive: () => void; finder: () => void; remove: (() => void) | null; regenerate?: () => void; rerun?: (() => void) | null }): MenuItem[] {
+export function moreItems(call: CallRow, types: CallTypeInfo[], act: { rename: () => void; deleteAudio?: (() => void) | null; type: (id: string) => void; sensitive: () => void; finder: () => void; remove: (() => void) | null; regenerate?: () => void; performance?: () => void; rerun?: (() => void) | null }): MenuItem[] {
   const sensitive = call.privacy === "sensitive";
   return [
     // @cpt-begin:cpt-noter-flow-ui-library-calls-edit:p2:inst-user-edit
@@ -117,6 +119,7 @@ export function moreItems(call: CallRow, types: CallTypeInfo[], act: { rename: (
     { divider: true },
     ...(act.regenerate ? [{ label: t("outputs.menu.regenerate"), onSelect: act.regenerate }] : []),
     ...(act.rerun === undefined ? [] : [{ label: t("callpage.archive_rerun"), disabled: act.rerun === null, onSelect: act.rerun ?? undefined }]),
+    ...(act.performance ? [{ label: t("callpage.show_performance"), onSelect: act.performance }] : []),
     { label: t("callpage.show_in_finder"), onSelect: act.finder },
     ...(act.deleteAudio ? [{ label: t("audio.delete"), onSelect: act.deleteAudio }] : []),
     { divider: true },
@@ -199,7 +202,7 @@ export function CallToolbar({ route, bridge, base, inspectorOpen, onToggleInspec
           {menu && call && (
             <Popover variant="item-menu" anchor={menu} align="end" label={t("callpage.more")} onClose={() => setMenu(null)}>
               <Menu
-                items={moreItems(call, types, { ...menuActs(bridge, call, () => setRenaming(true)), regenerate: () => openRegenerate(["summary", "decisions", "action_items", "open_questions"]), deleteAudio: audioKept ? () => void deleteAudio(bridge, at.callId) : null, rerun })}
+                items={moreItems(call, types, { ...menuActs(bridge, call, () => setRenaming(true)), performance: () => navigate(callRoute(call.id)), regenerate: () => openRegenerate(["summary", "decisions", "action_items", "open_questions"]), deleteAudio: audioKept ? () => void deleteAudio(bridge, at.callId) : null, rerun })}
                 onClose={() => setMenu(null)}
               />
             </Popover>

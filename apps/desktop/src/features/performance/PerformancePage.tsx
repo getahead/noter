@@ -6,7 +6,10 @@ import type { BottleneckCause, BudgetLevelState, TrendWord } from "../../core/bi
 import type { MsgKey } from "../../i18n/en";
 import { locale, t } from "../../i18n/format";
 import { InlineBanner } from "../../ui/feedback/inline-banner";
+import { Link } from "../../ui/primitives/link";
 import { PushButton } from "../../ui/primitives/push-button";
+import { navigate } from "../shell/navigate";
+import { callRoute } from "./call-model";
 import { clearStage, loadOverview, performanceState, pickMetric, pickStage, usePerformance } from "./actions";
 import { StageTimeline } from "./StageTimeline";
 import { rateText, stageLabelKey, scopeStatus, tileStatus, visibleBottlenecks } from "./model";
@@ -79,6 +82,9 @@ export function PerformancePage() {
               <span>{t(b.over > 0 ? "perf.state.over" : "perf.state.near")}</span>{" "}
               <span>{b.cause ? t(CAUSE[b.cause]) : b.component}</span>
               <button type="button" aria-pressed={s.stage === b.stage} onClick={() => pickStage(b.stage)}>{t("perf.bottleneck_line", { component: b.component, stage: stageLabelKey(b.stage) ? t(stageLabelKey(b.stage)!) : b.stage, over: b.over, near: b.near })}</button>
+              {b.example_calls.map((c) => (
+                <Link key={c.id} label={c.title} onAction={() => navigate(callRoute(c.id))} />
+              ))}
             </li>
           ))}
         </ul>
