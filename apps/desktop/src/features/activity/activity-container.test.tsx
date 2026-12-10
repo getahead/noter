@@ -4,6 +4,7 @@ import type { ChangeRow, ProposalRow } from "../../core/bindings";
 import { FakeCore } from "../../core/fake/fake-core";
 import { rendered } from "../../ui/testing";
 import { resetUndo, useUndo } from "../history/undo";
+import { slots as itemSlots } from "../items/slots";
 import { ActivityPage } from "./ActivityPage";
 import type { ActivityViewProps } from "./ActivityPage";
 import { ProposalRow as Row, type ProposalRowProps } from "./ProposalRow";
@@ -79,8 +80,8 @@ describe("ActivityPage handlers (cpt-noter-flow-ui-activity-decide)", () => {
 
 describe("ActivityPage view handlers", () => {
   const row = { id: "c1", at: 1, actor: { type: "you" }, entity: { id: "itm_1", kind: "item", label: "x" }, field: null, before: null, after: null, summary: "s", evidence: [], batch_id: null, batch_size: 1, status: "applied", undoable: true, redoable: false } as unknown as ChangeRow;
-  it("filter, export, retry and reverse reach their owners", async () => {
-    const { view, setFilter } = await page();
+  it("filter, export, retry, reverse, Open and Close reach their owners", async () => {
+    const { fake, view, setFilter } = await page();
     view.onFilter("jobs");
     expect(setFilter).toHaveBeenCalledWith("jobs");
     view.onExport();
@@ -89,6 +90,15 @@ describe("ActivityPage view handlers", () => {
     view.onReverse(row, "undo");
     await settled();
     expect(useUndo()).not.toBeUndefined();
+    itemSlots.inspect = vi.fn();
+    view.onOpen!(row);
+    expect(itemSlots.inspect).toHaveBeenCalledWith(bridge, "itm_1");
+    view.onCloseKept!();
+    view.onRetryJob!({ id: "r", job_id: Object.keys(fake.world.jobs.jobs)[0] ? fake.world.jobs.jobs[0]!.id : "j" } as never);
+    view.onOpenSettings!();
+    await settled();
+    expect(bridge.store.getState().commands["window:navigate"]).toBeDefined();
+    expect(bridge.store.getState().commands["jobs:run"]).toBeDefined();
   });
 });
 

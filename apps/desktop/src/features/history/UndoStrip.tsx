@@ -48,6 +48,7 @@ export function UndoStrip({ bridge }: { bridge: Bridge }) {
         <div className="np-undo__msg">{entry.message}</div>
         {entry.context && <div className="np-undo__ctx">{entry.context}</div>}
       </div>
+      {entry.show && <PushButton label={t("activity.show")} size="small" variant="quiet" onAction={entry.show} />}
       <PushButton label={label} size="small" loading={entry.phase === "WORKING"} onAction={() => void runUndo(bridge)} />
       <IconButton icon="x" label={t("undo.dismiss")} size="inline" onAction={dismissUndo} />
     </div>

@@ -1,6 +1,6 @@
 // change-row (prototype C.changeRow): one change of the log with its time, actor, description and the actions that
 // call the core by the row's change or batch id. No batch members: the contract carries none.
-import { useState, type KeyboardEvent } from "react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 import type { ChangeRow as Change, UiPrefs } from "../../core/bindings";
 import { clock, t } from "../../i18n/format";
 import { DiffView } from "../../ui/diff/DiffView";
@@ -18,10 +18,14 @@ export interface ChangeRowProps {
   tabIndex?: number;
   /** A decision made on this page: "Accepted" reads before the summary (Activity only). */
   lead?: string;
+  /** Activity's additions, none of them drawn in History: a line under the target, more actions, and what the row expands to. */
+  note?: string;
+  actionsExtra?: ReactNode;
+  children?: ReactNode;
 }
 
 // @cpt-component:cpt-noter-component-ui-change-row:p1
-export function ChangeRow({ row, prefs, busy, onReverse, tabIndex = -1, lead }: ChangeRowProps) {
+export function ChangeRow({ row, prefs, busy, onReverse, tabIndex = -1, lead, note, actionsExtra, children }: ChangeRowProps) {
   // @cpt-begin:cpt-noter-flow-ui-history-undo-read:p1:inst-diff
   const [diff, setDiff] = useState(false);
   // @cpt-end:cpt-noter-flow-ui-history-undo-read:p1:inst-diff
@@ -56,10 +60,12 @@ export function ChangeRow({ row, prefs, busy, onReverse, tabIndex = -1, lead }: 
           {row.batch_size > 1 && <Badge text={t("history.batch", { count: row.batch_size })} kind="kind" tone="neutral" />}
           {/* @cpt-end:cpt-noter-flow-ui-history-undo-read:p1:inst-batch */}
         </div>
-        <div className="pc-chg__meta">{meta}</div>
+        <div className="pc-chg__meta">{[meta, note].filter(Boolean).join(" · ")}</div>
         {diff && canDiff && <DiffView before={row.before!} after={row.after!} />}
+        {children}
       </div>
       <div className="pc-chg__actions">
+        {actionsExtra}
         {canDiff && <PushButton label={t(diff ? "history.hide_diff" : "history.diff")} size="small" variant="quiet" onAction={() => setDiff(!diff)} />}
         {canRedo ? <PushButton label={t("undo.redo")} size="small" loading={busy} onAction={() => onReverse(row, "redo")} /> : canUndo && <PushButton label={t("undo.undo")} size="small" loading={busy} onAction={() => onReverse(row, "undo")} />}
       </div>

@@ -100,6 +100,17 @@ describe("runUndo (cpt-noter-flow-ui-history-undo-reverse)", () => {
     expect(peek()).toMatchObject({ phase: "PARTIAL", message: "Undone 35 of 37 · 2 kept because you edited them later" });
   });
 
+  it("a partial result hands the kept change ids to Show; a full one offers no Show", async () => {
+    const onPartial = vi.fn();
+    holdUndo({ target: change, message: "x", onPartial });
+    await runUndo(bridgeFor(() => ({ status: "ok", data: { undone: 35, skipped_edited_later: 2, skipped_change_ids: ["chg_a", "chg_b"] } })));
+    peek()!.show!();
+    expect(onPartial).toHaveBeenCalledWith(["chg_a", "chg_b"]);
+    holdUndo({ target: change, message: "y", onPartial });
+    await runUndo(bridgeFor(ok(37)));
+    expect(peek()!.show).toBeUndefined();
+  });
+
   it("a failure keeps the strip, names the error and shows no success message", async () => {
     holdUndo({ target: change, message: "Renamed" });
     await runUndo(bridgeFor(() => ({ status: "error", error: { code: "edited_later" } })));

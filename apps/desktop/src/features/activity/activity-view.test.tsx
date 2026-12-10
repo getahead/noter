@@ -8,7 +8,7 @@ vi.mock("../../ui/dialogs/host", () => ({ useSheet: () => ({ open: vi.fn() }) })
 
 const prefs: UiPrefs = { time_format: "h24", first_weekday: 1, time_zone: "UTC" };
 const NOW = Date.UTC(2026, 11, 9, 12);
-const change = { id: "c1", at: NOW - 1000, actor: { type: "you" }, entity: { id: "i1", kind: "item", label: "Item" }, field: "title", before: "a", after: "b", summary: "Renamed", batch_id: null, batch_size: 1, status: "applied", undoable: true, redoable: false } as ChangeRow;
+const change = { id: "c1", at: NOW - 1000, actor: { type: "you" }, entity: { id: "i1", kind: "item", label: "Item" }, field: "title", before: "a", after: "b", summary: "Renamed", evidence: [], batch_id: null, batch_size: 1, status: "applied", undoable: true, redoable: false } as unknown as ChangeRow;
 const proposal = { id: "p1", title: "Apply term “ostor”", reason: "heard 14 times", count: 21 } as ProposalRow;
 const run = { id: "r1", name: "Evidence check" } as never;
 const props = (o: Partial<ActivityViewProps> = {}): ActivityViewProps => ({
@@ -48,6 +48,38 @@ describe("ActivityView (cpt-noter-flow-ui-activity-browse)", () => {
     expect(html({ sections: { failures: [], proposals: [], changes: [decided] }, lead })).toContain("Accepted: Apply term “ostor”");
     expect(html({ sections: { failures: [], proposals: [], changes: [{ ...decided, summary: "Accepted 3 items" }] }, lead })).not.toContain("Accepted: Accepted");
     expect(html({ sections: { failures: [], proposals: [], changes: [change] }, lead })).not.toContain("Accepted:");
+  });
+  it("a partial undo's Show opens the kept edits with Close; undone rows say who undid them; closures offer Open", () => {
+    const kept = { ...change, id: "k1", after: "Later edit to span 5.", entity: { id: "seg5", kind: "segment", label: "span 5" } } as ChangeRow;
+    const out = html({ kept: [kept] });
+    expect(out).toContain("Kept because you edited them later · 1");
+    expect(out).toContain("Later edit to span 5.");
+    expect(out).toContain("Close");
+    expect(html()).not.toContain("Kept because");
+    const undone = { ...change, status: "undone", redoable: true } as ChangeRow;
+    expect(html({ sections: { failures: [], proposals: [], changes: [undone] } })).toContain("Undone by you");
+    const closure = { ...change, entity: { id: "i1", kind: "item", label: "10k" }, evidence: [{ closed_item: true }] } as unknown as ChangeRow;
+    expect(html({ sections: { failures: [], proposals: [], changes: [closure] }, onOpen: vi.fn() })).toContain("Open");
+    expect(html({ sections: { failures: [], proposals: [], changes: [closure] } })).not.toContain(">Open<");
+  });
+  it("a batch row offers Show N changes", () => {
+    const batch = { ...change, batch_id: "bat_1", batch_size: 37 } as ChangeRow;
+    expect(html({ sections: { failures: [], proposals: [], changes: [batch] }, bridge: {} as never })).toContain("Show 37 changes");
+  });
+  it("a failed job shows its reason with Try Again and Open Settings, and keeps it with Running… while it runs", () => {
+    const failed = { id: "r1", job_id: "j1", name: "Evidence collection", error: "tracker_unreachable" } as never;
+    const sections = { failures: [failed], proposals: [], changes: [] };
+    const out = html({ sections, onRetryJob: vi.fn(), onOpenSettings: vi.fn() });
+    expect(out).toContain("Evidence collection failed: Jira not reachable");
+    expect(out).toContain("Try Again");
+    expect(out).toContain("Open Settings");
+    const going = html({ sections, running: new Set(["j1"]), onRetryJob: vi.fn(), onOpenSettings: vi.fn() });
+    expect(going).toContain("Evidence collection failed: Jira not reachable");
+    expect(going).toContain("Running…");
+    expect(going).not.toContain("Try Again");
+    const p = props({ sections, onRetryJob: vi.fn(), onOpenSettings: vi.fn() });
+    (find(rendered(ActivityView, p), (x) => x.label === "Try Again").props.onAction as () => void)();
+    expect(p.onRetryJob).toHaveBeenCalledWith(failed);
   });
   it("empty, filtered and loading states each have their own text", () => {
     const none = { failures: [], proposals: [], changes: [] };

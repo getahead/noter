@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActivityView, ChangeRow, JobRunRow, ProposalRow } from "../../core/bindings";
-import { activityState, actorOf, sectionsOf } from "./activity";
+import { activityState, actorOf, failureReason, runningJobs, sectionsOf } from "./activity";
 import { createBridge } from "../../app/bridge/bridge";
 import { FakeCore } from "../../core/fake/fake-core";
 import { decide, loadActivity, readCurrent, readTerm, saveRule } from "./actions";
@@ -90,5 +90,17 @@ describe("proposal commands", () => {
     expect(await readCurrent(bridge, item)).toEqual(expect.any(String));
     expect(await readCurrent(bridge, fake.world.proposals.find((p) => p.target.kind !== "item")!)).toBeNull();
     bridge.close();
+  });
+});
+
+describe("failed jobs", () => {
+  it("names the tracker failure and keeps any other code general", () => {
+    expect(failureReason("tracker_unreachable")).toBe("activity.reason.tracker_unreachable");
+    expect(failureReason("internal")).toBe("activity.reason.other");
+    expect(failureReason(null)).toBe("activity.reason.other");
+  });
+  it("a job is running while a run of it is unfinished or was just started here", () => {
+    const r = (job_id: string, status: string) => ({ job_id, status }) as JobRunRow;
+    expect([...runningJobs({ a: r("j1", "running"), b: r("j2", "succeeded"), c: r("j3", "paused") }, new Set(["j9"]))].sort()).toEqual(["j1", "j3", "j9"]);
   });
 });
