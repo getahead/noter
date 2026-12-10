@@ -456,7 +456,7 @@ async fn a_rejection_and_a_dismissal_each_log_one_decision_row_at_decision_time(
 }
 
 #[tokio::test]
-async fn accepted_rows_are_decisions_and_proposals_never_are() {
+async fn an_acceptance_logs_one_decision_row_at_decision_time_and_waiting_rows_never_count() {
     let dir = tempfile::tempdir().unwrap();
     let (core, _) = open(dir.path());
     seed(&core);
@@ -468,13 +468,20 @@ async fn accepted_rows_are_decisions_and_proposals_never_are() {
     decide(&core, "chg_t1", rev.0, ProposalDecision::Accept)
         .await
         .unwrap();
-    let mut ids: Vec<_> = history(&core, true, None)
+    // One row for the decision, dated now; the three applied rows keep the proposal's own day.
+    let decisions = history(&core, true, None).await;
+    assert_eq!(decisions.len(), 1);
+    let row = &decisions[0];
+    assert!(row.summary.starts_with("Accepted: "), "{}", row.summary);
+    assert_eq!(
+        (row.actor.clone(), row.status, row.undoable),
+        (Actor::You, ChangeStatus::Applied, false)
+    );
+    assert!(row.at.0 > NOW - 10_000 + 4);
+    assert!(history(&core, false, Some("bat_term"))
         .await
         .iter()
-        .map(|r| r.id.as_str().to_string())
-        .collect();
-    ids.sort();
-    assert_eq!(ids, ["chg_t1", "chg_t2", "chg_t3"]);
+        .all(|r| r.id != row.id && r.at.0 <= NOW - 10_000 + 4));
 }
 
 #[tokio::test]
@@ -489,6 +496,7 @@ async fn history_honours_the_batch_filter_alone_and_with_the_decision_filter() {
     decide(&core, "chg_t1", rev.0, ProposalDecision::Accept)
         .await
         .unwrap();
-    assert_eq!(history(&core, true, Some("bat_term")).await.len(), 3);
-    assert!(history(&core, true, Some("bat_single")).await.is_empty());
+    // The decision row belongs to no batch; the batch's own rows are not decisions.
+    assert!(history(&core, true, Some("bat_term")).await.is_empty());
+    assert_eq!(history(&core, false, Some("bat_term")).await.len(), 3);
 }

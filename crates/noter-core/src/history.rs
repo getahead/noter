@@ -480,11 +480,11 @@ fn filter_of(args: &HistoryListArgs) -> (String, Vec<Sql>) {
         clauses.push("c.batch_id = ?".into());
         binds.push(Sql::Text(batch.as_str().to_string()));
     }
-    // A decision is the row logged when a proposal was rejected or dismissed, or a row a proposal
-    // became when accepted: read from the change record, never from the summary.
+    // A decision is the row logged when a proposal was accepted, rejected or dismissed: read from
+    // the change record, never from the summary.
     if args.proposal_decisions {
         clauses.push(format!(
-            "(c.reason = '{}' OR (c.proposal_kind IS NOT NULL AND c.status IN ('applied', 'undone')))",
+            "c.reason = '{}'",
             crate::proposals::DECISION_REASON
         ));
     }

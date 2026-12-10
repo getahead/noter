@@ -21,6 +21,26 @@ type Db<T> = noter_db::rusqlite::Result<T>;
 
 const DEFAULT_PAGE: u32 = 100;
 
+/// The user's decision row: dated when the store writes it, never undoable, no batch.
+fn decision_row(
+    core: &Core,
+    ctx: &CommandCtx,
+    verb: &str,
+    row: &ProposalRow,
+) -> (noter_db::ChangeMeta, noter_db::Logged) {
+    let mut meta = core.change_meta(ctx, format!("{verb}: {}", row.title), DECISION_REASON);
+    meta.undoable = false;
+    let logged = noter_db::Logged {
+        entity_type: crate::history::entity_column(row.target.kind),
+        entity_id: row.target.id.clone(),
+        field: None,
+        before: None,
+        after: None,
+        delta: None,
+    };
+    (meta, logged)
+}
+
 /// The change reason that marks a row as a proposal decision (`HistoryListArgs.proposal_decisions`).
 pub(crate) const DECISION_REASON: &str = "proposal_decision";
 const MAX_PAGE: u32 = 500;
@@ -462,6 +482,7 @@ impl Core {
                     row.target.id.clone(),
                 )
             });
+            let (decision_meta, decision) = decision_row(self, ctx, "Accepted", &row);
             let reversed = self
                 .store()
                 .reverse_with(
@@ -483,6 +504,9 @@ impl Core {
                             )?;
                             log_change(tx, &meta, &logged)?;
                         }
+                        // The decision is its own row, dated now: the applied rows keep the
+                        // proposal's day.
+                        log_change(tx, &decision_meta, &decision)?;
                         Ok(())
                     },
                 )
@@ -505,18 +529,8 @@ impl Core {
         } else {
             // @cpt-begin:cpt-noter-flow-core-evidence-proposals-decide:p1:inst-apply-reject
             // The user's decision is its own row, dated now, whatever day the proposal came on.
-            let mut meta =
-                self.change_meta(ctx, format!("Rejected: {}", row.title), DECISION_REASON);
-            meta.undoable = false;
-            let logged = noter_db::Logged {
-                entity_type: crate::history::entity_column(row.target.kind),
-                entity_id: row.target.id.clone(),
-                field: None,
-                before: None,
-                after: None,
-                delta: None,
-            };
-            self.store().reject_proposed(handle, Some((meta, logged)))?;
+            let log = decision_row(self, ctx, "Rejected", &row);
+            self.store().reject_proposed(handle, Some(log))?;
             // @cpt-end:cpt-noter-flow-core-evidence-proposals-decide:p1:inst-apply-reject
             (ChangeStatus::Rejected, 0)
         };
