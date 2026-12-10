@@ -472,3 +472,78 @@ async fn accepting_a_close_proposal_closes_the_item_with_its_evidence_and_undo_r
     .unwrap();
     assert_eq!(status(&core), "open");
 }
+
+#[tokio::test]
+async fn an_evidence_closed_item_reads_its_closing_evidence_until_it_is_reopened() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, _) = open(dir.path());
+    seed(&core, "accepted", "open");
+    let mut pr = merged_pr(NOW - 1_000, true, Some("VSTOR-1"));
+    pr.summary = "PR #448 merged on 14 Oct".into();
+    let CloseOutcome::Closed { evidence_id, .. } =
+        core.close_on_evidence("itm_1", Rev(3), pr, run()).unwrap()
+    else {
+        panic!("a linked default-branch merge closes the item");
+    };
+    let closing = EvidenceView {
+        id: evidence_id,
+        source: EvidenceSource::Github,
+        reference: "https://example.test/pr/448".into(),
+        url: Some("https://example.test/pr/448".into()),
+        span: None,
+        summary: "PR #448 merged on 14 Oct".into(),
+        confidence: ConfidenceLevel::High,
+        dated_at: TimestampMs(NOW - 1_000),
+        collected_at: TimestampMs(NOW),
+        closed_item: true,
+    };
+    let item_id = ItemIdArgs {
+        item_id: ItemId::new("itm_1"),
+    };
+
+    let detail = core
+        .item_get(&main_window(), item_id.clone())
+        .await
+        .unwrap();
+    assert_eq!(detail.item.status, ItemStatus::ClosedByEvidence);
+    assert_eq!(detail.item.closed_by.as_ref(), Some(&closing));
+    // The inspector shows the closing evidence from `closed_by`; the list keeps the call spans.
+    assert!(
+        detail.evidence.iter().all(|e| !e.closed_item),
+        "{:?}",
+        detail.evidence
+    );
+
+    let listed = core
+        .items_list(
+            &main_window(),
+            ItemsListArgs {
+                filter: ItemFilter::default(),
+                page: PageRequest {
+                    cursor: None,
+                    limit: None,
+                },
+            },
+        )
+        .await
+        .unwrap()
+        .rows;
+    let row = listed.iter().find(|i| i.id.as_str() == "itm_1").unwrap();
+    assert_eq!(row.closed_by.as_ref(), Some(&closing));
+
+    core.item_reopen(
+        &main_window(),
+        ItemReopenArgs {
+            item_id: ItemId::new("itm_1"),
+            rev: detail.item.rev,
+        },
+    )
+    .await
+    .unwrap();
+    let reopened = core.item_get(&main_window(), item_id).await.unwrap();
+    assert_eq!(reopened.item.status, ItemStatus::Open);
+    assert_eq!(
+        reopened.item.closed_by, None,
+        "a reopened item points at nothing"
+    );
+}

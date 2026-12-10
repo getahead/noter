@@ -14,6 +14,7 @@ use noter_protocol::*;
 use serde::Serialize;
 use serde_json::{json, Value};
 
+use crate::evidence::{evidence_view, EVIDENCE_COLUMNS};
 use crate::library::{cursor_of, day_number, lang_code, lang_of, parse_cursor, word, Where};
 use crate::settings::invalid;
 use crate::transcript::segments_of;
@@ -45,12 +46,15 @@ struct Stored {
     done_at: Option<i64>,
     carried_from: Option<String>,
     topic: Option<(String, String)>,
+    /// The evidence row that closed the item, until it is reopened.
+    closed_by: Option<String>,
 }
 
 const COLUMNS: &str = "i.id, i.rev, i.call_id, c.title, c.started_at, c.call_type, i.kind, i.text, i.lang,
     i.generated_text, i.owner_person_id, i.due_date, i.status, i.review_state, i.created_by,
     i.is_engineering, i.linked_issue_key, i.handoff_target, i.handoff_cwd, i.handed_off_at, i.done_at,
-    i.carried_from_call_id, i.topic_id, (SELECT name FROM topics WHERE id = i.topic_id)";
+    i.carried_from_call_id, i.topic_id, (SELECT name FROM topics WHERE id = i.topic_id),
+    i.closed_by_evidence_id";
 
 fn stored(r: &Row<'_>) -> noter_db::rusqlite::Result<Stored> {
     Ok(Stored {
@@ -85,6 +89,7 @@ fn stored(r: &Row<'_>) -> noter_db::rusqlite::Result<Stored> {
             (Some(id), Some(name)) => Some((id, name)),
             _ => None,
         },
+        closed_by: r.get(24)?,
     })
 }
 
@@ -159,14 +164,34 @@ fn assemble(c: &Connection, s: Stored) -> Db<ItemView> {
         .transpose()?
         .flatten();
     let spans = spans_of(c, &s.id)?;
-    assemble_with(s, owner, carried_from, spans)
+    let closed_by = s
+        .closed_by
+        .as_deref()
+        .map(|id| closing_evidence(c, id))
+        .transpose()?
+        .flatten();
+    assemble_with(s, owner, carried_from, spans, closed_by)
 }
+
+/// The evidence row an item's `closed_by_evidence_id` points at; a pointer left without its row
+/// reads as no closing evidence.
+// @cpt-begin:cpt-noter-flow-core-evidence-proposals-undo:p1:inst-undo-reopen-call
+fn closing_evidence(c: &Connection, evidence_id: &str) -> Db<Option<EvidenceView>> {
+    c.query_row(
+        &format!("SELECT {EVIDENCE_COLUMNS} FROM evidence e WHERE e.id = ?1"),
+        [evidence_id],
+        evidence_view,
+    )
+    .optional()
+}
+// @cpt-end:cpt-noter-flow-core-evidence-proposals-undo:p1:inst-undo-reopen-call
 
 fn assemble_with(
     s: Stored,
     owner: Option<PersonChip>,
     carried_from: Option<CallRef>,
     spans: Vec<TimeSpan>,
+    closed_by: Option<EvidenceView>,
 ) -> Db<ItemView> {
     let kind: ItemKind = word(s.kind.clone())?;
     let status: ItemStatus = word(s.status.clone())?;
@@ -205,7 +230,7 @@ fn assemble_with(
         is_engineering: s.engineering,
         linked_issue: s.issue,
         handoff,
-        closed_by: None,
+        closed_by,
         done_at: s.done_at.map(TimestampMs),
         owed,
         carried_from,
@@ -220,6 +245,7 @@ fn assemble_many(c: &Connection, rows: Vec<Stored>) -> Db<Vec<ItemView>> {
     let owners: BTreeSet<String> = rows.iter().filter_map(|s| s.owner.clone()).collect();
     let carried: BTreeSet<String> = rows.iter().filter_map(|s| s.carried_from.clone()).collect();
     let item_ids: Vec<String> = rows.iter().map(|s| s.id.clone()).collect();
+    let closing: BTreeSet<String> = rows.iter().filter_map(|s| s.closed_by.clone()).collect();
 
     let mut chips = HashMap::new();
     for ids in owners.iter().collect::<Vec<_>>().chunks(BATCH) {
@@ -299,6 +325,20 @@ fn assemble_many(c: &Connection, rows: Vec<Stored>) -> Db<Vec<ItemView>> {
         }
     }
 
+    let mut closed_by = HashMap::new();
+    for ids in closing.iter().collect::<Vec<_>>().chunks(BATCH) {
+        let marks = crate::util::marks(ids.len());
+        for row in c
+            .prepare(&format!(
+                "SELECT {EVIDENCE_COLUMNS} FROM evidence e WHERE e.id IN ({marks})"
+            ))?
+            .query_map(params_from_iter(ids.iter()), evidence_view)?
+        {
+            let evidence = row?;
+            closed_by.insert(evidence.id.as_str().to_string(), evidence);
+        }
+    }
+
     rows.into_iter()
         .map(|s| {
             let owner = s.owner.as_ref().map(|id| {
@@ -315,7 +355,11 @@ fn assemble_many(c: &Connection, rows: Vec<Stored>) -> Db<Vec<ItemView>> {
                 .as_ref()
                 .and_then(|id| carried_refs.get(id).cloned());
             let item_spans = spans.remove(&s.id).unwrap_or_default();
-            assemble_with(s, owner, carried_from, item_spans)
+            let closing = s
+                .closed_by
+                .as_ref()
+                .and_then(|id| closed_by.get(id).cloned());
+            assemble_with(s, owner, carried_from, item_spans, closing)
         })
         .collect()
 }
