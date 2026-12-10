@@ -238,6 +238,20 @@ fn is_clock_time(t: &str) -> bool {
 
 pub(crate) use noter_protocol::invalid;
 
+/// The section's name in words, for the change log (Activity shows the summary as written).
+fn section_label(key: &str) -> String {
+    let mut words = key.split('_');
+    let first = words.next().unwrap_or_default();
+    let mut label: String = first.chars().next().map_or_else(String::new, |c| {
+        c.to_uppercase().chain(first.chars().skip(1)).collect()
+    });
+    for w in words {
+        label.push(' ');
+        label.push_str(w);
+    }
+    label
+}
+
 /// The section's row key and its value, as stored.
 fn parts(section: &SettingsSection) -> Result<(String, Value), CoreError> {
     let tagged = serde_json::to_value(section).map_err(internal)?;
@@ -396,7 +410,11 @@ impl Core {
     ) -> Result<Rev, CoreError> {
         let (key, after) = parts(section)?;
         let before = section_of(settings, &key)?;
-        let meta = self.change_meta(ctx, format!("Changed {key} settings"), command);
+        let meta = self.change_meta(
+            ctx,
+            format!("Changed {} settings", section_label(&key)),
+            command,
+        );
         let written = self.store().write_with(meta, move |tx| {
             let current = current_rev(tx)?;
             if base_rev.is_some_and(|base| base.0 != current) {
