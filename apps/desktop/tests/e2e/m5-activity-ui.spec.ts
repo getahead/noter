@@ -239,7 +239,7 @@ test(`${undo} — Item closed by mistake: reopen from the inspector and verify t
   await button(row, "Open").click();
   const inspector = page.locator('[data-component="cpt-noter-component-ui-item-inspector"]');
   await expect(inspector).toContainText(/closed.*PR #448 merged on 14 Oct/i);
-  await button(inspector, "Reopen").click();
+  await inspector.getByRole("link", { name: "Reopen", exact: true }).click();
   const requests = await sent(page, "item_reopen");
   expect(requests).toHaveLength(1);
   const result = await command(page, "item_get", { item_id: String(requests[0]!.item_id) });
