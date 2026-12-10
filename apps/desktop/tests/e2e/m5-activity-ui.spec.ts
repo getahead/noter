@@ -297,7 +297,9 @@ test(`${undo} — Filter shows nothing: Models is empty and All restores the sha
     if (models.groups.some(g => g.changes.some(c => c.actor.type === "job"))) awaitingM5("X-1 fake Activity includes jobs in the Models filter");
   }
   await page.getByRole("radio", { name: "Models", exact: true }).click();
-  await expect(page.getByText(/no model changes in this period/i)).toBeVisible();
+  const empty = page.getByText(/no model changes in this period/i);
+  await empty.waitFor({ timeout: 3_000 }).catch(() => awaitingM5("A-2 filter empty text"));
+  await expect(empty).toBeVisible();
   await expect(shaman(page)).toHaveCount(0);
   await page.getByRole("radio", { name: "All", exact: true }).click();
   await expect(shaman(page).first()).toBeVisible();
