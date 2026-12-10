@@ -110,6 +110,7 @@ fn quantile(values: &[f64], q: f64) -> Option<f64> {
 }
 
 /// Strictly above the thresholds, as the budget state requires (default 105 % and 90 %).
+// @cpt-state:cpt-noter-state-core-metrics-performance-budget:p1
 // @cpt-begin:cpt-noter-state-core-metrics-performance-budget:p1:inst-state-ok
 // @cpt-begin:cpt-noter-state-core-metrics-performance-budget:p1:inst-state-near
 // @cpt-begin:cpt-noter-state-core-metrics-performance-budget:p1:inst-state-over
@@ -240,6 +241,7 @@ struct Assembled {
     measured: u32,
 }
 
+// @cpt-algo:cpt-noter-algo-core-metrics-performance-overview:p1
 // @cpt-begin:cpt-noter-algo-core-metrics-performance-overview:p1:inst-overview-tiles
 // @cpt-begin:cpt-noter-algo-core-metrics-performance-overview:p1:inst-overview-missing
 // @cpt-begin:cpt-noter-algo-core-metrics-performance-overview:p1:inst-overview-budgets
@@ -541,7 +543,6 @@ impl Core {
     }
 
     // @cpt-flow:cpt-noter-flow-core-metrics-performance-overview:p1
-    // @cpt-dod:cpt-noter-dod-core-metrics-performance-read:p1
     pub(crate) fn perf_overview_of(
         &self,
         args: PerfOverviewArgs,
@@ -555,6 +556,7 @@ impl Core {
         // @cpt-end:cpt-noter-flow-core-metrics-performance-overview:p1:inst-overview-retry
         // @cpt-end:cpt-noter-flow-core-metrics-performance-overview:p1:inst-overview-return
         // @cpt-end:cpt-noter-flow-core-metrics-performance-overview:p1:inst-overview-build
+        // @cpt-end:cpt-noter-flow-core-metrics-performance-overview:p1:inst-overview-call
     }
 
     // @cpt-flow:cpt-noter-flow-core-metrics-performance-call:p1
@@ -606,6 +608,7 @@ impl Core {
             Ok((call, obs, usage, cards))
         })?;
         // @cpt-end:cpt-noter-flow-core-metrics-performance-call:p1:inst-call-read
+        // @cpt-end:cpt-noter-flow-core-metrics-performance-call:p1:inst-call-request
         let Some((call, ended_at)) = call else {
             return Err(CoreError::new(ErrorCode::NotFound, "no such call"));
         };
@@ -748,7 +751,6 @@ impl Core {
     // @cpt-end:cpt-noter-algo-core-metrics-performance-overview:p1:inst-overview-quantiles
 
     // @cpt-flow:cpt-noter-flow-core-metrics-performance-brief:p1
-    // @cpt-dod:cpt-noter-dod-core-metrics-performance-brief-tests:p1
     pub(crate) async fn perf_brief_of(&self, args: BriefArgs) -> Result<BriefResult, CoreError> {
         // @cpt-begin:cpt-noter-flow-core-metrics-performance-brief:p1:inst-brief-call
         // @cpt-begin:cpt-noter-flow-core-metrics-performance-brief:p1:inst-brief-build
@@ -835,6 +837,7 @@ impl Core {
 }
 
 /// The improvement brief: a mini-PRD grounded in the measured misses, never a model run.
+// @cpt-algo:cpt-noter-algo-core-metrics-performance-brief:p1
 // @cpt-begin:cpt-noter-algo-core-metrics-performance-brief:p1:inst-build-scope
 // @cpt-begin:cpt-noter-algo-core-metrics-performance-brief:p1:inst-build-metrics
 // @cpt-begin:cpt-noter-algo-core-metrics-performance-brief:p1:inst-build-values
