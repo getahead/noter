@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { CoreError } from "../../src/core/bindings";
-import { exercised, isFake } from "../support/core";
+import { exercised } from "../support/core";
 import { ok, pending, refused } from "../support/results";
 import { openScenario, type Scenario } from "../support/scenario";
 
@@ -133,8 +133,7 @@ describe("Maintenance jobs (M-8)", () => {
     expect(code(refused(await settings.jobRunNow({ job_id: "job_missing" })))).toBe("not_found");
   });
 
-  // The fake world lists only some job kinds; this one is the real core's check.
-  it.skipIf(isFake)("lists the nightly jobs of recovery, retention and updates and refuses to run one that is switched off", async () => {
+  it("lists the nightly jobs of recovery, retention and updates and refuses to run one that is switched off", async () => {
     const settings = s.core("settings");
     const jobs = ok(await settings.jobsList({})).jobs;
     for (const kind of ["app_update", "model_update", "integrity_check", "backup", "retention"]) {
