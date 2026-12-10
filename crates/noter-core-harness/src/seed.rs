@@ -785,18 +785,69 @@ pub(super) fn metric_rows(name: &str, now: i64) -> Vec<noter_db::Insert> {
             );
         }
         metric(call, "lag", "hypothesis", "engine", None, ts, 1_200.0, "ms");
-        metric(call, "lag", "confirmed", "engine", None, ts, 2_000.0, "ms");
+        // The two-call scope is sparse: no confirmed lag and no outputs-ready time yet.
+        if name != "performance-two-calls" {
+            metric(call, "lag", "confirmed", "engine", None, ts, 2_000.0, "ms");
+            metric(
+                call,
+                "outputs_ready",
+                "",
+                "claude",
+                None,
+                ts,
+                90_000.0,
+                "ms",
+            );
+        }
         metric(call, "dropout", "", "engine", None, ts, 0.0, "ms");
-        metric(
-            call,
-            "outputs_ready",
-            "",
-            "claude",
-            None,
-            ts,
-            90_000.0,
-            "ms",
-        );
+    }
+    rows
+}
+
+/// One cloud run per measured call, each with its audit row: every request that left the Mac is
+/// logged (the Cloud requests logged tile). The ids carry `nonce` because the audit log is
+/// append-only and a scenario may be applied again.
+pub(super) fn cloud_rows(name: &str, nonce: u128) -> Vec<noter_db::Insert> {
+    let calls: &[&str] = match name {
+        "performance-bottleneck" | "performance-failed-rollup" => &[
+            "call_release_planning",
+            "call_1on1_anna",
+            "call_standup_mon",
+        ],
+        "performance-two-calls" => &["call_release_planning", "call_1on1_anna"],
+        _ => return vec![],
+    };
+    let mut rows = vec![];
+    for call in calls {
+        let run = format!("run_perf_{call}_{nonce}");
+        rows.push(noter_db::Insert {
+            table: "llm_runs",
+            values: vec![
+                ("id", json!(run)),
+                ("adapter", json!("claude")),
+                ("runtime_choice", json!("claude_account")),
+                ("model", json!("claude")),
+                ("skill", json!("council-tick")),
+                ("skill_version", json!("1")),
+                ("call_id", json!(call)),
+                ("prompt_hash", json!("perf")),
+            ],
+        });
+        rows.push(noter_db::Insert {
+            table: "audit_log",
+            values: vec![
+                ("id", json!(format!("aud_perf_{call}_{nonce}"))),
+                ("ts", json!(0)),
+                ("kind", json!("run")),
+                ("what", json!("council tick")),
+                ("destination", json!("anthropic")),
+                ("runtime_choice", json!("claude_account")),
+                ("call_id", json!(call)),
+                ("llm_run_id", json!(run)),
+                ("bytes_out", json!(1)),
+                ("payload_hash", json!("perf")),
+            ],
+        });
     }
     rows
 }

@@ -3934,7 +3934,18 @@ async fn the_performance_scopes_hold_nothing_or_two_calls() {
     )
     .await;
     let two = overview(&mut r, Value::Null).await;
+    // The sparse tiles carry the labels DESIGN.md gives them.
+    let labels: Vec<String> = (two["tiles"].as_array().unwrap().iter())
+        .filter(|t| t["state"] == "not_enough_data")
+        .map(|t| t["label"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(labels, ["Confirmed text lag", "Outputs ready, cloud"]);
     assert_eq!(two["calls_measured"], 2);
+    // Last Call is the newest call, and that one is measured.
+    let last = r
+        .ok("main", "perf_overview", json!({ "period": "last_call" }))
+        .await;
+    assert_eq!(last["calls_measured"], 1, "{last}");
     assert_eq!(
         tile(&two, "answer_card")["calls_needed"],
         1,

@@ -258,7 +258,7 @@ fn shaman_batch(w: &mut FakeWorld, edited: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Release planning (the example call, yesterday), the 9 Oct 1:1 and (with `standup`) a Monday
+/// Release planning (the example call, the newest), the 9 Oct 1:1 and (with `standup`) a Monday
 /// standup: clones of Backend sync that the metrics of `performance-*` are measured on; the 1:1 and
 /// the standup are on budget on every stage.
 fn measured_calls(w: &mut FakeWorld, standup: bool) -> Result<(), String> {
@@ -279,7 +279,8 @@ fn measured_calls(w: &mut FakeWorld, standup: bool) -> Result<(), String> {
             "call_release_planning",
             "Release planning",
             "cross_team",
-            -86_400_000,
+            // The newest call (the live one starts at the clock): Last Call measures it.
+            60_000,
         ),
         (
             "call_1on1_anna",
@@ -1252,7 +1253,11 @@ impl Harness {
             .map_err(crate::internal)?;
         db.execute_batch("DELETE FROM metrics")
             .map_err(crate::internal)?;
-        let rows = seed::metric_rows(name, self.clock.now().0);
+        let mut rows = seed::metric_rows(name, self.clock.now().0);
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        rows.extend(seed::cloud_rows(name, nonce));
         if !rows.is_empty() {
             self.core.store().insert_batch(rows)?;
         }
