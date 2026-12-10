@@ -1312,7 +1312,28 @@ impl Harness {
         for p in (wanted["proposals"].as_array().into_iter().flatten())
             .filter(|p| !known_proposals.contains(&&p["id"]))
         {
-            proposed.extend(seed::proposal_rows(p));
+            // A term already in the glossary keeps its id: the proposal points at that row.
+            let mut p = p.clone();
+            if p["target"]["kind"] == "glossary" {
+                let term = p["target"]["label"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string();
+                let found = self.core.store().read(move |c| {
+                    c.query_row(
+                        "SELECT id FROM glossary WHERE lower(term) = lower(?)",
+                        [term],
+                        |r| r.get::<_, String>(0),
+                    )
+                    .ok()
+                    .map_or(Ok(None), |id| Ok(Some(id)))
+                })?;
+                if let Some(id) = found {
+                    p["target"]["id"] = json!(id);
+                    p["glossary_known"] = json!(true);
+                }
+            }
+            proposed.extend(seed::proposal_rows(&p));
         }
         // A last run the world adds is a `job_runs` row of a job the scheduler knows.
         let known_runs: Vec<&Value> = (accepted["jobs"]["jobs"].as_array().into_iter().flatten())

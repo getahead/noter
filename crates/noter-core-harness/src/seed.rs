@@ -747,8 +747,7 @@ pub(super) fn proposal_rows(p: &Value) -> Vec<noter_db::Insert> {
         .collect();
     let mut rows = vec![];
     // The label a term proposal reads comes from its glossary row.
-    // shortcut: a term already in the glossary under another id makes the insert fail, seed it once.
-    if p["target"]["kind"] == "glossary" {
+    if p["target"]["kind"] == "glossary" && p["glossary_known"] != true {
         rows.push(noter_db::Insert {
             table: "glossary",
             values: vec![
