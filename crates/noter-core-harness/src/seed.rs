@@ -797,10 +797,26 @@ pub(super) fn metric_rows(name: &str, now: i64) -> Vec<noter_db::Insert> {
                 "card_shown",
                 "",
                 "",
-                Some(id),
+                Some(id.clone()),
                 ts + n as i64 * 60_000 + 1,
                 tick[5],
                 "ms",
+            );
+            // A tick is late when its first token is over its budget (1.5 s).
+            let outcome = if tick[2] > 1_500.0 {
+                "late"
+            } else {
+                "complete"
+            };
+            metric(
+                call,
+                "tick_outcome",
+                outcome,
+                "",
+                Some(id),
+                ts + n as i64 * 60_000 + 2,
+                1.0,
+                "count",
             );
         }
         metric(call, "lag", "hypothesis", "engine", None, ts, 1_200.0, "ms");

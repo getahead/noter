@@ -696,6 +696,24 @@ pub(super) fn system_audio(rows: &[PermissionRow]) -> PermissionState {
 }
 
 /// A world's `ChangeRow` as the `changes` row the core would have written for it.
+/// The user's evidence tools (`acli`, `gh`) as a scripted Mac has them: signed in, and nothing
+/// to find, so the evidence job runs at once instead of probing the machine's own tools.
+pub(super) struct ScriptedEvidenceTools;
+
+impl noter_core::EvidenceTools for ScriptedEvidenceTools {
+    fn version(&self, _: noter_core::EvidenceTool) -> noter_core::ToolFuture<'_, Option<String>> {
+        Box::pin(async { Some("signed in".to_string()) })
+    }
+
+    fn lookup(
+        &self,
+        _: noter_core::EvidenceTool,
+        _: &str,
+    ) -> noter_core::ToolFuture<'_, Result<Vec<noter_core::Fact>, noter_core::ToolError>> {
+        Box::pin(async { Ok(vec![]) })
+    }
+}
+
 #[cfg(test)]
 mod scripted_native_tests {
     use super::*;
