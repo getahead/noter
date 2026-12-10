@@ -33,7 +33,7 @@ export function performanceHandlers(fake: Core.FakeCore): Core.Handlers {
       const change = half(t) * (t.higher_is_better ? -1 : 1);
       return change < -0.05 ? "better" : change > 0.05 ? "worse" : "steady";
     };
-    const richTiles = tiles.map((t) => ({ ...t, p50: t.p50 ?? (t.p95 === null || none ? null : Math.round(t.p95 * 0.72 * 10) / 10), trend_word: t.trend_word ?? word(t) }));
+    const richTiles = tiles.map((t) => ({ ...t, p50: t.p50 ?? (t.p95 === null || none ? null : Math.round(t.p95 * 0.72 * 10) / 10), trend_word: t.trend_word ?? word(t) })).map((t) => (a.period === "last_call" ? { ...t, trend: [], trend_word: null } : t)); // one call has no trend
     const cause: Record<string, BottleneckCause> = { signals: "slow_signals", retrieval: "slow_retrieval", first_token: "slow_first_token", full_card: "slow_full_card", merge: "slow_merge", confirmed_text: "slow_confirmed_text" };
     const bottlenecks = world.performance.bottlenecks.map((b) => ({ ...b, cause: b.cause ?? cause[b.stage] ?? "other" }));
     // [stage, p50, p95, budget] in ms: p95 over budget only for the full card, as in the Performance story.

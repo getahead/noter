@@ -146,6 +146,9 @@ describe("fake core Performance parity", () => {
     expect(o.cost_usd).toBeGreaterThan(0);
     expect(o.machine!.chip).not.toBe("");
 
+    const last = (await fake.invoke("perf_overview", { period: "last_call" })) as PerfOverview;
+    expect(last.tiles.every((t) => t.trend.length === 0 && t.trend_word == null)).toBe(true);
+
     const thin = (await fake.invoke("perf_overview", { period: "days7", call_type: "no_such_type" })) as PerfOverview;
     expect(thin.tiles.every((t) => t.p50 == null && t.trend_word == null)).toBe(true);
     expect(thin.stages!.every((s) => s.p95_ms === null)).toBe(true);
