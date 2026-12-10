@@ -11,9 +11,9 @@ import { settled } from "./freeze";
 
 const WIDTHS = { wide: 1400, medium: 1000, narrow: 700 } as const;
 
-async function activity(page: Page, width: number, seed: ActivitySeed) {
+async function activity(page: Page, width: number, seed: ActivitySeed, mutate: (w: World) => void = () => {}) {
   await page.setViewportSize({ width, height: 800 });
-  await openWindow(page, "main", { world: (w: World) => fakeActivityFixture(w as never, seed) });
+  await openWindow(page, "main", { world: (w: World) => (fakeActivityFixture(w as never, seed), mutate(w)) });
   await expect(async () => {
     await page.keyboard.press("Meta+Digit6");
     await expect(page.getByRole("heading", { name: "Activity", level: 1 })).toBeVisible({ timeout: 1000 });
@@ -66,9 +66,11 @@ test.describe("cpt-noter-component-screen-activity Activity states at wide", () 
   });
 
   test("nothing changed yet", async ({ page }) => {
-    await page.setViewportSize({ width: WIDTHS.wide, height: 800 });
-    await openWindow(page, "main", { world: (w: World) => { fakeActivityFixture(w as never, "activity-batch-37"); w.changes = []; w.proposals = []; w.jobs.jobs.forEach((j) => { j.last_run = null; }); } });
-    await page.keyboard.press("Meta+Digit6");
+    await activity(page, WIDTHS.wide, "activity-batch-37", (w) => {
+      w.changes = [];
+      w.proposals = [];
+      w.jobs.jobs.forEach((j) => { j.last_run = null; });
+    });
     await expect(page.getByText("Nothing has changed yet", { exact: true })).toBeVisible();
     await shot(page, "empty", "wide");
   });
