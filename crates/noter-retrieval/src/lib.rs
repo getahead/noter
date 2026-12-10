@@ -93,6 +93,12 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "Ask scopes name Presentation/Demo instead of Retro",
         sql: include_str!("../migrations/0008_presentation_demo_scopes.sql"),
     },
+    Migration {
+        owner: "noter-retrieval",
+        version: 9,
+        name: "index transcript writes in linear time",
+        sql: include_str!("../migrations/0009_linear_transcript_index.sql"),
+    },
 ];
 
 #[cfg(test)]
