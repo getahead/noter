@@ -1184,3 +1184,32 @@ async fn opening_reports_a_vanished_folder_and_a_launch_failure_without_losing_t
         .markdown
         .is_some());
 }
+
+#[tokio::test(start_paused = true)]
+async fn each_tick_reports_its_offset_from_the_call_start() {
+    let r = rig();
+    let start = NOW - DAY;
+    r.call("call_a", start);
+    for (tick, offset) in [("tick_1", 60_000), ("tick_2", 125_000)] {
+        r.metric(
+            "call_a",
+            start + offset,
+            "tick_stage",
+            "signals",
+            100.0,
+            Some(tick),
+        );
+    }
+    let detail = r
+        .core
+        .perf_call(
+            &main_window(),
+            CallIdArgs {
+                call_id: CallId::new("call_a"),
+            },
+        )
+        .await
+        .unwrap();
+    let at: Vec<u32> = detail.ticks.iter().map(|t| t.at_ms.0).collect();
+    assert_eq!(at, [60_000, 125_000]);
+}
