@@ -164,7 +164,7 @@ describe("fake core undo of a segment batch", () => {
 // X-2: Performance answers its arguments (core-metrics).
 type PerfOverview = import("../bindings").PerfOverview;
 type Overview = { calls_measured: number; roll_up_failed: boolean; tiles: { state: string; p95: number | null; calls_needed?: number }[] };
-type Tick = { stages: { ms: number; budget_ms: number; state: string }[]; number?: number | null; total_ms?: number | null; outcome?: string | null };
+type Tick = { stages: { stage: string; ms: number; budget_ms: number; state: string }[]; number?: number | null; total_ms?: number | null; outcome?: string | null };
 
 describe("fake core Performance parity", () => {
   it("measures the period and scope asked and says how many more calls a tile needs", async () => {
@@ -220,6 +220,25 @@ describe("fake core Performance parity", () => {
     expect(brief.markdown).toMatch(/Target: 9 s; actual p95: 9\.8 s; state: over/);
     expect(brief.markdown).toMatch(/Trend: worse/);
     expect(brief.markdown).toMatch(/## Stage confirmed_text/);
+  });
+
+  it("makes some but not all ticks late for a call over budget and none for the on-budget 1:1 call", async () => {
+    const fake = core();
+    const over = fake.world.calls[0]!;
+    fake.world.calls.push({ ...over, id: "call_1on1_anna" });
+
+    const slow = (await fake.invoke("perf_call", { call_id: over.id })) as { ticks: (Tick & { late: boolean })[] };
+    const fine = (await fake.invoke("perf_call", { call_id: "call_1on1_anna" })) as { ticks: (Tick & { late: boolean })[] };
+
+    const late = slow.ticks.filter((t) => t.late);
+    expect(late.length).toBeGreaterThan(0);
+    expect(late.length).toBeLessThan(slow.ticks.length);
+    // A tick is late when one of its stages is over budget; the same first-token numbers as the overview's stage row.
+    expect(slow.ticks.every((t) => t.late === t.stages.some((s) => s.state === "over"))).toBe(true);
+    expect(fine.ticks.length).toBeGreaterThan(0);
+    expect(fine.ticks.some((t) => t.late)).toBe(false);
+    const row = ((await fake.invoke("perf_overview", { period: "days7" })) as PerfOverview).stages!.find((s) => s.stage === "first_token")!;
+    expect(late[0]!.stages.find((s) => s.stage === "first_token")!.ms).toBe(row.p95_ms);
   });
 
   it("calls a stage over only above 105 % of its budget and numbers the ticks", async () => {

@@ -34,7 +34,7 @@ function overviewOf(world: World, a: PerfOverviewArgs): PerfOverview {
   const cause: Record<string, BottleneckCause> = { signals: "slow_signals", retrieval: "slow_retrieval", first_token: "slow_first_token", full_card: "slow_full_card", merge: "slow_merge", confirmed_text: "slow_confirmed_text" };
   const bottlenecks = world.performance.bottlenecks.map((b) => ({ ...b, cause: b.cause ?? cause[b.stage] ?? "other" }));
   // [stage, p50, p95, budget] in ms: p95 over budget only for the full card, as in the Performance story.
-  const seededStages: [string, number, number, number][] = [["signals", 150, 230, 250], ["first_token", 1300, 1900, 2000], ["full_card", 6200, 9800, 9000], ["confirmed_text", 2100, 3600, 5000]];
+  const seededStages: [string, number, number, number][] = [["signals", 150, 230, 250], ["first_token", 1700, 4400, 1500], ["full_card", 6200, 9800, 9000], ["confirmed_text", 2100, 3600, 5000]];
   const stages = world.performance.stages?.length
     ? world.performance.stages
     : seededStages.map(([stage, p50, p95, budget]) => ({ stage, p50_ms: none ? null : p50, p95_ms: none ? null : p95, budget_ms: budget, state: none ? ("not_enough_data" as const) : p95 > 1.05 * budget ? ("over" as const) : p95 > 0.9 * budget ? ("near" as const) : ("ok" as const) }));
@@ -68,9 +68,17 @@ export function performanceHandlers(fake: Core.FakeCore): Core.Handlers {
       total_ms: base.stages.reduce((sum, st) => sum + st.ms, 0),
       outcome: base.dropped ? "dropped" : base.late ? "late" : "shown",
     });
+    // The on-budget 1:1 call has no late tick; every other call has one over budget on the first token (the overview's
+    // p95 and budget for that stage) between two on-budget ticks and a dropped one.
+    const onBudget = c.id === "call_1on1_anna";
+    const late = (stages: ReturnType<typeof stage>[]) => stages.some((st) => st.state === "over");
+    const tickOf = (n: number, at_ms: number, trigger: string, stages: ReturnType<typeof stage>[], dropped = false) =>
+      tick(n, { tick_id: `tick_${n}`, llm_run_id: dropped ? null : `llm_tick_${n}`, at_ms, trigger, stages, late: late(stages), dropped });
     const ticks = [
-      tick(1, { tick_id: "tick_1", llm_run_id: "llm_tick_1", at_ms: 61_000, trigger: "question", stages: [stage("signals", 180, 250), stage("first_token", 1900, 2000), stage("full_card", 7600, 9000)], late: false, dropped: false }),
-      tick(2, { tick_id: "tick_2", llm_run_id: null, at_ms: 122_000, trigger: "topic_change", stages: [stage("signals", 240, 250)], late: false, dropped: true }),
+      tickOf(1, 61_000, "question", [stage("signals", 180, 250), stage("first_token", 1300, 1500), stage("full_card", 7600, 9000)]),
+      tickOf(2, 122_000, "topic_change", [stage("signals", 240, 250), stage("first_token", onBudget ? 1400 : 4400, 1500), stage("full_card", 8200, 9000)]),
+      tickOf(3, 183_000, "question", [stage("signals", 200, 250), stage("first_token", 1200, 1500)]),
+      tickOf(4, 244_000, "topic_change", [stage("signals", 240, 250)], true),
     ];
     return {
       call: shared.callRef(c),
