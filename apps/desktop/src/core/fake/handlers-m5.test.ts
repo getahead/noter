@@ -55,7 +55,7 @@ describe("fake core Activity and proposals parity", () => {
 
     const decisions = (await fake.invoke("history_list", { target: { type: "all" }, actor: "all", proposal_decisions: true, page })) as { rows: ChangeRow[]; total: number | null };
     const everything = (await fake.invoke("history_list", { target: { type: "all" }, actor: "all", page })) as { total: number | null };
-    expect(decisions.rows.length).toBe(second!.count + 1);
+    expect(decisions.rows.length).toBe(second!.count + 2); // the rejection, the accepted records and their Accepted row
     expect(decisions.rows.length).toBeLessThan(everything.total ?? 0);
   });
 
@@ -273,5 +273,47 @@ describe("fake core accepted term proposals", () => {
     await fake.invoke("proposal_decide", { proposal_id: proposal.id, rev: proposal.rev, decision: "reject" });
 
     expect(segment.text).toBe(text);
+  });
+});
+
+// #1476: decision rows are undoable while applied; undoing a rejection puts the proposal back, undoing an
+// acceptance undoes its batch, a second undo says already_undone and a decision cannot be redone.
+describe("fake core undo of decision rows", () => {
+  const decisionRow = (fake: FakeCore, summary: string) => fake.world.changes.find((c) => c.field === "proposal_decision" && c.summary.startsWith(summary))!;
+
+  it("puts a rejected proposal back, refreshes the counts, and refuses a second undo and a redo", async () => {
+    const fake = core();
+    const p = fake.world.proposals[0]!;
+    const waiting = fake.world.proposals.length;
+    const counts: { waiting: number }[] = [];
+    await fake.listen("proposals:counts", (c) => void counts.push(c as never));
+    await fake.invoke("proposal_decide", { proposal_id: p.id, rev: p.rev, decision: "reject" });
+    const row = decisionRow(fake, "Rejected");
+    expect(row.undoable).toBe(true);
+    expect(fake.world.proposals.length).toBe(waiting - 1);
+
+    const undone = (await fake.invoke("change_undo", { target: { type: "change", change_id: row.id } })) as { undone: number };
+
+    expect(undone.undone).toBe(1);
+    expect(fake.world.proposals.map((x) => x.id)).toContain(p.id);
+    expect(fake.world.app.proposals.waiting).toBe(waiting);
+    expect(counts.at(-1)?.waiting).toBe(waiting);
+    expect(row.status).toBe("undone");
+    await expect(fake.invoke("change_undo", { target: { type: "change", change_id: row.id } })).rejects.toMatchObject({ code: "already_undone" });
+    await expect(fake.invoke("change_redo", { target: { type: "change", change_id: row.id } })).rejects.toMatchObject({ code: "not_undoable" });
+  });
+
+  it("undoes the batch of an accepted proposal from its Accepted row", async () => {
+    const fake = core();
+    const p = fake.world.proposals.find((x) => x.term) as ProposalRow;
+    const outcome = (await fake.invoke("proposal_decide", { proposal_id: p.id, rev: p.rev, decision: "accept" })) as { batch_id: string };
+    const row = decisionRow(fake, "Accepted");
+    expect(row.undoable).toBe(true);
+
+    await fake.invoke("change_undo", { target: { type: "change", change_id: row.id } })
+
+    expect(fake.world.changes.filter((c) => c.batch_id === outcome.batch_id).every((c) => c.status === "undone")).toBe(true);
+    expect(row.status).toBe("undone");
+    await expect(fake.invoke("change_undo", { target: { type: "change", change_id: row.id } })).rejects.toMatchObject({ code: "already_undone" });
   });
 });
