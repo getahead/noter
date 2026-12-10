@@ -18,8 +18,10 @@ const groups = ["10-a", "20-b", "30-c", "40-d", "50-e", "60-f"];
 const base = proto("00-base");
 const components = [base.slice(base.indexOf("}", base.indexOf(':root[data-theme="dark"]')) + 1).replace(/@media \(prefers-reduced-motion: reduce\)[^\n]*\n/, ""), proto("01-macos27"), ...groups.map(proto)].join("\n");
 const wholePrototype = ["00-base", "01-macos27", "02-contrast", ...groups].map(proto).join("\n");
-// Increase Contrast values changed from the prototype to meet WCAG 2.2 AA (PRD AC5; FEATURE spec › Additional Context).
+// Values changed from the prototype to meet WCAG 2.2 AA: Increase Contrast (PRD AC5; FEATURE spec › Additional Context)
+// and default-light secondary text, 4.5:1 on every light surface (#1377, tokens.test.ts).
 const deviations: Record<string, Record<string, string>> = {
+  light: { "--label-2": "rgba(0,0,0,.56)" },
   "light-contrast": { "--accent-text": "#0060C9" },
   "dark-contrast": { "--accent-text": "#6DB4FF" },
 };

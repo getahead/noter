@@ -379,13 +379,13 @@ test.describe("cpt-noter-seq-today-tick-item", () => {
     expect(order.findIndex((c) => c.includes("provenance-chip"))).toBeLessThan(order.findIndex((c) => c.includes("it-row__due")));
     await expect(due(page).locator(".np-card")).toHaveCount(1);
   });
-  test("UI — design — #1073 section counts are regular weight in the tertiary label colour", async ({ page }) => {
+  test("UI — design — #1073 #1377 section counts are regular weight in the secondary label colour, which reads at 4.5:1", async ({ page }) => {
     await openToday(page, dueWorld);
     for (const region of ["TD-R6", "TD-R7"]) {
       const count = page.locator(`[data-region="${region}"] .np-dim`).first();
       await expect(count).toHaveText(/^· \d+$/);
       await expect(count).toHaveCSS("font-weight", "400");
-      await expect(count).toHaveCSS("color", "rgba(0, 0, 0, 0.3)");
+      await expect(count).toHaveCSS("color", "rgba(0, 0, 0, 0.56)");
     }
   });
   test("UI — design — #1075 Show All in Activity is an enabled leading link that opens Activity", async ({ page }) => {

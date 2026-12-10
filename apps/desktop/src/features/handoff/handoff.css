@@ -8,7 +8,7 @@
 .pc-prompt__area:focus-within { outline: 2px solid var(--accent); outline-offset: 0; }
 .pc-prompt__area.is-diff { padding: 6px; }
 .pc-prompt .pc-diff__text { font-family: var(--mono); font-size: 12px; line-height: 18px; }
-.pc-prompt__diffnote { font-size: 11px; color: var(--label-3); padding: 0 4px 4px; }
+.pc-prompt__diffnote { font-size: 11px; color: var(--label-2); padding: 0 4px 4px; }
 .pc-prompt__skel { display: grid; gap: 8px; align-content: start; }
 .pc-prompt__skel span { height: 10px; border-radius: 5px; background: var(--sel-unemph); }
 

@@ -15,8 +15,10 @@
 
 /* LIGHT (initial state): light defaults */
 :root {
+  /* --label-2 is .56, not Apple's .50 (3.98:1 on white): the lightest black that keeps secondary text at 4.5:1 on every
+     light surface, the selected sidebar row the darkest (tokens.test.ts, #1377). --label-3 (.30) is for icons, rules and fills, never text. */
   --win-bg: #F5F5F5; --side-bg: rgba(242,242,244,.62); --content-bg: #FFFFFF; --card-bg: #FFFFFF; --ctrl-bg: #FFFFFF;
-  --label: rgba(0,0,0,.85); --label-2: rgba(0,0,0,.50); --label-3: rgba(0,0,0,.30); --label-dis: rgba(0,0,0,.25);
+  --label: rgba(0,0,0,.85); --label-2: rgba(0,0,0,.56); --label-3: rgba(0,0,0,.30); --label-dis: rgba(0,0,0,.25);
   --sep: rgba(0,0,0,.10); --ctrl-border: rgba(0,0,0,.20); --ctrl-border-soft: rgba(0,0,0,.10);
   --accent: #007AFF; --accent-fill: #007AFF; --accent-text: #0068DA; --on-accent: #FFFFFF;
   --sel-unemph: rgba(0,0,0,.06); --sel-accent: rgba(0,122,255,.16);

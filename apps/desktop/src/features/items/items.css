@@ -28,7 +28,7 @@
 .it-row--compact .np-link, .it-row--compact .np-prov, .it-row--compact .np-person, .it-row--compact .np-check, .it-row--compact .np-ibtn { flex: none; white-space: nowrap; }
 .it-row__outcome { padding: 2px 0 0 24px; }
 .it-row.is-outcome { display: flex; align-items: center; gap: 10px; padding: 9px 4px; border-bottom: 1px solid var(--sep); }
-.it-row__ghost { color: var(--label-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.it-row__ghost { color: var(--label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .it-row__ghost.is-rej { text-decoration: line-through; }
 .it-row__landed { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; margin-top: 4px; background: var(--info-tint); border-radius: var(--r-control); }
 .it-row__error { color: var(--error); font-size: 12px; }
@@ -61,7 +61,7 @@
 .it-add .np-field { flex: 1; }
 .np-prov { border: 0; background: none; padding: 0; font: inherit; font-size: 12px; color: var(--accent); cursor: pointer; font-variant-numeric: tabular-nums; }
 .np-prov:disabled { color: var(--label-3); cursor: default; }
-.np-prov.is-gone { color: var(--label-3); }
+.np-prov.is-gone { color: var(--label-2); }
 .np-prov__error { color: var(--error); font-size: 12px; }
 
 /* the call at the end of a compact row: the first part to give way (prototype .it-row--compact .it-row__call) */

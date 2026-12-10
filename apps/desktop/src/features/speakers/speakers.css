@@ -26,7 +26,7 @@
 }
 .cw-pp__hdr {
   font: 600 11px/14px var(--font);
-  color: var(--label-3);
+  color: var(--label-2);
   padding: 6px 6px 2px;
 }
 .cw-pp__opt {
@@ -62,7 +62,7 @@
 }
 .cw-pp__role {
   font-size: 11px;
-  color: var(--label-3);
+  color: var(--label-2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -194,7 +194,7 @@
   font-size: 12px;
 }
 .pc-name__lines {
-  color: var(--label-3);
+  color: var(--label-2);
   font-size: 12px;
 }
 .pc-name__body {
@@ -218,7 +218,7 @@
 }
 .pc-name__hint {
   font-size: 11px;
-  color: var(--label-3);
+  color: var(--label-2);
 }
 .pc-name__chip {
   display: inline-flex;
