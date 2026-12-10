@@ -4184,6 +4184,12 @@ async fn the_bottleneck_example_call_has_some_late_ticks_and_the_one_on_one_has_
         .await;
     let (n, all) = late(&example);
     assert!(n > 0 && n < all, "{n} late of {all}: {example}");
+    // Ticks come at offsets from the call's start (+60 s, +125 s, ...), not all at 0:00.
+    let at: Vec<u64> = (example["ticks"].as_array().unwrap().iter())
+        .map(|t| t["at_ms"].as_u64().unwrap())
+        .collect();
+    assert_eq!(&at[..3], &[60_000, 125_000, 190_000], "{at:?}");
+    assert!(at.windows(2).all(|w| w[0] < w[1]), "ascending: {at:?}");
     let one = r
         .ok("main", "perf_call", json!({ "call_id": "call_1on1_anna" }))
         .await;
@@ -4250,6 +4256,9 @@ async fn the_world_lists_the_evidence_tools_with_bkt_missing() {
     assert_eq!(evidence_tool(tools, "acli")["installed"], true);
     assert_eq!(evidence_tool(tools, "gh")["installed"], true);
     assert_eq!(evidence_tool(tools, "bkt")["installed"], false, "{tools}");
+    // Maintenance reads "Detected · <version>": the versions are those of real tools.
+    assert_eq!(evidence_tool(tools, "acli")["version"], "acli 1.2.3");
+    assert_eq!(evidence_tool(tools, "gh")["version"], "gh 2.40.1");
     r.finish().await;
 }
 
@@ -4384,5 +4393,99 @@ async fn the_stale_replay_proposal_conflicts_on_accept_and_dismiss_keeps_the_lat
         .await;
     assert_eq!(after["item"]["text"], later);
     assert_eq!(after["item"]["status"], item["item"]["status"]);
+    r.finish().await;
+}
+
+/// `YYYY-MM-DD` (UTC) of epoch milliseconds.
+fn ymd(ms: i64) -> String {
+    let z = ms.div_euclid(86_400_000) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+// X-4: `activity-failed-evidence` has the Bitbucket merge of PR #448 scripted for the 10k item:
+// once the user installs `bkt` (as the Detect story does), the next evidence run closes the item
+// on it, with Bitbucket evidence and an undoable closure.
+#[tokio::test]
+async fn the_failed_evidence_scenario_closes_the_10k_item_on_the_scripted_bkt_merge() {
+    let mut r = start().await;
+    r.ok(
+        "main",
+        "harness.scenario",
+        json!({ "name": "activity-failed-evidence" }),
+    )
+    .await;
+    let before = r
+        .ok("main", "item_get", json!({ "item_id": "itm_virt" }))
+        .await;
+    assert_ne!(before["item"]["status"], "closed_by_evidence", "{before}");
+    r.ok(
+        "main",
+        "harness.evidence_tool",
+        json!({ "tool": "bkt", "installed": true, "path": "/fixture/bin/bkt" }),
+    )
+    .await;
+    let list = r.ok("main", "jobs_list", json!({})).await;
+    assert_eq!(
+        evidence_tool(&list, "bkt")["version"],
+        "bkt 0.9.0",
+        "{list}"
+    );
+    let job = list["jobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|j| j["kind"] == "evidence_collection")
+        .unwrap()["id"]
+        .clone();
+    r.ok("main", "job_run_now", json!({ "job_id": job })).await;
+    let mut item = Value::Null;
+    for _ in 0..100 {
+        item = r
+            .ok("main", "item_get", json!({ "item_id": "itm_virt" }))
+            .await;
+        if item["item"]["status"] == "closed_by_evidence" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(item["item"]["status"], "closed_by_evidence", "{item}");
+    // As the Activity page reads it, on the day the job wrote the closure (the store's clock is
+    // the wall clock, the fixed core clock is the fixture's day).
+    let history = r
+        .ok(
+            "main",
+            "history_list",
+            json!({ "target": { "type": "all" }, "actor": "jobs", "page": { "limit": 1 } }),
+        )
+        .await;
+    let day = ymd(history["rows"][0]["at"].as_i64().unwrap());
+    let activity = r
+        .ok(
+            "main",
+            "activity_get",
+            json!({ "actor": "jobs", "day": day }),
+        )
+        .await;
+    let changes: Vec<&Value> = (activity["groups"].as_array().unwrap().iter())
+        .flat_map(|g| g["changes"].as_array().unwrap())
+        .collect();
+    let closure = changes.iter().find(|c| {
+        c["undoable"] == true
+            && c["entity"]["kind"] == "item"
+            && (c["evidence"].as_array().unwrap().iter())
+                .any(|e| e["source"] == "bitbucket" && e["closed_item"] == true)
+    });
+    assert!(
+        closure.is_some(),
+        "a Bitbucket closure the user can undo: {activity}"
+    );
     r.finish().await;
 }

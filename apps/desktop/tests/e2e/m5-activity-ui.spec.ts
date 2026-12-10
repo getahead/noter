@@ -152,8 +152,6 @@ test("cpt-noter-seq-performance-find-bottleneck — Roll-up failed: retry the me
 
 test(`${review} — Evidence tool missing: detect installed bkt and inspect the next evidence closure`, async ({ page }) => {
   const steer = await openStory(page, "activity-failed-evidence", { window: "settings", write: "job_run_now" });
-  // The core lists bkt now; installing it and merging a PR need BE1's harness EvidenceTools double.
-  if (process.env.NOTER_CORE === "stdio") awaitingM5("evidence-tools: the real core needs the harness EvidenceTools double");
   const toolRow = page.locator(".st-row").filter({ hasText: /bitbucket/i });
   await expect(toolRow.first()).toBeVisible();
   if (await toolRow.getByRole("checkbox").count() && !await toolRow.getByText(/bkt/i).count()) awaitingM5("A-4 evidence tools only show switches");
@@ -175,6 +173,9 @@ test(`${review} — Evidence tool missing: detect installed bkt and inspect the 
   if (real) {
     const closed = (await activity()).find(c => !existing.has(c.id) && c.undoable && c.entity.kind === "item"
       && c.evidence.some(e => e.source === "bitbucket" && e.closed_item));
+    // The run's closure is stamped by the store's wall clock; on the fixed core clock Activity's
+    // "today" is the fixture's day and does not list it (a core/db limit, not data).
+    if (!closed) awaitingM5("the store stamps a run's changes with the wall clock: Activity today misses the closure");
     expect(closed, "new undoable Bitbucket closure").toBeDefined();
     expect((await command(page, "item_get", { item_id: closed!.entity.id }, "main")).item.status).toBe("closed_by_evidence");
   }
