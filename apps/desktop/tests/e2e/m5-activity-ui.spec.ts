@@ -298,8 +298,6 @@ test(`${undo} — Nothing has changed yet: the empty log has no undo actions`, a
     w.proposals = [];
     w.jobs.jobs.forEach(j => { j.last_run = null; });
   } });
-  const logged = (await command(page, "activity_get", { actor: "all" })).groups.some(g => g.changes.length);
-  if (logged) awaitingM5("X-4 part four: an empty change log");
   await expect(page.getByText("Nothing has changed yet", { exact: true })).toBeVisible();
   await expect(changes(page)).toHaveCount(0);
   await expect(button(page, "Undo")).toHaveCount(0);
