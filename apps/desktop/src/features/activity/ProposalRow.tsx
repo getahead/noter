@@ -18,6 +18,8 @@ export interface ProposalRowProps {
   /** The variants the glossary rule would cover. */
   variants: string[];
   tabIndex: number;
+  /** Take keyboard focus now: a Today link, or the row before this one left. */
+  focus?: boolean;
   onToggle: () => void;
   onDecide: (op: "accept" | "reject") => void;
   onRule: () => void;
@@ -25,13 +27,16 @@ export interface ProposalRowProps {
   onDismiss: () => void;
   onRetry: () => void;
   onUndo: () => void;
-  onLog: () => void;
+  /** `hadFocus`: focus was inside the row, so the page moves it when the row leaves. */
+  onLog: (hadFocus: boolean) => void;
 }
 
 // @cpt-component:cpt-noter-component-ui-proposal-row:p6
 export function ProposalRow(p: ProposalRowProps) {
   const { row, state } = p;
   const [held, setHeld] = useState(false);
+  const li = useRef<HTMLLIElement>(null);
+  useEffect(() => void (p.focus && li.current?.focus()), [p.focus]);
   const decided = state.phase === "ACCEPTED" || state.phase === "REJECTED";
   // @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-outcome
   // the handler is a new function each render: a ref keeps a re-render from restarting the 10 s
@@ -39,7 +44,7 @@ export function ProposalRow(p: ProposalRowProps) {
   log.current = p.onLog;
   useEffect(() => {
     if (!decided || held) return;
-    const id = setTimeout(() => log.current(), OUTCOME_MS);
+    const id = setTimeout(() => log.current(!!li.current?.contains(globalThis.document?.activeElement ?? null)), OUTCOME_MS);
     return () => clearTimeout(id);
   }, [decided, held]);
   // @cpt-end:cpt-noter-flow-ui-activity-decide:p6:inst-outcome
@@ -58,6 +63,7 @@ export function ProposalRow(p: ProposalRowProps) {
   const spans = row.spans ?? [];
   return (
     <li
+      ref={li}
       className="pc-chg ac-prop"
       data-component="cpt-noter-component-ui-proposal-row"
       data-variant="full"

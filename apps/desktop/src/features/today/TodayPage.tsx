@@ -18,6 +18,7 @@ import { allowCalendar, CALENDAR_KEY, loadToday, openCalendarSettings, READ_KEY 
 import { useToday } from "./cache";
 import { expandLive, calendarState, cards, isExpanded, proposalPreview, reviewLine, weekCards } from "./model";
 import { openSpan } from "../items/evidence";
+import { proposalKey } from "../activity/activity";
 import { ProposalRow } from "./ProposalRow";
 import { navigate } from "../shell/navigate";
 import { UpcomingCallCard } from "./UpcomingCallCard";
@@ -241,7 +242,7 @@ export function TodayPage({ bridge }: { bridge: Bridge }) {
             <p className="td-empty">{t("today.nothing_waiting")}</p>
           ) : (
             <div className="td-props">
-              {proposals.rows.map((p) => <ProposalRow key={p.id} proposal={p} />)}
+              {proposals.rows.map((p) => <ProposalRow key={p.id} proposal={p} onOpen={() => navigate({ section: "activity", key: proposalKey(p.id) })} />)}
             </div>
           )}
           <Link label={t("today.show_all_activity")} onAction={() => navigate({ section: "activity", key: "root" })} />

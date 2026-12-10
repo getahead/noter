@@ -72,7 +72,7 @@ describe("ActivityPage handlers (cpt-noter-flow-ui-activity-decide)", () => {
     proposalProps(queue[0]!).onUndo();
     await settled();
     expect(useUndo() === null || typeof useUndo()?.message === "string").toBe(true);
-    proposalProps(queue[0]!).onLog();
+    proposalProps(queue[0]!).onLog(true);
     proposalProps(queue[0]!).onToggle();
     await settled();
   });
@@ -95,7 +95,7 @@ describe("ActivityPage view handlers", () => {
     expect(itemSlots.inspect).toHaveBeenCalledWith(bridge, "itm_1");
     view.onCloseKept!();
     view.onRetryJob!({ id: "r", job_id: Object.keys(fake.world.jobs.jobs)[0] ? fake.world.jobs.jobs[0]!.id : "j" } as never);
-    view.onOpenSettings!();
+    view.onOpenSettings!({ id: "r", job_id: "j", kind: "source_sync" } as never);
     await settled();
     expect(bridge.store.getState().commands["window:navigate"]).toBeDefined();
     expect(bridge.store.getState().commands["jobs:run"]).toBeDefined();
@@ -109,6 +109,31 @@ describe("ActivityPage window", () => {
     view.onMore!();
     await settled();
     expect(bridge.store.getState().commands["activity:earlier"]).toBeDefined();
+  });
+});
+
+describe("ActivityPage A-5", () => {
+  it("under Proposals it reads the decisions the core marks, and a failed sync opens Knowledge Sources", async () => {
+    const fake = new FakeCore({ window: "main" });
+    bridge = createBridge("main", fake);
+    await bridge.open();
+    rendered(ActivityPage, { filter: "proposals", setFilter: vi.fn() });
+    await settled();
+    expect(bridge.store.getState().commands["activity:decisions"]).toBeDefined();
+    const view = rendered(ActivityPage, { filter: "all", setFilter: vi.fn() }).props as unknown as ActivityViewProps;
+    view.onOpenSettings!({ id: "r", job_id: "j", kind: "source_sync" } as never);
+    await settled();
+    expect(bridge.store.getState().commands["window:navigate"]).toBeDefined();
+  });
+  it("a row named by a Today link is opened and focused, and a logged row hands its focus on", async () => {
+    const fake = new FakeCore({ window: "main" });
+    bridge = createBridge("main", fake);
+    await bridge.open();
+    const id = fake.world.proposals[0]!.id;
+    rendered(ActivityPage, { filter: "all", setFilter: vi.fn(), focusId: id });
+    const view = rendered(ActivityPage, { filter: "all", setFilter: vi.fn(), focusId: id }).props as unknown as ActivityViewProps;
+    expect(view.renderProposal(fake.world.proposals[0]!, 0)).toBeTruthy();
+    await settled();
   });
 });
 

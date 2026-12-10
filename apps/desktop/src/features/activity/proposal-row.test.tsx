@@ -9,7 +9,7 @@ const row = { id: "p1", rev: 1, title: "Apply term “ostor” to 14 older trans
   spans: [{ call_id: "c", t0_ms: 0, t1_ms: 1, before: "Check o-store", after: "Check ostor" }], spans_total: 21 } as unknown as Proposal;
 const props = (state: RowState = INITIAL, o: Partial<ProposalRowProps> = {}): ProposalRowProps => ({
   row, state, current: null, variants: ["o-store", "o store"], tabIndex: 0,
-  onToggle: vi.fn(), onDecide: vi.fn(), onRule: vi.fn(), onSaveRule: vi.fn(), onDismiss: vi.fn(), onRetry: vi.fn(), onUndo: vi.fn(), onLog: vi.fn(), ...o,
+  onToggle: vi.fn(), onDecide: vi.fn(), onRule: vi.fn(), onSaveRule: vi.fn(), onDismiss: vi.fn(), onRetry: vi.fn(), onUndo: vi.fn(), onLog: vi.fn(), focus: false, ...o,
 });
 const html = (state?: RowState, o?: Partial<ProposalRowProps>) => renderToString(<ProposalRow {...props(state, o)} />);
 const key = (p: ProposalRowProps, code: string, extra: object = {}) => {
