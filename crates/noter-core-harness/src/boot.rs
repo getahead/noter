@@ -352,7 +352,7 @@ fn measured_calls(w: &mut FakeWorld, standup: bool) -> Result<(), String> {
     if standup {
         wanted.push(("call_standup_mon", "Standup", "standup", -4 * 86_400_000));
     }
-    for (id, title, kind, offset) in wanted {
+    for (id, title, kind, _) in wanted {
         if w.calls.iter().any(|c| c.id.as_str() == id) {
             continue;
         }
@@ -360,7 +360,7 @@ fn measured_calls(w: &mut FakeWorld, standup: bool) -> Result<(), String> {
         call.id = CallId::new(id);
         call.title = title.into();
         call.call_type = CallTypeId(kind.into());
-        call.started_at = TimestampMs(w.now.0 + offset);
+        call.started_at = TimestampMs(w.now.0 + seed::measured_call_offset(id));
         let mut d = detail.clone();
         d.call = call.clone();
         // The speakers, marks and gaps are the template's own rows.
@@ -1409,6 +1409,25 @@ impl Harness {
 
     /// What a scenario changes outside the world: the Backup handler and the measured ticks.
     fn scenario_effects(&self, name: &str) -> Result<(), CoreError> {
+        if name == "activity-failed-evidence" {
+            // Bitbucket has PR #448 merged for the 10k item: once `bkt` is installed, the next
+            // evidence run closes the item on it (dated after the call, as a fact must be).
+            self.evidence_tools.merge(
+                noter_core::EvidenceTool::Bkt,
+                "VSTOR-1234",
+                noter_core::Fact {
+                    source: EvidenceSource::Bitbucket,
+                    reference: "PR #448".into(),
+                    summary: "PR #448 merged on 14 Oct".into(),
+                    dated_at: TimestampMs(self.clock.now().0 + 60_000),
+                    confidence: ConfidenceLevel::High,
+                    completion: noter_core::Completion::MergedPr {
+                        default_branch: true,
+                    },
+                    key: Some("VSTOR-1234".into()),
+                },
+            );
+        }
         if name == "activity-job-held" {
             // The Backup job now works until it is cancelled (what a long backup does).
             noter_core::testing::hold_backup_until_cancelled(&self.core);

@@ -716,10 +716,10 @@ pub(super) struct ScriptedEvidenceTools {
 impl ScriptedEvidenceTools {
     pub(super) fn new() -> Self {
         use noter_core::EvidenceTool::{Acli, Bkt, Gh};
-        let on = ToolState {
+        let on = |tool| ToolState {
             installed: true,
             path: None,
-            version: Some("signed in".into()),
+            version: Some(Self::version_of(tool)),
         };
         let off = ToolState {
             installed: false,
@@ -727,9 +727,20 @@ impl ScriptedEvidenceTools {
             version: None,
         };
         Self {
-            tools: std::sync::Mutex::new(vec![(Acli, on.clone()), (Bkt, off), (Gh, on)]),
+            tools: std::sync::Mutex::new(vec![(Acli, on(Acli)), (Bkt, off), (Gh, on(Gh))]),
             facts: std::sync::Mutex::new(vec![]),
         }
+    }
+
+    /// The version a real install of the tool reports, which Maintenance shows after "Detected".
+    fn version_of(tool: noter_core::EvidenceTool) -> String {
+        use noter_core::EvidenceTool::{Acli, Bkt, Gh};
+        match tool {
+            Acli => "acli 1.2.3",
+            Bkt => "bkt 0.9.0",
+            Gh => "gh 2.40.1",
+        }
+        .to_string()
     }
 
     /// The tool by the name the contract gives it (`acli`, `bkt`, `gh`).
@@ -766,7 +777,7 @@ impl ScriptedEvidenceTools {
         let state = ToolState {
             installed,
             path,
-            version: version.or_else(|| installed.then(|| "signed in".to_string())),
+            version: version.or_else(|| installed.then(|| Self::version_of(tool))),
         };
         match tools.iter_mut().find(|t| t.0 == tool) {
             Some(t) => t.1 = state,
