@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import type { SourceRow } from "../../core/bindings";
-import { draftChanged, peopleChips, readPeople, withPeople, ALL_SCOPE, addFolder, addMcp, createSources, readCallTypes, scopeDraftOf, scopeOf, scopeValid, toggleCallType, orderedSources, readSources, announceFinished, finishedSources, reindexSource, sourceStatus, submitMcp } from "./sources";
+import type { NavTarget, SourceRow } from "../../core/bindings";
+import { linkedSource, draftChanged, peopleChips, readPeople, withPeople, ALL_SCOPE, addFolder, addMcp, createSources, readCallTypes, scopeDraftOf, scopeOf, scopeValid, toggleCallType, orderedSources, readSources, announceFinished, finishedSources, reindexSource, sourceStatus, submitMcp } from "./sources";
 
 const row = (o: Partial<SourceRow> = {}): SourceRow => ({ id: "s1", rev: 1, kind: "folder", name: "Docs", location: "/d", mode: "indexed", schedule: null, privacy: "normal", scope: { type: "all_calls" }, status: { type: "idle" }, documents: 3, last_sync_at: null, has_token: false, ...o });
 
@@ -164,5 +164,21 @@ describe("scope people", () => {
     const b = (res: unknown) => ({ act: vi.fn(async () => res), core: {} }) as never;
     expect(await readPeople(b({ status: "ok", data: { people: [anna], unnamed: [] } }))).toHaveLength(1);
     expect(await readPeople(b({ status: "error" }))).toEqual([]);
+  });
+});
+
+describe("linkedSource", () => {
+  const nav = (o: object): NavTarget => ({ type: "settings", pane: "knowledge_sources", ...o }) as NavTarget;
+  const rows = [row({ id: "s1" }), row({ id: "s2" })];
+  it("names the source a failed-sync link opens, only once the list holds it", () => {
+    expect(linkedSource(nav({ source_id: "s2" }), rows)).toBe("s2");
+    expect(linkedSource(nav({ source_id: "gone" }), rows)).toBeNull();
+    expect(linkedSource(nav({ source_id: "s2" }), null)).toBeNull();
+  });
+  it("names nothing for another pane, another link or no source", () => {
+    expect(linkedSource(nav({}), rows)).toBeNull();
+    expect(linkedSource(nav({ pane: "privacy", source_id: "s1" }), rows)).toBeNull();
+    expect(linkedSource({ type: "today" } as NavTarget, rows)).toBeNull();
+    expect(linkedSource(null, rows)).toBeNull();
   });
 });

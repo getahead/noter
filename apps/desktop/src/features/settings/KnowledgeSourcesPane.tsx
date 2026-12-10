@@ -11,7 +11,7 @@ import { Group } from "./form";
 import type { PaneProps } from "./pane-props";
 import { SourceDetailsSheet } from "./SourceDetailsSheet";
 import { AddFolderSheet } from "./SourceFormSheet";
-import { announceFinished, createSources, reindexSource, sourceStatus, sourceTag, type SourcesView as SourcesState } from "./sources";
+import { announceFinished, createSources, linkedSource, reindexSource, sourceStatus, sourceTag, type SourcesView as SourcesState } from "./sources";
 
 type Sheet = "folder" | "mcp" | null;
 
@@ -25,6 +25,15 @@ export function KnowledgeSourcesPane({ bridge, settings }: PaneProps) {
   const store = useMemo(() => createSources(bridge, setView), [bridge]);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [open, setOpen] = useState<string | null>(null);
+  // a failed sync row of Activity opens this pane with its source selected: its details open once the list holds it, once per link
+  const nav = useWindow(bridge, (s) => s.nav);
+  const linked = useRef<unknown>(null);
+  const wanted = linkedSource(nav, rows);
+  useEffect(() => {
+    if (!wanted || linked.current === nav) return;
+    linked.current = nav;
+    setOpen(wanted);
+  }, [wanted, nav]);
   const load = () => store.load();
   const announce = useAnnounce(bridge);
   const seen = useRef(new Map<string, string>());
