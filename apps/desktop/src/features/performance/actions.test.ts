@@ -35,6 +35,11 @@ describe("performance reads (cpt-noter-flow-ui-performance-bottleneck)", () => {
     await stale;
     expect(performanceState()).toMatchObject({ overview: { calls_measured: 9 }, stage: null, callType: "planning" });
   });
+  it("choosing a metric clears the stage selection", () => {
+    pickStage("signals");
+    pickMetric("answer_card");
+    expect(performanceState()).toMatchObject({ stage: null, metric: "answer_card" });
+  });
   it("picks and clears a metric, and a scope change clears it", async () => {
     pickMetric("answer_card");
     expect(performanceState().metric).toBe("answer_card");

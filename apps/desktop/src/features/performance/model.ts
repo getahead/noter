@@ -1,5 +1,6 @@
 // The Performance page's pure rules: scope arguments, page state, stage filter and tile status.
 // The UI renders the core's values and states; nothing here measures, ranks or sets a target.
+import type { MsgKey } from "../../i18n/en";
 import type { Bottleneck, BudgetLevelState, CallTypeId, MetricTile, PerfOverview, PerfOverviewArgs, PerfPeriod, TrendWord } from "../../core/bindings";
 
 export interface Scope {
@@ -61,3 +62,14 @@ export function tileStatus(tile: MetricTile, period: PerfPeriod | null = null): 
 
 /** A 0..1 rate as a whole percent; `null` while there is nothing to divide by. */
 export const rateText = (rate: number | null): string | null => (rate === null ? null : String(Math.round(rate * 100)));
+
+const STAGE_LABEL: Record<string, MsgKey> = {
+  confirmed_text: "settings.perf.stage.confirmed_text", signals: "settings.perf.stage.signals", retrieval: "settings.perf.stage.retrieval",
+  first_token: "settings.perf.stage.first_token", full_card: "settings.perf.stage.full_card", merge: "settings.perf.stage.merge",
+};
+/** The Settings name of a stage, or null for a stage this build does not know (the page then shows the core's id). */
+export const stageLabelKey = (stage: string): MsgKey | null => STAGE_LABEL[stage] ?? null;
+
+/** The p95 against its budget as a whole percent, capped at the full bar; none without a p95 or a budget. */
+export const barFill = (s: { p95_ms: number | null; budget_ms: number }): number | null =>
+  s.p95_ms === null || s.budget_ms <= 0 ? null : Math.min(100, Math.round((s.p95_ms / s.budget_ms) * 100));

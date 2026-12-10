@@ -46,5 +46,5 @@ export function chooseScope(bridge: Bridge, scope: Partial<Scope>): Promise<void
 // @cpt-end:cpt-noter-flow-ui-performance-bottleneck:p6:inst-scope
 
 export const pickStage = (stage: string) => set({ stage: toggleStage(state.stage, stage) });
-export const pickMetric = (metric: string) => set({ metric: toggleMetric(state.metric, metric) });
+export const pickMetric = (metric: string) => set({ metric: toggleMetric(state.metric, metric), stage: null });
 export const clearStage = () => set({ stage: null, metric: null });

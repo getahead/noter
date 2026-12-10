@@ -56,13 +56,39 @@ describe("Performance page (cpt-noter-component-screen-performance)", () => {
       cost_usd: 0.31,
       machine: { chip: "M4", memory_gb: 16, os_version: "15.1" },
     });
-    for (const text of ["Median 4.2 s", "Trend: worsening", "Needs 3 more calls", "Claude’s first token is slow.", "signals · p50 180 ms · p95 – ms · budget 250 ms", "Corrections · 26% · 9 calls", "Reopened · – · 0 calls", "$0.31", "Measured on M4, 16 GB, 15.1"])
+    for (const text of ["Median 4.2 s", "Trend: worsening", "Needs 3 more calls", "Claude first token after session reset", "Corrections · 26% · 9 calls", "Reopened · – · 0 calls", "$0.31", "Measured on M4, 16 GB, 15.1"])
       expect(html.replace(/&#x27;|&#39;/g, "’")).toContain(text);
     expect(render(ov())).not.toContain("Stages");
+  });
+  it("a bottleneck row leads with its status word and the cause title, then the component and stage", () => {
+    const o = ov();
+    o.bottlenecks[0] = { ...o.bottlenecks[0], over: 3, near: 0, cause: "slow_first_token" };
+    o.bottlenecks.push({ stage: "signals", component: "Signals", agent: null, over: 0, near: 2, example_calls: [], cause: "slow_signals" });
+    const html = render(o);
+    expect(html).toMatch(/Over<\/span>\s*<span[^>]*>Claude first token after session reset/);
+    expect(html).toMatch(/Near<\/span>\s*<span[^>]*>Signals above budget/);
   });
   it("a selected metric narrows the rows to the ones that hold it back", () => {
     const o = ov({ bottlenecks: [{ stage: "signals", component: "S", agent: null, over: 1, near: 0, example_calls: [], metrics: ["hypothesis_lag"] }] });
     Object.assign(actions.performanceState(), { overview: o, read: "READY", stage: null, metric: "answer_card" });
     expect(renderToString(<BridgeProvider value={{} as Bridge}>{pageFor("performance")!.render({ type: "performance" } as never)}</BridgeProvider>)).toContain("No bottleneck for this filter.");
+  });
+  it("the stage timeline has one button per stage with p95 and budget, marks over-budget by state, and picks the stage", () => {
+    const o = ov({ stages: [
+      { stage: "first_token", p50_ms: 3000, p95_ms: 4400, budget_ms: 1500, state: "over" },
+      { stage: "signals", p50_ms: 180, p95_ms: null, budget_ms: 250, state: "not_enough_data" },
+    ] });
+    const html = render(o);
+    expect(html).toContain('data-variant="aggregate"');
+    expect(html.match(/e-stl__fill/g)).toHaveLength(1);
+    for (const text of ["Claude first token", "4.4 s", "1.5 s", "Signals", "250 ms", "Over"]) expect(html).toContain(text);
+    expect(html).toMatch(/data-state="over"/);
+  });
+  it("a selected metric adds the filter note and Clear beside the Targets heading", () => {
+    resetPerformance();
+    Object.assign(actions.performanceState(), { overview: ov(), read: "READY", stage: null, metric: "answer_card" });
+    const html = renderToString(<BridgeProvider value={{} as Bridge}>{pageFor("performance")!.render({ type: "performance" } as never)}</BridgeProvider>);
+    expect(html).toContain("· filtered to Answer card");
+    expect(html).toContain("Clear");
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Bottleneck, MetricTile, PerfOverview } from "../../core/bindings";
-import { overviewArgs, rateText, scopeStatus, tileStatus, toggleMetric, toggleStage, visibleBottlenecks } from "./model";
+import { barFill, overviewArgs, rateText, stageLabelKey, scopeStatus, tileStatus, toggleMetric, toggleStage, visibleBottlenecks } from "./model";
 
 const tile = (o: Partial<MetricTile> = {}): MetricTile => ({ metric: "answer_card", label: "Answer card", unit: "s", p95: 9.8, target: 9, blocker: true, state: "over", trend: [], ...o });
 const bn = (stage: string, over = 1): Bottleneck => ({ stage, component: "c", agent: null, over, near: 0, example_calls: [] });
@@ -69,5 +69,18 @@ describe("metric filter and tile detail", () => {
   it("a rate is a whole percent, and absent stays absent", () => {
     expect(rateText(0.256)).toBe("26");
     expect(rateText(null)).toBeNull();
+  });
+});
+
+describe("stage timeline rules", () => {
+  it("knows the settings stage names and leaves an unknown stage as the core sent it", () => {
+    expect(stageLabelKey("first_token")).toBe("settings.perf.stage.first_token");
+    expect(stageLabelKey("something_new")).toBeNull();
+  });
+  it("the bar is the p95 against its budget, capped at the full width, and absent without a p95", () => {
+    expect(barFill({ p95_ms: 750, budget_ms: 1500 })).toBe(50);
+    expect(barFill({ p95_ms: 4400, budget_ms: 1500 })).toBe(100);
+    expect(barFill({ p95_ms: null, budget_ms: 1500 })).toBeNull();
+    expect(barFill({ p95_ms: 100, budget_ms: 0 })).toBeNull();
   });
 });
