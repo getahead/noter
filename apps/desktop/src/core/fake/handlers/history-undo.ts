@@ -17,6 +17,15 @@ function decideProposal(fake: Core.FakeCore, world: World, p: ProposalRow, decis
     Object.assign(shared.bump(item), { status: "closed_by_evidence", done_at: shared.now(), closed_by: p.evidence[0] ?? null });
     emit("entity:changed", { type: "item", item });
   }
+  // Accepting writes the proposal's words into the transcript: each span's segments read `after` where they read `before`
+  // (or read `after` alone when the old words are not there). shortcut: the fake's undo of a decision does not restore them.
+  if (decision === "accept") {
+    for (const span of p.spans ?? []) {
+      const segments = world.transcripts.find((t) => t.call_id === span.call_id)?.segments.filter((s) => s.pass === "live" && s.t1_ms > span.t0_ms && s.t0_ms < span.t1_ms) ?? [];
+      segments.forEach((s, i) => (s.text = s.text.includes(span.before) ? s.text.replace(span.before, span.after) : i === 0 ? `${span.after} ${s.text}` : s.text));
+      if (segments.length) fake.push("transcript_subscribe", { event: { type: "segments_updated", segments } });
+    }
+  }
   world.proposals = world.proposals.filter((x) => x.id !== p.id);
   world.app.proposals.waiting = world.proposals.length;
   // Accept writes one row per record, Reject and Dismiss one rejection row (the core stores a dismissal as a

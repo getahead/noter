@@ -244,3 +244,34 @@ describe("fake core Activity rows and counts", () => {
     expect(counts.at(-1)?.needs_attention).toBe(before - 1);
   });
 });
+
+// A-2: accepting a term proposal rewrites the transcript words of every span it lists.
+describe("fake core accepted term proposals", () => {
+  it("rewrites the spans of an accepted proposal to their after text", async () => {
+    const fake = core();
+    const transcript = fake.world.transcripts.find((t) => t.segments.some((s) => s.pass === "live"))!;
+    const segment = transcript.segments.find((s) => s.pass === "live")!;
+    const before = segment.text.split(" ")[0]!;
+    const proposal = fake.world.proposals.find((p) => p.term) as ProposalRow;
+    (proposal as unknown as { spans: unknown[] }).spans = [{ call_id: transcript.call_id, t0_ms: segment.t0_ms, t1_ms: segment.t1_ms, before, after: "OSTOR" }];
+    const read = async () => ((await fake.invoke("transcript_span", { span: { call_id: transcript.call_id, t0_ms: segment.t0_ms, t1_ms: segment.t1_ms } })) as { segments: { text: string }[] }).segments.map((s) => s.text).join(" ");
+    expect(await read()).not.toContain("OSTOR");
+
+    await fake.invoke("proposal_decide", { proposal_id: proposal.id, rev: proposal.rev, decision: "accept" });
+
+    expect(await read()).toContain("OSTOR");
+  });
+
+  it("leaves the transcript alone when the proposal is rejected", async () => {
+    const fake = core();
+    const transcript = fake.world.transcripts.find((t) => t.segments.some((s) => s.pass === "live"))!;
+    const segment = transcript.segments.find((s) => s.pass === "live")!;
+    const text = segment.text;
+    const proposal = fake.world.proposals.find((p) => p.term) as ProposalRow;
+    (proposal as unknown as { spans: unknown[] }).spans = [{ call_id: transcript.call_id, t0_ms: segment.t0_ms, t1_ms: segment.t1_ms, before: text.split(" ")[0], after: "OSTOR" }];
+
+    await fake.invoke("proposal_decide", { proposal_id: proposal.id, rev: proposal.rev, decision: "reject" });
+
+    expect(segment.text).toBe(text);
+  });
+});
