@@ -1013,3 +1013,174 @@ async fn no_talk_time_is_ever_derived_from_calls_recorded_without_behaviour_metr
         .unwrap();
     assert_eq!(talk, 0);
 }
+
+// ---- The brief's save and launch paths with the Mac scripted (cpt-noter-dod-…-brief-tests) ----
+
+/// The save panel's answer, the launch outcome and what was launched.
+struct Mac {
+    save_to: std::sync::Mutex<Option<std::path::PathBuf>>,
+    launch_fails: std::sync::Mutex<Option<ErrorCode>>,
+    launched: std::sync::Mutex<Vec<(LaunchPath, noter_core::LaunchRequest)>>,
+}
+
+impl noter_core::NativeOps for Mac {
+    fn save_panel<'a>(
+        &'a self,
+        _: &'a str,
+        _: noter_core::SaveKind,
+    ) -> noter_core::BoxFuture<'a, Option<std::path::PathBuf>> {
+        Box::pin(async { self.save_to.lock().unwrap().clone() })
+    }
+
+    fn launch_plan(&self, target: HandoffTarget) -> LaunchPlan {
+        let path = if target == HandoffTarget::Codex {
+            LaunchPath::Terminal
+        } else {
+            LaunchPath::ClaudeCliLink
+        };
+        LaunchPlan {
+            path,
+            needs_automation: false,
+            automation_denied: false,
+        }
+    }
+
+    fn launch<'a>(
+        &'a self,
+        path: LaunchPath,
+        req: &'a noter_core::LaunchRequest,
+    ) -> noter_core::BoxFuture<'a, Result<(), ErrorCode>> {
+        Box::pin(async move {
+            if let Some(code) = *self.launch_fails.lock().unwrap() {
+                return Err(code);
+            }
+            self.launched.lock().unwrap().push((path, req.clone()));
+            Ok(())
+        })
+    }
+}
+
+fn mac_rig() -> (Rig, Arc<Mac>) {
+    let mac = Arc::new(Mac {
+        save_to: Default::default(),
+        launch_fails: Default::default(),
+        launched: Default::default(),
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let mut deps = CoreDeps::new(Arc::new(FixedClock::at(NOW)), Arc::new(Events::default()));
+    deps.native_ops = mac.clone();
+    let core = Arc::new(Core::open(dir.path(), deps).expect("core opens"));
+    core.start_first_run();
+    let r = Rig { core, _dir: dir };
+    r.call("call_a", NOW - DAY);
+    r.metric(
+        "call_a",
+        NOW - DAY,
+        "tick_stage",
+        "first_token",
+        4_400.0,
+        Some("t1"),
+    );
+    (r, mac)
+}
+
+impl Rig {
+    async fn brief(&self, action: BriefAction) -> Result<BriefResult, CoreError> {
+        let args = BriefArgs {
+            period: PerfPeriod::Days7,
+            call_type: None,
+            action,
+        };
+        self.core.perf_brief(&main_window(), args).await
+    }
+
+    async fn map_noter(&self) -> std::path::PathBuf {
+        let repo = self._dir.path().join("noter-repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        self.core
+            .repo_upsert(
+                &main_window(),
+                RepoUpsertArgs {
+                    id: None,
+                    key: "noter".into(),
+                    local_path: Some(repo.to_string_lossy().into_owned()),
+                    default_tool: HandoffTarget::ClaudeCode,
+                },
+            )
+            .await
+            .unwrap();
+        repo
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn saving_writes_the_unchanged_preview_and_a_write_failure_is_an_error() {
+    let (r, mac) = mac_rig();
+    let preview = r
+        .brief(BriefAction::Preview)
+        .await
+        .unwrap()
+        .markdown
+        .unwrap();
+    let target = r._dir.path().join("brief.md");
+    *mac.save_to.lock().unwrap() = Some(target.clone());
+    let saved = r.brief(BriefAction::SaveFile).await.unwrap();
+    assert_eq!(saved.path, target.to_string_lossy());
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), preview);
+    // A path under a regular file cannot be written: an error, and the preview still works.
+    *mac.save_to.lock().unwrap() = Some(target.join("nested.md"));
+    assert!(r.brief(BriefAction::SaveFile).await.is_err());
+    assert!(r
+        .brief(BriefAction::Preview)
+        .await
+        .unwrap()
+        .markdown
+        .is_some());
+}
+
+#[tokio::test(start_paused = true)]
+async fn opening_launches_each_target_in_the_mapped_repo_with_the_brief_file_and_never_sends_it() {
+    let (r, mac) = mac_rig();
+    let repo = r.map_noter().await;
+    let preview = r
+        .brief(BriefAction::Preview)
+        .await
+        .unwrap()
+        .markdown
+        .unwrap();
+    for (target, path) in [
+        (HandoffTarget::ClaudeCode, LaunchPath::ClaudeCliLink),
+        (HandoffTarget::Codex, LaunchPath::Terminal),
+    ] {
+        let done = r.brief(BriefAction::OpenIn { target }).await.unwrap();
+        assert_eq!(done.opened_with, Some(path));
+        assert_eq!(std::fs::read_to_string(&done.path).unwrap(), preview);
+    }
+    let launched = mac.launched.lock().unwrap();
+    assert_eq!(launched.len(), 2);
+    assert!(launched
+        .iter()
+        .all(|(_, req)| req.cwd == repo && req.prompt_file.is_file()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn opening_reports_a_vanished_folder_and_a_launch_failure_without_losing_the_brief() {
+    let (r, mac) = mac_rig();
+    let repo = r.map_noter().await;
+    let open = || BriefAction::OpenIn {
+        target: HandoffTarget::ClaudeCode,
+    };
+    *mac.launch_fails.lock().unwrap() = Some(ErrorCode::NoLinkHandler);
+    let err = r.brief(open()).await.unwrap_err();
+    assert_eq!(err.code, ErrorCode::NoLinkHandler);
+    assert!(mac.launched.lock().unwrap().is_empty());
+    std::fs::remove_dir_all(&repo).unwrap();
+    let err = r.brief(open()).await.unwrap_err();
+    assert_eq!(err.code, ErrorCode::RepoPathMissing);
+    assert!(r
+        .brief(BriefAction::Preview)
+        .await
+        .unwrap()
+        .markdown
+        .is_some());
+}

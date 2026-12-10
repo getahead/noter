@@ -87,6 +87,23 @@ mod tests {
         assert!(tree_usage("garbage\n", 1).is_none());
     }
 
+    /// The scripted stand-in for the 90-minute capture (owner run: issue 1529): the sampler's own
+    /// readings over a short capture stay inside the PRD footprint targets, 4 GB without a local
+    /// model and 8 GB with it, and every reading is real (never a recorded zero).
+    #[test]
+    fn a_short_scripted_capture_stays_inside_the_prd_footprint_budgets() {
+        let footprint = MacFootprint::new();
+        let mut peak: f64 = 0.0;
+        for _ in 0..6 {
+            let s = footprint.sample().expect("ps answers on macOS");
+            assert!(s.memory_mb > 0.0 && s.thermal <= 3);
+            peak = peak.max(s.memory_mb);
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        assert!(peak < 4_096.0, "no local LLM: {peak} MB");
+        assert!(peak < 8_192.0, "with the local LLM: {peak} MB");
+    }
+
     #[test]
     fn this_process_reports_memory_and_a_thermal_state() {
         let s = MacFootprint::new().sample().expect("ps answers on macOS");
