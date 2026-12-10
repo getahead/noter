@@ -5,7 +5,9 @@
 // override per test with `new FakeCore({ handlers: { … } })`, `failNext` or `setWorld`.
 
 import type {
+  AgentStatus,
   AgentView,
+  RuntimeChoice,
   AskAnswer,
   CallRef,
   CallRow,
@@ -540,11 +542,25 @@ export function refreshAgents(world: World): void {
   // The one-click fix is the signed-in account of the same tool.
   const fixes = { claude_api_key: "claude_account", codex_api_key: "chatgpt_account" } as const;
   for (const ag of world.agents.agents) {
-    if (ag.status.type !== "ok" && ag.status.type !== "paused") continue;
-    const runtime = world.agents.runtimes.find((r) => r.runtime === ag.runtime);
     const fix = fixes[ag.runtime as keyof typeof fixes];
-    ag.status = !runtime || runtime.available ? { type: "ok" } : { type: "paused", reason: runtime.reason ?? "no_key", fix: fix && up[fix] ? fix : null };
+    settleAgent(world, ag, fix && up[fix] ? fix : null);
   }
+}
+
+/**
+ * As the core derives them (#1424): every current reason the agent is not running, in order
+ * Disabled, each switched-off call type, Paused for an unavailable runtime, and `status` the first
+ * of them. Switch-offs are kept from `status` and `reasons`; `fix` is the one-click runtime fix,
+ * kept from the last Paused when not given.
+ */
+export function settleAgent(world: World, ag: AgentView, fix?: RuntimeChoice | null): void {
+  const before = [ag.status, ...(ag.reasons ?? [])];
+  const offs = before.filter((r): r is Extract<AgentStatus, { type: "switched_off" }> => r.type === "switched_off").filter((r, i, all) => all.findIndex((x) => x.call_type === r.call_type) === i);
+  const runtime = world.agents.runtimes.find((r) => r.runtime === ag.runtime);
+  const lastFix = before.find((r): r is Extract<AgentStatus, { type: "paused" }> => r.type === "paused")?.fix ?? null;
+  const paused: AgentStatus[] = runtime && !runtime.available ? [{ type: "paused", reason: runtime.reason ?? "no_key", fix: fix === undefined ? lastFix : fix }] : [];
+  ag.reasons = [...(ag.enabled ? [] : [{ type: "disabled" } as const]), ...offs, ...paused];
+  ag.status = ag.reasons[0] ?? { type: "ok" };
 }
 
 export const defaultSkill = (a: AgentView) => `---\nname: ${a.name}\n---\n\nYou are the ${a.name} of the council. Ask one question at a time; cite the call.`;

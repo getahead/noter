@@ -250,6 +250,13 @@ export type AgentView = {
 	/**  Percent of the per-call budget. */
 	budget_share: number,
 	status: AgentStatus,
+	/**
+	 *  Every current reason the agent is not running, in `status`'s order: `Disabled`, one
+	 *  `SwitchedOff` per switched-off call type, then `Paused` for an unavailable runtime.
+	 *  `status` is the first of them, or `Ok` when the list is empty (#1424). Absent in older
+	 *  payloads: no reasons.
+	 */
+	reasons?: AgentStatus[],
 	skill_path: string,
 	stats: AgentStats,
 };
@@ -4126,7 +4133,7 @@ export type WriterInfo = {
 // ───────────────────────── contract surface ─────────────────────────
 
 // @cpt-interface:cpt-noter-interface-ui-core-ipc:p1
-export const CONTRACT_VERSION = "2.46";
+export const CONTRACT_VERSION = "2.47";
 
 export type Result<T, E = CoreError> = { status: "ok"; data: T } | { status: "error"; error: E };
 

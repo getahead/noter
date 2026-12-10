@@ -625,6 +625,31 @@ describe("fake core council modes", () => {
     expect(on.agent.status).toEqual({ type: "ok" });
   });
 
+  // #1424: `status` stays the one state the UI shows; `reasons` lists every current one, status first.
+  it("lists every current reason beside the status: each switch-off and a paused runtime", async () => {
+    const fake = core("main");
+    const off = (call_type: string) => ({ type: "switched_off", call_type, after_calls: 10, dismissed_pct: 82, change_id: null, acknowledged: false }) as const;
+    const agent = fake.world.agents.agents.find((a) => a.status.type === "paused")!;
+    agent.status = off("planning");
+    agent.reasons = [off("planning"), off("cross_team")];
+    const named = (a: AgentView) => (a.reasons ?? []).map((r) => (r.type === "switched_off" ? r.call_type : r.type));
+    const seen = ((await fake.invoke("agents_get", {})) as AgentsView).agents.find((a) => a.id === agent.id)!;
+    expect(named(seen)).toEqual(["planning", "cross_team", "paused"]);
+    expect(seen.status).toEqual(seen.reasons![0]);
+    expect(((await fake.invoke("agents_get", {})) as AgentsView).agents.filter((a) => a.status.type === "ok").every((a) => a.reasons?.length === 0)).toBe(true);
+
+    // The second switch-off is acknowledged and turned on like the first.
+    const acked = (await fake.invoke("agent_switched_off_ack", { agent_id: agent.id, call_type: "cross_team" })) as AgentView;
+    expect(acked.reasons![1]).toMatchObject({ call_type: "cross_team", acknowledged: true });
+    const on = (await fake.invoke("agent_update", { agent_id: agent.id, rev: agent.rev, patch: { call_types: ["planning", "cross_team"] } })) as AgentMutation;
+    expect(named(on.agent)).toEqual(["paused"]);
+    expect(on.agent.status.type).toBe("paused");
+
+    const disabled = (await fake.invoke("agent_update", { agent_id: agent.id, rev: on.agent.rev, patch: { enabled: false } })) as AgentMutation;
+    expect(named(disabled.agent)).toEqual(["disabled", "paused"]);
+    expect(disabled.agent.status).toEqual({ type: "disabled" });
+  });
+
   // As the core does (core-agents, Tune the council): a call type nobody defined is refused.
   it("sets the modes of a known call type and refuses an unknown one", async () => {
     const fake = core("main");
