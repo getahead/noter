@@ -1,6 +1,6 @@
 // The pure part of Activity (⌘6): which sections a filter shows and the page's read state.
 import type { ActivityView, ActorFilter, ChangeRow, JobRunRow, ProposalRow } from "../../core/bindings";
-import type { JobKind, NavTarget, SettingsPane } from "../../core/bindings";
+import type { NavTarget } from "../../core/bindings";
 import type { MsgKey } from "../../i18n/en";
 
 export type ActivityFilter = "all" | "proposals" | "jobs" | "models" | "you";
