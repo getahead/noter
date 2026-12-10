@@ -84,7 +84,7 @@ pub use cards::{
     USED_MATCH,
 };
 pub use evidence::{CloseOutcome, Completion, Fact, RunMeta, Skip};
-pub use evidence_job::{CliTools, EvidenceTool, EvidenceTools, ToolError, ToolFuture};
+pub use evidence_job::{CliTools, EvidenceTool, EvidenceTools, ToolError, ToolFuture, ToolInfo};
 pub use first_run::{
     detection, BoxFuture, BundleFile, BundleSpec, CalendarAttendee, CalendarEvent, ChunkSink,
     EnvironmentReading, FetchError, ModelSource, NativeServices, Updater,

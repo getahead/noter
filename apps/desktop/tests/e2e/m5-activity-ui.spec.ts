@@ -163,8 +163,8 @@ test("cpt-noter-seq-performance-find-bottleneck — Roll-up failed: retry the me
 
 test(`${review} — Evidence tool missing: detect installed bkt and inspect the next evidence closure`, async ({ page }) => {
   const steer = await openStory(page, "activity-failed-evidence", { window: "settings", write: "job_run_now" });
-  const listed = (await command(page, "jobs_list", {})).evidence_tools;
-  if (!listed.some(t => String(t.tool) === "bkt")) awaitingM5("evidence-tools: jobs_list lists no bkt row");
+  // The core lists bkt now; installing it and merging a PR need BE1's harness EvidenceTools double.
+  if (process.env.NOTER_CORE === "stdio") awaitingM5("evidence-tools: the real core needs the harness EvidenceTools double");
   const toolRow = page.locator(".st-row").filter({ hasText: /bitbucket/i });
   await expect(toolRow.first()).toBeVisible();
   if (await toolRow.getByRole("checkbox").count() && !await toolRow.getByText(/bkt/i).count()) awaitingM5("A-4 evidence tools only show switches");

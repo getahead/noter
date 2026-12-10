@@ -114,8 +114,8 @@ impl Core {
         &self.jobs
     }
 
-    /// The Maintenance page's list, with the evidence tools the job can use (`acli`, `gh`) and
-    /// whether each is installed and signed in.
+    /// The Maintenance page's list, with the evidence tools found on this Mac (`acli`, `bkt` and
+    /// `gh`): installed or not, with where they are and what they call themselves.
     // @cpt-begin:cpt-noter-flow-core-maintenance-list-update:p1:inst-list-read
     pub(crate) async fn job_list(
         &self,
@@ -124,15 +124,17 @@ impl Core {
         let mut evidence_tools = vec![];
         for (tool, cli) in [
             (EvidenceTool::Acli, CliTool::Acli),
+            (EvidenceTool::Bkt, CliTool::Bkt),
             (EvidenceTool::Gh, CliTool::Gh),
         ] {
-            let version = tools.version(tool).await;
+            let found = tools.detect(tool).await;
             evidence_tools.push(CliInfo {
                 tool: cli,
-                installed: version.is_some(),
-                path: None,
-                supported: version.is_some(),
-                version,
+                installed: found.is_some(),
+                // shortcut: no tested range for these tools, so one that answers is supported.
+                supported: found.is_some(),
+                version: found.as_ref().and_then(|f| f.version.clone()),
+                path: found.and_then(|f| f.path),
                 untested: false,
                 tested: None,
             });

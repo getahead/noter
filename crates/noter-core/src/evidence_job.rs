@@ -25,6 +25,8 @@ pub enum EvidenceTool {
     Acli,
     /// GitHub, through `gh`.
     Gh,
+    /// Bitbucket, through `bkt`: detected and signed-in checked, not collected yet.
+    Bkt,
 }
 
 impl EvidenceTool {
@@ -32,6 +34,7 @@ impl EvidenceTool {
         match self {
             EvidenceTool::Acli => "acli",
             EvidenceTool::Gh => "gh",
+            EvidenceTool::Bkt => "bkt",
         }
     }
 }
@@ -44,10 +47,28 @@ pub enum ToolError {
     Unreachable,
 }
 
+/// Where an installed tool was found and what it calls itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolInfo {
+    /// `None` when the tool only answered the sign-in check (a test double or an old runner).
+    pub path: Option<String>,
+    pub version: Option<String>,
+}
+
 /// The tools as the job sees them; tests script it, the app runs the real ones.
 pub trait EvidenceTools: Send + Sync + 'static {
     /// The tool's version under the user's login, `None` when it is missing or signed out.
     fn version(&self, tool: EvidenceTool) -> ToolFuture<'_, Option<String>>;
+    /// Whether the tool is installed, wherever it is signed in (Maintenance's "Detected"): the
+    /// one detection `jobs_list` reads. Runners that only know the sign-in check answer from it.
+    fn detect(&self, tool: EvidenceTool) -> ToolFuture<'_, Option<ToolInfo>> {
+        Box::pin(async move {
+            self.version(tool).await.map(|version| ToolInfo {
+                path: None,
+                version: Some(version),
+            })
+        })
+    }
     /// What the tool finds for an issue key: completions, newest facts only.
     fn lookup(&self, tool: EvidenceTool, key: &str)
         -> ToolFuture<'_, Result<Vec<Fact>, ToolError>>;
@@ -257,13 +278,47 @@ pub(crate) fn iso_ms(text: &str) -> Option<i64> {
     Some((days * 86_400 + hh * 3600 + mm * 60 + s.parse::<i64>().ok()? - offset) * 1000 + ms)
 }
 
+/// The first executable called `name` on `PATH`.
+fn on_path(name: &str) -> Option<std::path::PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .map(|dir| dir.join(name))
+        .find(|p| {
+            p.metadata()
+                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        })
+}
+
+/// The first word of the `--version` text that starts like a version (`gh version 2.40.1 (…)`).
+fn version_in(text: &str) -> Option<String> {
+    text.split_whitespace()
+        .map(|w| w.trim_start_matches('v'))
+        .find(|w| w.starts_with(|c: char| c.is_ascii_digit()))
+        .map(str::to_string)
+}
+
 impl EvidenceTools for CliTools {
+    fn detect(&self, tool: EvidenceTool) -> ToolFuture<'_, Option<ToolInfo>> {
+        Box::pin(async move {
+            let path = on_path(tool.name())?;
+            // Installed even when `--version` fails: the version is then unknown.
+            let version = Self::run(tool.name(), vec!["--version".into()])
+                .await
+                .ok()
+                .and_then(|out| version_in(&out));
+            Some(ToolInfo {
+                path: Some(path.to_string_lossy().into_owned()),
+                version,
+            })
+        })
+    }
+
     fn version(&self, tool: EvidenceTool) -> ToolFuture<'_, Option<String>> {
         Box::pin(async move {
             // A signed-out tool is as good as a missing one: never guess completion from it.
             let args = match tool {
                 EvidenceTool::Acli => vec!["jira".into(), "auth".into(), "status".into()],
-                EvidenceTool::Gh => vec!["auth".into(), "status".into()],
+                EvidenceTool::Gh | EvidenceTool::Bkt => vec!["auth".into(), "status".into()],
             };
             Self::run(tool.name(), args)
                 .await
@@ -314,6 +369,8 @@ impl EvidenceTools for CliTools {
                         _ => vec![],
                     })
                 }
+                // shortcut: `bkt`'s search command line is unverified, so it finds nothing yet.
+                EvidenceTool::Bkt => Ok(vec![]),
                 EvidenceTool::Gh => {
                     // No repository is needed: search finds the pull requests, then each one and
                     // its repository are read by URL and name (the app runs outside any checkout).
