@@ -299,9 +299,10 @@ async fn passes<L: EngineLauncher>(
     counts: &mut Counts,
 ) -> Result<(), Stop> {
     (env.changed)();
-    for _ in 0..PASSES {
+    for n in 1..=PASSES {
         pass(env, ctx, id, dir, counts).await?;
-        if !(env.changed)() {
+        // After the last pass the mark stays: the caller queues another run for it.
+        if n == PASSES || !(env.changed)() {
             break;
         }
     }
