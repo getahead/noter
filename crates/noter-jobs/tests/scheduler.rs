@@ -993,3 +993,21 @@ async fn battery_override_is_scoped_to_one_queued_regeneration_and_keeps_capture
     r.sched.tick();
     assert_eq!(r.status(&second), JobRunStatus::Running);
 }
+
+// @cpt-flow:cpt-noter-flow-core-maintenance-run-cancel:p1
+#[tokio::test(start_paused = true)]
+async fn cancelling_the_post_call_row_leaves_the_other_calls_analysis_running() {
+    let mut r = rig().await;
+    let first = r.go(r.post_call("call_1"));
+    let _newest = r.go(r.post_call("call_2"));
+    settle().await;
+    assert_eq!(r.started.recv().await.unwrap().0, JobKind::PostCall);
+    // The row shows the newest run (call_2's); cancelling it must not stop call_1's analysis.
+    r.sched
+        .cancel_job(&noter_protocol::JobId::new("job_post_call"))
+        .unwrap();
+    r.step(JobKind::PostCall, Step::Checkpoint);
+    r.step(JobKind::PostCall, Step::Done);
+    settle().await;
+    assert_eq!(r.status(&first), JobRunStatus::Succeeded);
+}

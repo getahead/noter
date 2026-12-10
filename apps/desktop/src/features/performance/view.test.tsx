@@ -68,6 +68,11 @@ describe("Performance page (cpt-noter-component-screen-performance)", () => {
     expect(html).toMatch(/Over<\/span>\s*<span[^>]*>Claude first token after session reset/);
     expect(html).toMatch(/Near<\/span>\s*<span[^>]*>Signals above budget/);
   });
+  it("an example call is a link that names the call", () => {
+    const o = ov();
+    o.bottlenecks[0] = { ...o.bottlenecks[0], example_calls: [{ id: "c1", title: "Weekly sync", started_at: 0, call_type: "planning" }] };
+    expect(render(o)).toContain("Weekly sync");
+  });
   it("a selected metric narrows the rows to the ones that hold it back", () => {
     const o = ov({ bottlenecks: [{ stage: "signals", component: "S", agent: null, over: 1, near: 0, example_calls: [], metrics: ["hypothesis_lag"] }] });
     Object.assign(actions.performanceState(), { overview: o, read: "READY", stage: null, metric: "answer_card" });

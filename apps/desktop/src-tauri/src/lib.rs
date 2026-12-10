@@ -175,6 +175,7 @@ pub fn run() {
                         pane: noter_protocol::model::SettingsPane::General,
                         call_id: None,
                         unmapped_key: None,
+                        source_id: None,
                     },
                 );
             } else if event.id() == surfaces::APP_SETUP {

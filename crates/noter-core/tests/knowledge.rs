@@ -907,6 +907,57 @@ async fn a_new_file_in_the_watched_folder_is_indexed_on_its_own() {
     assert!(chunk_ids(&rig.core).contains_key("later.md"));
 }
 
+/// Holds the sync worker on the published row that reaches `documents`.
+fn pause_at_documents(
+    rig: &Rig,
+    documents: i64,
+) -> (Arc<tokio::sync::Notify>, std::sync::mpsc::Sender<()>) {
+    rig.events.pause_on(move |event, payload| {
+        event == "entity:changed" && payload["source"]["documents"] == documents
+    })
+}
+
+// A request during the run's last pass is not consumed by its last look: another run follows.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_change_during_the_last_pass_gets_another_run() {
+    let rig = open().await;
+    // Each pass is held on its last document while the folder changes and a sync is requested;
+    // the third request comes during the last of the three passes one run makes.
+    let steps: [(i64, Option<&str>); 3] = [(6, Some("a.md")), (7, Some("b.md")), (8, None)];
+    let mut pause = Some(pause_at_documents(&rig, steps[0].0));
+    let row = rig
+        .core
+        .source_add_folder(&ctx(), folder_args())
+        .await
+        .unwrap();
+    for (i, (_, file)) in steps.iter().enumerate() {
+        let (reached, release) = pause.take().unwrap();
+        tokio::time::timeout(Duration::from_secs(15), reached.notified())
+            .await
+            .unwrap_or_else(|_| panic!("pass {} never published its last document", i + 1));
+        if let Some(name) = file {
+            std::fs::write(
+                rig.folder.join(name),
+                format!("# {name}\n\nAdded mid-sync.\n"),
+            )
+            .unwrap();
+        }
+        rig.reindex(T0, &row.id).await;
+        pause = steps
+            .get(i + 1)
+            .map(|(next, _)| pause_at_documents(&rig, *next));
+        drop(release);
+    }
+    rig.until(|r| {
+        r.status == SourceStatus::Idle
+            && count(
+                &rig.core,
+                "SELECT COUNT(*) FROM sync_runs WHERE finished_at IS NOT NULL",
+            ) == 2
+    })
+    .await;
+}
+
 // ── slice 2: MCP sources ─────────────────────────────────────
 
 fn page(n: u32, hash: &str) -> ScriptedPage {

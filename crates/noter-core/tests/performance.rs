@@ -834,6 +834,62 @@ async fn the_brief_names_the_cause_of_each_bottleneck_in_the_ui_words() {
     }
 }
 
+#[tokio::test(start_paused = true)]
+async fn the_brief_carries_the_trend_of_an_over_budget_tile_with_or_without_a_direction() {
+    // Answer card per call = 1.8 s of stages plus the card's paint (the paint is the varying part).
+    let seed = |r: &Rig, paints: &[f64]| {
+        for (i, paint) in paints.iter().enumerate() {
+            let id = format!("c{i}");
+            let tick = format!("tick_{i}");
+            let at = NOW - (paints.len() - i) as i64 * DAY / 2;
+            r.call(&id, at);
+            r.metric(&id, at, "tick_stage", "signals", 300.0, Some(tick.as_str()));
+            r.metric(
+                &id,
+                at,
+                "tick_stage",
+                "first_token",
+                1_500.0,
+                Some(tick.as_str()),
+            );
+            r.metric(&id, at, "card_shown", "shown", *paint, Some(tick.as_str()));
+        }
+    };
+    let preview = BriefArgs {
+        period: PerfPeriod::Days7,
+        call_type: None,
+        action: BriefAction::Preview,
+    };
+    // Three calls: a series, not yet a direction (it takes four).
+    let r = rig();
+    seed(&r, &[5_000.0, 7_000.0, 8_000.0]);
+    let md = r
+        .core
+        .perf_brief(&main_window(), preview.clone())
+        .await
+        .unwrap()
+        .markdown
+        .unwrap();
+    assert!(
+        md.contains("- Trend: no direction yet (needs 4 calls); p95 per call, oldest first: 6.8, 8.8, 9.8 s."),
+        "{md}"
+    );
+    // Four calls getting slower: the direction is named.
+    let r = rig();
+    seed(&r, &[3_000.0, 4_000.0, 7_000.0, 8_000.0]);
+    let md = r
+        .core
+        .perf_brief(&main_window(), preview)
+        .await
+        .unwrap()
+        .markdown
+        .unwrap();
+    assert!(
+        md.contains("- Trend: worse; p95 per call, oldest first: 4.8, 5.8, 8.8, 9.8 s."),
+        "{md}"
+    );
+}
+
 // ---- Closing pass: the roll-up and trend criteria the earlier tests did not name ----
 
 impl Rig {
