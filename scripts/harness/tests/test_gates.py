@@ -817,7 +817,8 @@ class CiChangesTests(unittest.TestCase):
 
     # The XCUITests drive the built app: UI code they can see runs macos too (harness.toml `ui-native`).
     UI_ONLY = {"lint-ui", "arch", "unit-ui", "e2e-ui", "e2e-coverage", "e2e-report", "visual", "docs", "macos"}
-    BACKEND_ONLY = {"lint-rust", "arch", "unit-rust", "e2e-core", "e2e-coverage", "e2e-report", "docs", "macos"}
+    # A core crate reaches the XCUITests only through the built app: e2e-core covers it, main runs macos in full.
+    BACKEND_ONLY = {"lint-rust", "arch", "unit-rust", "e2e-core", "e2e-coverage", "e2e-report", "docs"}
 
     def test_frontend_only_change_runs_the_ui_side(self):
         # The real-core run is skipped; e2e-coverage judges main's real-core logs (ci.yml).
@@ -866,6 +867,12 @@ class CiChangesTests(unittest.TestCase):
         self.assertIn("macos", jobs)
         self.assertNotIn("visual", jobs)
         self.assertNotIn("lint-ui", jobs)
+
+    def test_only_the_native_crates_run_macos(self):
+        for f in ["crates/noter-native/src/lib.rs", "crates/noter-engine-client/src/lib.rs", "Cargo.lock"]:
+            self.assertIn("macos", self.run_jobs([f]), f)
+        for f in ["crates/noter-core/src/maintenance.rs", "crates/noter-protocol/src/lib.rs", "perf/budgets.toml"]:
+            self.assertNotIn("macos", self.run_jobs([f]), f)
 
     def test_a_dependency_change_runs_macos(self):
         for f in ["package.json", "apps/desktop/package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"]:

@@ -158,7 +158,7 @@ So, for example:
 | a screenshot spec | `visual`, `lint-ui`, `arch`, `docs` |
 | a UI flow spec (`tests/e2e/*.spec.ts`) | `e2e-core`, `e2e-ui`, `e2e-coverage`, `lint-ui`, `arch`, `docs` |
 | UI code (`apps/desktop/src/**`) | `lint-ui`, `arch`, `unit-ui`, `e2e-ui`, `e2e-coverage`, `visual`, `docs`, and `macos` when the XCUITests can see it (`ui-native`) |
-| Rust crates | `lint-rust`, `arch`, `unit-rust`, `e2e-core`, `e2e-coverage`, `docs`, `macos` |
+| Rust crates | `lint-rust`, `arch`, `unit-rust`, `e2e-core`, `e2e-coverage`, `docs`; `macos` only for the crates that talk to macOS (`noter-native`, `noter-engine-client`) and `Cargo.toml`/`Cargo.lock` (`rust-native`) |
 | the generated contract (`contracts/`, `bindings.ts`) | both sides (`unit-rust`, `unit-ui`, `e2e-core`, `e2e-ui`, `e2e-coverage`), plus `contract` and `visual` |
 | the Tauri host, the native tests or the engine | `macos`, `e2e-coverage`, `arch`, `docs` |
 | documentation (`docs/`, `.cf-studio/`, Markdown) | `arch` and `docs`; `docs/DESIGN.md` also `e2e-coverage` (judged on `main`'s logs) |
