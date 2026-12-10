@@ -475,6 +475,34 @@ impl Rig {
         );
     }
 
+    fn thread(&self, id: &str) {
+        self.insert(
+            "ask_threads",
+            vec![
+                ("id", json!(id)),
+                ("title", json!("t")),
+                ("scope", json!("{}")),
+                ("updated_at", json!(NOW - DAY)),
+            ],
+        );
+    }
+
+    fn turn(&self, id: &str, rating: Option<&str>, citations: &str) {
+        self.insert(
+            "ask_turns",
+            vec![
+                ("id", json!(id)),
+                ("thread_id", json!("t1")),
+                ("question", json!("q")),
+                ("answer_md", json!("a")),
+                ("citations", json!(citations)),
+                ("found", json!(1)),
+                ("asked_at", json!(NOW - DAY)),
+                ("rating", rating.map_or(Value::Null, |x| json!(x))),
+            ],
+        );
+    }
+
     fn run(&self, id: &str, call: &str, runtime: &str, cost: Option<f64>) {
         self.insert(
             "llm_runs",
@@ -610,7 +638,22 @@ async fn proposals_and_prompt_use_count_decisions_and_unedited_versions() {
     assert_eq!(
         rate(&o, "citations_accepted").rate,
         None,
-        "no citation decision is stored"
+        "no rated answer yet"
+    );
+    r.thread("t1");
+    for (id, rating, cites) in [
+        ("a1", Some("helpful"), "[{}]"),
+        ("a2", Some("not_helpful"), "[{}]"),
+        ("a3", None, "[{}]"),
+        ("a4", Some("helpful"), "[]"),
+    ] {
+        r.turn(id, rating, cites);
+    }
+    let o = r.overview(PerfPeriod::Days7).await;
+    assert_eq!(
+        rate(&o, "citations_accepted").rate,
+        Some(0.5),
+        "unrated and uncited answers are no decision"
     );
 }
 

@@ -75,8 +75,14 @@ pub(crate) fn rates(
         &[&since],
     )?;
     let proposals = rate("proposals_accepted", hit, of, i64::from(selected));
-    // Citation decisions are not stored anywhere: unavailable, not a proxy.
-    let citations = rate("citations_accepted", 0, 0, 0);
+    // The thumbs on a cited answer are the recorded citation decision (`ask_rate`, PRD 12); an
+    // unrated answer is no decision. Answers belong to no call, so the period bounds them.
+    let (hit, of, _) = two(
+        "SELECT COALESCE(SUM(rating = 'helpful'), 0), COUNT(*), 0 FROM ask_turns \
+         WHERE rating IS NOT NULL AND found = 1 AND citations <> '[]' AND asked_at >= ?1",
+        &[&since],
+    )?;
+    let citations = rate("citations_accepted", hit, of, i64::from(selected));
     // Handoff prompts used without a user edit, over items that have a generated prompt.
     let (hit, of, calls) = two(
         "WITH g AS (SELECT DISTINCT p.item_id AS id FROM prompt_versions p JOIN items i ON i.id = p.item_id \
