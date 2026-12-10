@@ -28,9 +28,10 @@ export function agentsHandlers(fake: Core.FakeCore): Core.Handlers {
   // As the core's read model: one council row per call type, with the agents that run on it.
   const view = (world: Core.FakeCore["world"]): Bindings.AgentsView => {
     const { copilot } = world.settings;
+    world.agents.agents.forEach((ag) => shared.settleAgent(world, ag));
     world.agents.council = world.call_types.call_types.map((t) => {
       const row = world.agents.council.find((r) => r.call_type === t.id);
-      const agents = world.agents.agents.filter((ag) => ag.enabled && ag.call_types.includes(t.id) && !(ag.status.type === "switched_off" && ag.status.call_type === t.id)).map((ag) => ag.id);
+      const agents = world.agents.agents.filter((ag) => ag.enabled && ag.call_types.includes(t.id) && !(ag.reasons ?? [ag.status]).some((r) => r.type === "switched_off" && r.call_type === t.id)).map((ag) => ag.id);
       return { call_type: t.id, live: row?.live ?? copilot.default_council_live, post_call: row?.post_call ?? copilot.default_council_post_call, agents };
     });
     world.agents.budget_total_pct = world.agents.agents.reduce((n, ag) => n + ag.budget_share, 0);
@@ -43,7 +44,8 @@ export function agentsHandlers(fake: Core.FakeCore): Core.Handlers {
     const names = { security_reviewer: "Security reviewer", qa: "QA", customer: "Customer", finance: "Finance", blank: "New agent" } as const;
     const name = a.name?.trim() || names[a.template];
     const base = world.agents.agents[0];
-    const ag: Bindings.AgentView = { ...base, runtime: fake.handlerState.newAgentRuntime ?? base.runtime, id: newId("agt"), rev: 1, name, badge: "person.crop.circle", builtin: false, enabled: false, order: world.agents.agents.length + 1, tools: [], call_types: [], budget_share: 0, status: { type: "disabled" }, skill_path: `skills/roles/${name.toLowerCase().replace(/\W+/g, "-")}/SKILL.md`, stats: { cards_7d: 0, useful_share: null } };
+    const ag: Bindings.AgentView = { ...base, runtime: fake.handlerState.newAgentRuntime ?? base.runtime, id: newId("agt"), rev: 1, name, badge: "person.crop.circle", builtin: false, enabled: false, order: world.agents.agents.length + 1, tools: [], call_types: [], budget_share: 0, status: { type: "disabled" }, reasons: [], skill_path: `skills/roles/${name.toLowerCase().replace(/\W+/g, "-")}/SKILL.md`, stats: { cards_7d: 0, useful_share: null } };
+    shared.settleAgent(world, ag);
     world.agents.agents.push(ag);
     emit("entity:changed", { type: "agent", agent: ag });
     return { agent: ag, change_id: shared.logChange(fake, world, { entity: { kind: "agent", id: ag.id, label: ag.name }, summary: `Added agent ${ag.name}` }) };
@@ -59,14 +61,15 @@ export function agentsHandlers(fake: Core.FakeCore): Core.Handlers {
     const share = a.patch.budget_share;
     if (share != null && world.agents.agents.reduce((n, x) => n + (x === ag ? share : x.budget_share), 0) > 100) throw shareError();
     Object.assign(ag, Object.fromEntries(Object.entries(a.patch).filter(([, v]) => v != null)));
-    // Ticking a self-switched-off call type again is Turn On.
-    if (ag.status.type === "switched_off" && a.patch.call_types?.includes(ag.status.call_type)) ag.status = { type: "ok" };
+    // Ticking a self-switched-off call type again is Turn On, for each switched-off call type it names.
+    const turnedOn = (r: Bindings.AgentStatus) => r.type === "switched_off" && !!a.patch.call_types?.includes(r.call_type);
+    if (turnedOn(ag.status)) ag.status = { type: "ok" };
+    ag.reasons = (ag.reasons ?? []).filter((r) => !turnedOn(r));
     ag.rev += 1;
-    // Disabled wins over every other state; switched on, the state is derived again.
-    if (a.patch.enabled === false) ag.status = { type: "disabled" };
-    else if (a.patch.enabled && ag.status.type === "disabled") ag.status = { type: "ok" };
-    // A runtime that is available takes the agent off pause (the one-click fix); Undo brings both back.
+    // Disabled wins over every other state; switched on, the state is derived again. A runtime that
+    // is available takes the agent off pause (the one-click fix); Undo brings both back.
     if (a.patch.runtime || a.patch.enabled) shared.refreshAgents(world);
+    else shared.settleAgent(world, ag);
     emit("entity:changed", { type: "agent", agent: ag });
     const runtime = a.patch.runtime ? { field: "runtime", before, after: ag.runtime } : {};
     return { agent: ag, change_id: shared.logChange(fake, world, { entity: { kind: "agent", id: ag.id, label: ag.name }, summary: `Changed ${ag.name}`, ...runtime }) };
@@ -113,9 +116,12 @@ export function agentsHandlers(fake: Core.FakeCore): Core.Handlers {
   },
   agent_switched_off_ack: (a, { world, emit }) => {
     const ag = shared.agent(world, a.agent_id);
-    if (ag.status.type !== "switched_off" || ag.status.call_type !== a.call_type) throw coreError("not_found", "the agent is not switched off for this call type");
-    if (!ag.status.acknowledged) {
-      ag.status = { ...ag.status, acknowledged: true };
+    shared.settleAgent(world, ag);
+    const off = ag.reasons!.find((r) => r.type === "switched_off" && r.call_type === a.call_type);
+    if (off?.type !== "switched_off") throw coreError("not_found", "the agent is not switched off for this call type");
+    if (!off.acknowledged) {
+      ag.reasons = ag.reasons!.map((r) => (r === off ? { ...off, acknowledged: true } : r));
+      ag.status = ag.reasons[0]!;
       emit("entity:changed", { type: "agent", agent: ag });
     }
     return ag;

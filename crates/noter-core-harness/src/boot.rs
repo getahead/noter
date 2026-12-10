@@ -29,7 +29,7 @@ use noter_protocol::model::*;
 use noter_protocol::{
     AudioChannel, BatchId, CallId, CallTypeId, ChangeId, ConfidenceLevel, CoreError, DetectionId,
     DurationMs, EffectiveMode, ErrorCode, EvidenceId, JobId, JobRunId, OffsetMs, PermissionKind,
-    PermissionState, Rev, SegmentId, TimestampMs,
+    PermissionState, Rev, SegmentId, SpeakerId, TimestampMs,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -406,28 +406,87 @@ fn failed_run(
     Ok(())
 }
 
+/// 14 saved calls (clones of Backend sync) holding the 21 lines of the “ostor” term proposal: line
+/// `n` (1 to 21) is in call `(n - 1) % 14 + 1`, so seven calls have two lines and seven have one.
+fn ostor_transcripts(w: &mut FakeWorld) {
+    let (Some(row), Some(detail), Some(snap)) = (
+        w.calls
+            .iter()
+            .find(|c| c.id.as_str() == "call_backend")
+            .cloned(),
+        w.call_details
+            .iter()
+            .find(|d| d.call.id.as_str() == "call_backend")
+            .cloned(),
+        w.transcripts
+            .iter()
+            .find(|t| t.call_id.as_str() == "call_backend")
+            .cloned(),
+    ) else {
+        return;
+    };
+    let Some(line) = snap.segments.first().cloned() else {
+        return;
+    };
+    for c in 1..=14u32 {
+        let id = CallId::new(format!("call_ostor_{c:02}"));
+        let mut call = row.clone();
+        call.id = id.clone();
+        call.title = format!("Backend sync {c}");
+        call.started_at = TimestampMs(w.now.0 - 14 * 86_400_000 - i64::from(c) * 3_600_000);
+        let suffix = |speaker: &str| format!("{speaker}_o{c:02}");
+        let mut d = detail.clone();
+        d.call = call.clone();
+        d.marks = vec![];
+        d.gaps = vec![];
+        d.first_recorded_call = false;
+        for sp in d.speakers.iter_mut() {
+            sp.id = SpeakerId(suffix(sp.id.as_str()));
+            sp.call_id = id.clone();
+        }
+        let mut t = snap.clone();
+        t.call_id = id.clone();
+        t.live = false;
+        (t.hypotheses, t.marks, t.gaps) = (vec![], vec![], vec![]);
+        t.speakers = d.speakers.clone();
+        t.segments = (1..=21u32)
+            .filter(|n| (n - 1) % 14 + 1 == c)
+            .map(|n| {
+                let mut s = line.clone();
+                s.id = SegmentId(seed::term_span_id("ostor", n));
+                s.call_id = id.clone();
+                s.speaker.speaker_id = SpeakerId(suffix(line.speaker.speaker_id.as_str()));
+                s.t0_ms = OffsetMs(60_000 + n * 10_000);
+                s.t1_ms = OffsetMs(60_000 + n * 10_000 + 8_000);
+                s.text = seed::term_span_before("ostor", n);
+                s
+            })
+            .collect();
+        w.calls.push(call);
+        w.call_details.push(d);
+        w.transcripts.push(t);
+    }
+}
+
 /// Three waiting proposals: the “ostor” term over 14 transcripts, a close item with Bitbucket and
 /// Jira evidence, and a close item whose target the user edited after the proposal.
 fn waiting_proposals(w: &mut FakeWorld) {
-    // The term proposal's 13 spans are real lines that still say “o-store”, and the two items it
-    // would close are open: accepting replays each row on its entity.
-    if let Some(t) = (w.transcripts.iter_mut()).find(|t| !t.live && !t.segments.is_empty()) {
-        let template = t.segments[0].clone();
-        let call = t.call_id.clone();
-        for n in 1..14u32 {
-            let mut s = template.clone();
-            s.id = SegmentId(seed::term_span_id("ostor", n));
-            s.call_id = call.clone();
-            s.t0_ms = OffsetMs(1_200_000 + n * 10_000);
-            s.t1_ms = OffsetMs(1_200_000 + n * 10_000 + 8_000);
-            s.text = seed::term_span_before("ostor", n);
-            t.segments.push(s);
-        }
-    }
+    // The term proposal's 21 spans are real lines that still say “o-store”, in 14 transcripts (one
+    // or two lines each): accepting replays each row on its line, and the items it would close
+    // are open.
+    ostor_transcripts(w);
     for item in w.items.iter_mut() {
-        if matches!(item.id.as_str(), "itm_virt" | "itm_token") {
+        if item.id.as_str() == "itm_virt" {
             item.status = ItemStatus::Open;
             (item.handoff, item.closed_by, item.done_at) = (None, None, None);
+        }
+        // The replay item was marked done, and its text edited, after its close proposal was
+        // staged: accepting that proposal is a conflict.
+        if item.id.as_str() == "itm_replay" {
+            item.status = ItemStatus::Done;
+            item.done_at = Some(TimestampMs(w.now.0 - 1_800_000));
+            item.text = "Replay buffer for websocket reconnects, now 5 minutes deep".into();
+            item.edited = true;
         }
     }
     let at = |ms: i64| TimestampMs(w.now.0 + ms);
@@ -478,7 +537,8 @@ fn waiting_proposals(w: &mut FakeWorld) {
             id: "gls_ostor".into(),
             label: "ostor".into(),
         },
-        14,
+        // The term row and its 21 lines; the title names the 14 transcripts they are in.
+        22,
         -6 * 3_600_000,
     );
     ostor.evidence = vec![evidence(
@@ -513,34 +573,34 @@ fn waiting_proposals(w: &mut FakeWorld) {
             at(-86_400_000),
         ),
     ];
-    let mut token = row(
-        "chg_prop_token",
+    let mut replay = row(
+        "chg_prop_replay",
         ProposalKind::CloseItem,
-        "Close “Rotate the staging Jira token”",
-        "VSTOR-9790 moved to Done",
-        item("itm_token", "Rotate the staging Jira token"),
+        "Close “Replay buffer for websocket reconnects”",
+        "VSTOR-9912 moved to Done",
+        item("itm_replay", "Replay buffer for websocket reconnects"),
         1,
         -2 * 3_600_000,
     );
-    token.evidence = vec![evidence(
-        "evd_token",
+    replay.evidence = vec![evidence(
+        "evd_replay",
         EvidenceSource::Jira,
-        "VSTOR-9790",
+        "VSTOR-9912",
         "Moved to Done",
         at(-86_400_000),
     )];
-    w.proposals = vec![virt, token, ostor];
-    // The user edited the token item after it was proposed: the proposal is stale.
+    w.proposals = vec![virt, replay, ostor];
+    // The user marked the replay item done and edited its text after the proposal was staged.
     w.changes.push(ChangeRow {
-        id: ChangeId("chg_prop_token_edit".into()),
+        id: ChangeId("chg_prop_replay_edit".into()),
         batch_id: None,
         batch_size: 1,
         at: at(-1_800_000),
         actor: Actor::You,
-        entity: item("itm_token", "Rotate the staging Jira token"),
+        entity: item("itm_replay", "Replay buffer for websocket reconnects"),
         field: Some("text".into()),
-        before: Some("Rotate the staging Jira token".into()),
-        after: Some("Rotate the staging Jira token before Friday".into()),
+        before: Some("Replay buffer for websocket reconnects".into()),
+        after: Some("Replay buffer for websocket reconnects, now 5 minutes deep".into()),
         summary: "Edited the item".into(),
         reason: None,
         evidence: vec![],
@@ -771,7 +831,7 @@ pub fn scenario(name: &str, now: TimestampMs, w: &mut FakeWorld) -> Result<(), S
                 JobKind::EvidenceCollection,
                 "Evidence collection",
             ),
-            ErrorCode::EvidenceToolMissing,
+            ErrorCode::TrackerUnreachable,
         )?,
         "activity-failed-rollup" => failed_run(
             w,
@@ -842,6 +902,8 @@ pub struct Harness {
     panel: Arc<ScriptedPanel>,
     /// The shortcut host, for the chords `world_set` holds for another app.
     shortcuts: Arc<ScriptedShortcuts>,
+    /// The user's evidence tools as a scripted Mac has them.
+    evidence_tools: Arc<ScriptedEvidenceTools>,
     /// The last world `world_set` accepted, for the slices no M0 service owns.
     world: Mutex<FakeWorld>,
     dir: PathBuf,
@@ -971,6 +1033,8 @@ impl Harness {
         // @cpt-begin:cpt-noter-algo-core-harness-boot:p1:inst-build-core
         let core = Arc::new(Core::open(&dir, deps).map_err(|e| e.to_string())?);
         core.start_first_run();
+        let evidence_tools = Arc::new(ScriptedEvidenceTools::new());
+        core.set_evidence_tools(evidence_tools.clone());
         // The core reads the accounts once at launch on its own (issue 1139): the world is
         // seeded only after that read, so a CLI probe answering late never overwrites it.
         core.accounts_read_at_launch().await;
@@ -991,6 +1055,7 @@ impl Harness {
             skew,
             panel,
             shortcuts,
+            evidence_tools,
             world: Mutex::new(w.clone()),
             dir,
             keep_dir: options.data_dir.is_some(),
@@ -1240,6 +1305,11 @@ impl Harness {
         w["glossary"] = self
             .call(WindowLabel::Settings, "glossary_list", json!({}))
             .await?;
+        // The evidence tools are the scripted Mac's, as `jobs_list` reads them.
+        let jobs = self
+            .call(WindowLabel::Settings, "jobs_list", json!({}))
+            .await?;
+        w["jobs"]["evidence_tools"] = jobs["evidence_tools"].clone();
         w["app"] = self
             .call(WindowLabel::Main, "app_snapshot", json!({}))
             .await?;
@@ -1301,6 +1371,17 @@ impl Harness {
         let done = self.world_set(json!({ "world": w })).await?;
         self.scenario_effects(name)?;
         Ok(done)
+    }
+
+    /// The tool a control names.
+    fn evidence_tool(&self, args: &Value) -> Result<noter_core::EvidenceTool, CoreError> {
+        let name = args["tool"].as_str().unwrap_or_default();
+        ScriptedEvidenceTools::named(name).ok_or_else(|| {
+            CoreError::new(
+                ErrorCode::InvalidInput,
+                format!("unknown evidence tool {name}"),
+            )
+        })
     }
 
     /// Clears the change log and/or the job runs in the harness's own store (see `world_set`).
@@ -1580,6 +1661,28 @@ impl Harness {
             }
             proposed.extend(seed::proposal_rows(&p));
         }
+        // A tool the world installs or removes is the scripted Mac's own change.
+        for tool in wanted["jobs"]["evidence_tools"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            let Some(which) = tool["tool"].as_str().and_then(ScriptedEvidenceTools::named) else {
+                continue;
+            };
+            let now = current["jobs"]["evidence_tools"]
+                .as_array()
+                .into_iter()
+                .flatten();
+            if now.into_iter().find(|c| c["tool"] == tool["tool"]) != Some(tool) {
+                self.evidence_tools.set(
+                    which,
+                    tool["installed"] == true,
+                    tool["path"].as_str().map(str::to_string),
+                    tool["version"].as_str().map(str::to_string),
+                );
+            }
+        }
         // A last run the world adds is a `job_runs` row of a job the scheduler knows.
         let known_runs: Vec<&Value> = (accepted["jobs"]["jobs"].as_array().into_iter().flatten())
             .map(|j| &j["last_run"]["id"])
@@ -1856,6 +1959,53 @@ impl Controls for Harness {
             match name {
                 "world_get" => self.world_get().await,
                 "scenario" => self.apply_scenario(&args).await,
+                // `{ tool, installed, path?, version? }`: the scripted Mac installs or removes `acli`,
+                // `bkt` or `gh`.
+                "evidence_tool" => {
+                    let tool = self.evidence_tool(&args)?;
+                    self.evidence_tools.set(
+                        tool,
+                        args["installed"].as_bool().unwrap_or(true),
+                        args["path"].as_str().map(str::to_string),
+                        args["version"].as_str().map(str::to_string),
+                    );
+                    Ok(json!({}))
+                }
+                // `{ tool, key, reference?, summary?, default_branch? }`: what the tool finds for
+                // `key` from now on: a merged pull request (`gh`, `bkt`) or a Done issue (`acli`).
+                "evidence_merge" => {
+                    let tool = self.evidence_tool(&args)?;
+                    let key = args["key"].as_str().unwrap_or_default().to_string();
+                    let (source, completion) = match tool {
+                        noter_core::EvidenceTool::Acli => {
+                            (EvidenceSource::Jira, noter_core::Completion::JiraDone)
+                        }
+                        noter_core::EvidenceTool::Bkt => (
+                            EvidenceSource::Bitbucket,
+                            noter_core::Completion::MergedPr {
+                                default_branch: args["default_branch"].as_bool().unwrap_or(true),
+                            },
+                        ),
+                        noter_core::EvidenceTool::Gh => (
+                            EvidenceSource::Github,
+                            noter_core::Completion::MergedPr {
+                                default_branch: args["default_branch"].as_bool().unwrap_or(true),
+                            },
+                        ),
+                    };
+                    let fact = noter_core::Fact {
+                        source,
+                        reference: args["reference"].as_str().unwrap_or(&key).to_string(),
+                        summary: args["summary"].as_str().unwrap_or("Merged").to_string(),
+                        // After the call the item came from: a fact must be newer than it to close.
+                        dated_at: TimestampMs(self.clock.now().0 + 60_000),
+                        confidence: ConfidenceLevel::High,
+                        completion,
+                        key: Some(key.clone()),
+                    };
+                    self.evidence_tools.merge(tool, &key, fact);
+                    Ok(json!({}))
+                }
                 "world_set" => self.world_set(args).await,
                 "topic_centroids" => self.seed_topic_centroids(args),
                 // `{ speaker_id, as_call }`: the speaker's stored voice becomes the one the scripted

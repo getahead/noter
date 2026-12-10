@@ -20,8 +20,8 @@ import { slots as itemSlots } from "../items/slots";
 import { groupByDay, sameTarget, undoTarget } from "../history/history";
 import { holdUndo, runUndo, undoWorking, useUndo } from "../history/undo";
 import "../history/history.css";
-import { activityState, failureReason, runningJobs, sectionsOf, type ActivityFilter, type ActivityState } from "./activity";
-import { decide, loadActivity, readCurrent, readTerm, saveRule } from "./actions";
+import { activityState, failureReason, focusAfter, mergeRows, oldestBefore, openOf, remembered, runningJobs, sectionsOf, settingsPaneFor, WINDOW, type ActivityFilter, type ActivityState } from "./activity";
+import { decide, loadActivity, readCurrent, readDecisions, readEarlier, readTerm, saveRule } from "./actions";
 import { INITIAL, ruleVariants, shownProposals, step, type Ev, type Op, type RowState } from "./proposal";
 import { BatchRow } from "./BatchRow";
 import { readKept } from "./batch";
@@ -36,7 +36,7 @@ const FILTERS: { value: ActivityFilter; label: "history.all" | "activity.proposa
 ];
 
 // @cpt-component:cpt-noter-component-screen-activity:p6
-export function ActivityPage({ filter, setFilter }: { filter: ActivityFilter; setFilter: (f: ActivityFilter) => void }) {
+export function ActivityPage({ filter, setFilter, focusId = null }: { filter: ActivityFilter; setFilter: (f: ActivityFilter) => void; /** A proposal a Today link names: opened and focused once it is in the queue. */ focusId?: string | null }) {
   const bridge = useBridge();
   const prefs = useWindow(bridge, (s) => s.app?.prefs);
   const strip = useUndo();
@@ -54,6 +54,15 @@ export function ActivityPage({ filter, setFilter }: { filter: ActivityFilter; se
   const [terms, setTerms] = useState<Record<string, GlossaryTerm | null>>({});
   const [saved, setSaved] = useState<string | null>(null);
   const [kept, setKept] = useState<Change[] | null>(null);
+  // earlier days read so far, for this filter; the log draws WINDOW rows and grows by WINDOW per action
+  const [more, setMore] = useState<{ filter: ActivityFilter; rows: Change[]; to: number; next: string | null; done: boolean } | null>(null);
+  const [moreFailed, setMoreFailed] = useState<ActivityFilter | null>(null);
+  const [lim, setLim] = useState<{ filter: ActivityFilter; n: number }>({ filter, n: WINDOW });
+  const limit = lim.filter === filter ? lim.n : WINDOW;
+  const setLimit = (n: number) => setLim({ filter, n });
+  const [decisions, setDecisions] = useState<{ filter: ActivityFilter; rows: Change[] } | null>(null);
+  const [focusRow, setFocusRow] = useState<string | null>(null);
+  const focused = useRef<string | null>(null);
   const [started, setStarted] = useState<ReadonlySet<string>>(new Set());
   // a failed run stays on its row while its retry runs, though the core no longer lists it as failed
   const [held, setHeld] = useState<Record<string, JobRunRow>>({});
@@ -70,6 +79,21 @@ export function ActivityPage({ filter, setFilter }: { filter: ActivityFilter; se
   }, [bridge, filter]);
   const reload = useRef(load);
   reload.current = load;
+  // @cpt-begin:cpt-noter-flow-ui-activity-browse:p6:inst-filter-read
+  // Proposals reads the decisions the core marks, again whenever the page rereads
+  useEffect(() => {
+    if (filter === "proposals") void readDecisions(bridge).then((rows) => rows && setDecisions({ filter, rows }));
+  }, [bridge, filter, data]);
+  // @cpt-end:cpt-noter-flow-ui-activity-browse:p6:inst-filter-read
+  // @cpt-begin:cpt-noter-flow-ui-activity-browse:p6:inst-open
+  // a Today link opens and focuses its proposal once the queue holds it, once
+  useEffect(() => {
+    if (!focusId || focused.current === focusId || !data?.view.proposals.some((p) => p.id === focusId)) return;
+    focused.current = focusId;
+    dispatch(focusId, { t: "toggle" });
+    setFocusRow(focusId);
+  }, [focusId, data, dispatch]);
+  // @cpt-end:cpt-noter-flow-ui-activity-browse:p6:inst-open
   // @cpt-begin:cpt-noter-flow-ui-activity-maintenance:p6:inst-finish
   // a terminal run event rereads Activity: a failure goes only when the core says it is resolved
   const terminal = Object.values(runs).filter((r) => r.status === "succeeded" || r.status === "failed" || r.status === "cancelled").length;
@@ -88,10 +112,13 @@ export function ActivityPage({ filter, setFilter }: { filter: ActivityFilter; se
   const loaded = data?.filter === filter;
   const failed = failedFor === filter;
   useEffect(() => afterTimer(300, !loaded && !failed, setLate), [loaded, failed]);
-  const base = loaded ? sectionsOf(data.view, filter) : { failures: [], proposals: [], changes: [] };
+  const base = loaded ? sectionsOf(data.view, filter, decisions?.filter === filter ? decisions.rows : []) : { failures: [], proposals: [], changes: [] };
   const withProposals = filter === "all" || filter === "proposals" ? { ...base, proposals: shownProposals(base.proposals, rows, retained) } : base;
+  const log = more?.filter === filter ? mergeRows(withProposals.changes, more.rows) : withProposals.changes;
+  const hasMore = filter !== "proposals" && (limit < log.length || !(more?.filter === filter && more.done));
+  const windowed = { ...withProposals, changes: [...log].sort((a, b) => b.at - a.at).slice(0, limit) };
   const retry = Object.values(held).filter((r) => running.has(r.job_id) && !withProposals.failures.some((f) => f.job_id === r.job_id));
-  const sections = withProposals.failures.length || filter === "all" || filter === "jobs" ? { ...withProposals, failures: [...withProposals.failures, ...(filter === "all" || filter === "jobs" ? retry : [])] } : withProposals;
+  const sections = filter === "all" || filter === "jobs" ? { ...windowed, failures: [...withProposals.failures, ...retry] } : windowed;
   const state = activityState({ loaded, failed, sections, filtered: filter !== "all" });
 
   const reverse = (row: Change, mode: "undo" | "redo") => {
@@ -104,6 +131,26 @@ export function ActivityPage({ filter, setFilter }: { filter: ActivityFilter; se
     void runUndo(bridge);
   };
   // @cpt-begin:cpt-noter-flow-ui-activity-undo-batch:p6:inst-inspector
+  // @cpt-begin:cpt-noter-algo-ui-activity-sections:p6:inst-window
+  const showMore = async () => {
+    if (limit < log.length) return setLimit(limit + WINDOW);
+    const to = more?.filter === filter ? more.to : (oldestBefore(log) ?? Date.now());
+    const page = await readEarlier(bridge, filter, to, more?.filter === filter ? (more.next ?? undefined) : undefined);
+    setMoreFailed(page ? null : filter);
+    if (!page) return;
+    setMore({ filter, rows: mergeRows(more?.filter === filter ? more.rows : [], page.rows), to, next: page.next, done: page.next === null });
+    setLimit(limit + WINDOW);
+  };
+  // @cpt-end:cpt-noter-algo-ui-activity-sections:p6:inst-window
+  // @cpt-begin:cpt-noter-flow-ui-activity-browse:p6:inst-preserve
+  // Back returns to the filter and scroll left: the scroll is saved on leaving and put back once the page has its rows
+  const restored = useRef(false);
+  useEffect(() => {
+    const el = globalThis.document?.querySelector('[data-component="cpt-noter-component-screen-activity"]')?.closest(".np-content");
+    if (el && loaded && !restored.current) (restored.current = true, (el.scrollTop = remembered.scroll));
+    return () => void (el && restored.current && (remembered.scroll = el.scrollTop));
+  }, [loaded]);
+  // @cpt-end:cpt-noter-flow-ui-activity-browse:p6:inst-preserve
   // @cpt-begin:cpt-noter-flow-ui-activity-maintenance:p6:inst-run
   const retryJob = async (run: JobRunRow) => {
     setHeld((x) => ({ ...x, [run.job_id]: run }));
@@ -114,9 +161,13 @@ export function ActivityPage({ filter, setFilter }: { filter: ActivityFilter; se
   };
   // @cpt-end:cpt-noter-flow-ui-activity-maintenance:p6:inst-run
   // @cpt-begin:cpt-noter-flow-ui-activity-maintenance:p6:inst-enter
-  const openSettings = () => void bridge.act("window:navigate", "window_navigate", () => bridge.core.windowNavigate({ target: { type: "settings", pane: "maintenance" } }));
+  const openSettings = (run: JobRunRow) => void bridge.act("window:navigate", "window_navigate", () => bridge.core.windowNavigate({ target: { type: "settings", pane: settingsPaneFor(run.kind) } }));
   // @cpt-end:cpt-noter-flow-ui-activity-maintenance:p6:inst-enter
-  const openItem = (row: Change) => itemSlots.inspect?.(bridge, row.entity.id);
+  const openRow = (row: Change) => {
+    const to = openOf(row);
+    if (to === "inspector") itemSlots.inspect?.(bridge, row.entity.id);
+    else if (to) void bridge.act("window:navigate", "window_navigate", () => bridge.core.windowNavigate({ target: to }));
+  };
   // @cpt-end:cpt-noter-flow-ui-activity-undo-batch:p6:inst-inspector
   // @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-if-decision
   const run = async (row: Proposal, op: Op, retry = false) => {
@@ -165,9 +216,11 @@ export function ActivityPage({ filter, setFilter }: { filter: ActivityFilter; se
         key={row.id}
         row={row}
         state={state}
+        prefs={prefs}
         current={current[row.id] ?? null}
         variants={ruleVariants(terms[row.id] ?? undefined)}
         tabIndex={tabIndex}
+        focus={focusRow === row.id}
         onToggle={() => dispatch(row.id, { t: "toggle" })}
         onDecide={(op) => void run(row, op)}
         onRule={() => openRule(row)}
@@ -175,9 +228,12 @@ export function ActivityPage({ filter, setFilter }: { filter: ActivityFilter; se
         onDismiss={() => void run(row, "dismiss")}
         onRetry={() => void run(row, state.op ?? "accept", true)}
         onUndo={() => undoDecision(row)}
-        onLog={() => {
+        onLog={(hadFocus) => {
           // @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-log-outcome
           dispatch(row.id, { t: "log" });
+          // @cpt-begin:cpt-noter-algo-ui-activity-sections:p6:inst-focus
+          if (hadFocus) setFocusRow(focusAfter(sections.proposals.map((r) => r.id), row.id));
+          // @cpt-end:cpt-noter-algo-ui-activity-sections:p6:inst-focus
           void load();
           // @cpt-end:cpt-noter-flow-ui-activity-decide:p6:inst-log-outcome
         }}
@@ -200,8 +256,11 @@ export function ActivityPage({ filter, setFilter }: { filter: ActivityFilter; se
       lead={leadOf}
       kept={kept}
       onCloseKept={() => setKept(null)}
-      onOpen={openItem}
+      onOpen={openRow}
       running={running}
+      hasMore={hasMore}
+      moreFailed={moreFailed === filter}
+      onMore={() => void showMore()}
       onRetryJob={(r) => void retryJob(r)}
       onOpenSettings={openSettings}
       bridge={bridge}
@@ -231,12 +290,16 @@ export interface ActivityViewProps {
   /** The user's later edits a partial undo kept, while the panel is open. */
   kept?: Change[] | null;
   onCloseKept?: () => void;
-  /** Open on an evidence closure: the Item inspector. */
+  /** Open on a row whose record has a page: an item, a call or a person. */
   onOpen?: (row: Change) => void;
   /** Jobs with a run in progress: their failed row shows it instead of Try Again. */
   running?: ReadonlySet<string>;
+  /** More of the log can be shown: rows already read, or earlier days the core still has. */
+  hasMore?: boolean;
+  moreFailed?: boolean;
+  onMore?: () => void;
   onRetryJob?: (run: JobRunRow) => void;
-  onOpenSettings?: () => void;
+  onOpenSettings?: (run: JobRunRow) => void;
   bridge?: Bridge;
   renderProposal: (row: Proposal, tabIndex: number) => ReactNode;
   busyTarget: Parameters<typeof sameTarget>[0] | null;
@@ -253,7 +316,7 @@ export function ActivityView(p: ActivityViewProps) {
   const groups = groupByDay(sections.changes, p.now ?? Date.now(), prefs);
   const filterName = t(FILTERS.find((f) => f.value === p.filter)!.label).toLowerCase();
   return (
-    <section data-component="cpt-noter-component-screen-activity" data-state={state.toLowerCase()} className="pc-hist" aria-label={t("activity.title")}>
+    <section data-component="cpt-noter-component-screen-activity" data-state={state.toLowerCase()} className="pc-hist ac-page" aria-label={t("activity.title")}>
       <div className="pc-hist__filters">
         <SegmentedControl variant="option" label={t("activity.filter")} items={FILTERS.map((f) => ({ value: f.value, label: t(f.label) }))} value={p.filter} onAction={p.onFilter} />
         {p.exported && <span className="np-dim pc-hist__count" role="status">{t("history.exported", { path: p.exported })}</span>}
@@ -278,13 +341,19 @@ export function ActivityView(p: ActivityViewProps) {
           {[0, 1, 2].map((i) => <div key={i} className="pc-skel__line" style={{ width: "90%" }} />)}
         </div>
       )}
+      {state === "EMPTY" && (p.filter === "all" || p.filter === "proposals") && (
+        <div className="pc-hist__group" data-region="AC-R4">
+          <h3 className="pc-hist__day">{t("activity.waiting", { count: 0 })}</h3>
+          <div className="np-dim">{t("activity.nothing_waiting")}</div>
+        </div>
+      )}
       {state === "EMPTY" && <EmptyState variant="first-use" icon="inbox" title={t("activity.empty_log")} body={t("activity.empty_log_body")} />}
       {state === "FILTERED_EMPTY" && <EmptyState variant="filtered" title={p.filter === "models" ? t("activity.nothing_waiting_models") : t("activity.filter_empty", { filter: filterName })} />}
       {state === "READY" && (
         <div onKeyDown={(e) => moveFocus(e, ".pc-chg, .ac-prop", false)}>
           {sections.failures.length > 0 && (
             <div className="pc-hist__group" data-region="AC-R2">
-              <h3 className="pc-hist__day">{t("activity.attention")}</h3>
+              <h3 className="pc-hist__day">{t("activity.attention", { count: sections.failures.length })}</h3>
               <ul className="pc-hist__list">
                 {sections.failures.map((r, i) => {
                   const going = p.running?.has(r.job_id);
@@ -297,7 +366,7 @@ export function ActivityView(p: ActivityViewProps) {
                       </div>
                       <div className="pc-chg__actions">
                         {!going && p.onRetryJob && <PushButton label={t("action.try_again")} size="small" onAction={() => p.onRetryJob!(r)} />}
-                        {p.onOpenSettings && <PushButton label={t("activity.open_settings")} size="small" variant="quiet" onAction={p.onOpenSettings} />}
+                        {p.onOpenSettings && <PushButton label={t("activity.open_settings")} size="small" variant="quiet" onAction={() => p.onOpenSettings!(r)} />}
                       </div>
                     </li>
                   );
@@ -307,7 +376,7 @@ export function ActivityView(p: ActivityViewProps) {
           )}
           {(p.filter === "all" || p.filter === "proposals") && (
             <div className="pc-hist__group" data-region="AC-R3">
-              <h3 className="pc-hist__day">{t("activity.waiting")}</h3>
+              <h3 className="pc-hist__day">{t("activity.waiting", { count: sections.proposals.length })}{sections.proposals.length > 0 && <span className="np-dim ac-legend"> · {t("activity.legend")}</span>}</h3>
               {sections.proposals.length === 0 ? (
                 <div className="np-dim">{t("activity.nothing_waiting")}</div>
               ) : (
@@ -323,7 +392,7 @@ export function ActivityView(p: ActivityViewProps) {
                   const stop = gi === 0 && i === 0 && !sections.failures.length && !sections.proposals.length ? 0 : -1;
                   const busy = p.busyTarget !== null && sameTarget(p.busyTarget, undoTarget(r));
                   const note = r.status === "undone" ? t("activity.undone_by_you") : undefined;
-                  const open = r.entity.kind === "item" && r.evidence.some((e) => e.closed_item) && p.onOpen ? <PushButton label={t("activity.open")} size="small" variant="quiet" onAction={() => p.onOpen!(r)} /> : undefined;
+                  const open = openOf(r) !== null && p.onOpen ? <PushButton label={t("activity.open")} size="small" variant="quiet" onAction={() => p.onOpen!(r)} /> : undefined;
                   return r.batch_size > 1 && r.batch_id && p.bridge ? (
                     <BatchRow key={r.id} bridge={p.bridge} row={r} prefs={prefs} busy={busy} tabIndex={stop} note={note} lead={p.lead?.(r)} onReverse={p.onReverse} actionsExtra={open} />
                   ) : (
@@ -333,6 +402,8 @@ export function ActivityView(p: ActivityViewProps) {
               </ul>
             </div>
           ))}
+          {p.moreFailed && <InlineBanner banner={{ id: "more-error", severity: "error", text: t("activity.log_error"), actions: [{ label: t("action.try_again"), onAction: p.onMore ?? (() => {}) }] }} />}
+          {p.hasMore && p.onMore && <PushButton label={t("activity.show_more")} size="small" onAction={p.onMore} />}
         </div>
       )}
     </section>

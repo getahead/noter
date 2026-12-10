@@ -106,7 +106,7 @@ export async function rerunArchive(bridge: Bridge, call: CallRow) {
 }
 
 /** The ⋯ menu's items for a call (the later items join with their features). */
-export function moreItems(call: CallRow, types: CallTypeInfo[], act: { rename: () => void; deleteAudio?: (() => void) | null; type: (id: string) => void; sensitive: () => void; finder: () => void; remove: (() => void) | null; regenerate?: () => void; rerun?: (() => void) | null }): MenuItem[] {
+export function moreItems(call: CallRow, types: CallTypeInfo[], act: { rename: () => void; deleteAudio?: (() => void) | null; type: (id: string) => void; sensitive: () => void; finder: () => void; remove: (() => void) | null; regenerate?: () => void; performance?: () => void; rerun?: (() => void) | null }): MenuItem[] {
   const sensitive = call.privacy === "sensitive";
   return [
     // @cpt-begin:cpt-noter-flow-ui-library-calls-edit:p2:inst-user-edit
@@ -117,6 +117,7 @@ export function moreItems(call: CallRow, types: CallTypeInfo[], act: { rename: (
     { divider: true },
     ...(act.regenerate ? [{ label: t("outputs.menu.regenerate"), onSelect: act.regenerate }] : []),
     ...(act.rerun === undefined ? [] : [{ label: t("callpage.archive_rerun"), disabled: act.rerun === null, onSelect: act.rerun ?? undefined }]),
+    ...(act.performance ? [{ label: t("callpage.show_performance"), onSelect: act.performance }] : []),
     { label: t("callpage.show_in_finder"), onSelect: act.finder },
     ...(act.deleteAudio ? [{ label: t("audio.delete"), onSelect: act.deleteAudio }] : []),
     { divider: true },

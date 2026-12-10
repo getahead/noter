@@ -148,7 +148,7 @@ On a pull request each job runs only if the change can affect what it checks (ow
 | `e2e-coverage`, `e2e-report` | everything `e2e-core` and `e2e-ui` read, `docs/DESIGN.md` (its stories set the bar), and every run of `macos` (its XCUITest results count) |
 | `visual` | the UI app, `apps/desktop/tests/visual/**` (specs, fixtures, baselines), the test helpers it imports (`tests/support`, `tests/e2e/support`, `playwright.config.ts`), `contracts/**` |
 | `docs` (`cfs validate`) | source files (their `@cpt-*` markers), `docs/**`, `.cf-studio/**`, Markdown |
-| `macos` | the Rust crates, the UI the XCUITests can see (`ui-native`: the boot path, `core`, `i18n` (the Tauri host compiles in `src/i18n/en.ts`), shared `ui` and `styles`, the shell, call window, record prompt, Settings and setup; the code, not the CSS or unit tests, of the pages they drive: Today, Calls, People, the call page, items, handoff, speakers, transcript, notifications, History's undo; every page's `register` file; the app's build config and `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`), `apps/desktop/src-tauri/**`, `apps/desktop/tests/native/**`, `engine/**`. UI the XCUITests cannot see (the Ask page, those pages' CSS, unit tests) skips the scarce `macos-15` runner and is judged on `main`'s XCUITest results |
+| `macos` | the crates that talk to macOS (`noter-native`, `noter-engine-client`) and `Cargo.toml`/`Cargo.lock`, the UI the XCUITests can see (`ui-native`: the boot path, `core`, `i18n` (the Tauri host compiles in `src/i18n/en.ts`), shared `ui` and `styles`, the shell, call window, record prompt, Settings and setup; the code, not the CSS or unit tests, of the pages they drive: Today, Calls, People, the call page, items, handoff, speakers, transcript, notifications, History's undo; every page's `register` file; the app's build config and `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`), `apps/desktop/src-tauri/**`, `apps/desktop/tests/native/**`, `engine/**`. UI the XCUITests cannot see (the Ask page, those pages' CSS, unit tests) skips the scarce `macos-15` runner and is judged on `main`'s XCUITest results |
 
 So, for example:
 
@@ -158,13 +158,15 @@ So, for example:
 | a screenshot spec | `visual`, `lint-ui`, `arch`, `docs` |
 | a UI flow spec (`tests/e2e/*.spec.ts`) | `e2e-core`, `e2e-ui`, `e2e-coverage`, `lint-ui`, `arch`, `docs` |
 | UI code (`apps/desktop/src/**`) | `lint-ui`, `arch`, `unit-ui`, `e2e-ui`, `e2e-coverage`, `visual`, `docs`, and `macos` when the XCUITests can see it (`ui-native`) |
-| Rust crates | `lint-rust`, `arch`, `unit-rust`, `e2e-core`, `e2e-coverage`, `docs`, `macos` |
+| Rust crates | `lint-rust`, `arch`, `unit-rust`, `e2e-core`, `e2e-coverage`, `docs`; `macos` only for the crates that talk to macOS (`noter-native`, `noter-engine-client`) and `Cargo.toml`/`Cargo.lock` (`rust-native`) |
 | the generated contract (`contracts/`, `bindings.ts`) | both sides (`unit-rust`, `unit-ui`, `e2e-core`, `e2e-ui`, `e2e-coverage`), plus `contract` and `visual` |
 | the Tauri host, the native tests or the engine | `macos`, `e2e-coverage`, `arch`, `docs` |
 | documentation (`docs/`, `.cf-studio/`, Markdown) | `arch` and `docs`; `docs/DESIGN.md` also `e2e-coverage` (judged on `main`'s logs) |
 | another workflow file, `deny.toml`, Dependabot config, plans | nothing in `ci.yml` (`hygiene` checks them) |
 | the Release PR's bump: `CHANGELOG.md`, `.release-please-manifest.json` and a `package.json` whose only change is its own `"version"` | nothing but the title and the approvals; a `package.json` change to anything else, a dependency too, runs what that file runs |
 | CI itself, `justfile`, `harness/`, the gate scripts, the toolchain, or a file no rule knows | everything |
+
+A core-only pull request does not build the Tauri host (`apps/desktop/src-tauri`, outside the Cargo workspace, macOS only), so a core API change the host calls first fails on `main`'s `macos` run after the merge. Whoever merged it fixes `main` first. When a core change renames or removes a `pub` item the host uses, run `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml` locally before pushing.
 
 `scripts/harness/tests` holds a table of example changes and the jobs each must run (`CiChangesTests.PLANS`); a rule change that runs a job less often must update it.
 
@@ -194,6 +196,10 @@ The 60% of delivered frozen commands and stories is also measured for each side,
 
 Both DECOMPOSITION documents list every command and story, so the split follows the suites rather than the documents. `e2e-coverage` reports both numbers in its summary. `e2e-report` posts them as one comment on the pull request, which every run updates; it checks out nothing, so its write token never meets the pull request's code. A side's bar is enforced where `harness.toml [gates.e2e]` sets `<side>_commands_min` / `<side>_stories_min`. On 1 Nov 2026 three of the four are set. `backend_stories_min` is not set yet: no conformance test proves an M0 story yet (0 of 3), and the owner decides when to set it.
 * **`visual` skipped** (Rust, `noter-protocol` included). Screenshots render the UI over the fake world; `noter-protocol` reaches the pixels only through the regenerated `contracts/**` and `bindings.ts`, which `contract` requires in the same change and which run `visual`. A skipped job passes; `gate` fails if `changes` failed, if a job it switched on did not succeed, or if `changes` and `gate` disagree on the list of jobs. The run summary of `changes` lists which files switched on which jobs; `just ci-plan` shows the same for the current branch before it is pushed. Pushes to `main`, the nightly and dispatched runs of `main` run every job, so `main` itself is always checked in full; a run on `main` is queued, never cancelled, by the next merge. Narrowing the rules is a harness change (the config guard needs `harness-change-approved`). Locally, `just gate` still runs everything.
+
+#### A job no runner took (#985)
+
+GitHub cancels a hosted-runner job that no runner takes in about 15 minutes. The job shows no runner and no step, and carries the annotation "The job was not acquired by Runner of type hosted even after multiple attempts". In practice this is the `macos` job when macOS arm64 capacity is short. The job never ran, so it says nothing about the change. `.github/workflows/requeue.yml` (`scripts/harness/runner_requeue.py`) runs when a CI run ends. It re-runs that job and the jobs that need it (`gate` included), at most twice per run, and only on the newest run of the run's concurrency group: a re-run joins that group, so it would cancel a newer run. A job that ran, failed or not, is never re-run. A job that a newer push replaced is not re-run either: the newer run checks the change.
 
 First-time setup, from the owner's Mac:
 

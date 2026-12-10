@@ -664,6 +664,7 @@ fn agents_view() -> AgentsView {
         call_types: vec![ct("planning"), ct("cross_team")],
         budget_share: share,
         status: AgentStatus::Ok,
+        reasons: vec![],
         skill_path: format!("skills/roles/{}/SKILL.md", id.trim_start_matches("agt_")),
         stats: AgentStats {
             cards_7d: 20,
@@ -676,6 +677,7 @@ fn agents_view() -> AgentsView {
         reason: RuntimeUnavailableReason::NoKey,
         fix: None,
     };
+    designer.reasons = vec![designer.status.clone()];
     AgentsView {
         agents: vec![
             mk("agt_pm", "Product manager", "target", 1, 20),
@@ -1896,15 +1898,37 @@ pub fn world() -> FakeWorld {
                 ),
                 job_row("job_backup", JobKind::Backup, "Backup", "Nightly", true),
             ],
-            evidence_tools: vec![CliInfo {
-                tool: CliTool::ClaudeCode,
-                installed: true,
-                path: Some(s("/opt/homebrew/bin/claude")),
-                version: Some(s("2.1.296")),
-                supported: true,
-                untested: false,
-                tested: Some(s("2.1.296")),
-            }],
+            // The evidence tools as the core detects them: on `PATH` with their `--version`, or
+            // missing; any version that answers is supported (no tested range).
+            evidence_tools: vec![
+                CliInfo {
+                    tool: CliTool::Acli,
+                    installed: true,
+                    path: Some(s("/opt/homebrew/bin/acli")),
+                    version: Some(s("1.3.4")),
+                    supported: true,
+                    untested: false,
+                    tested: None,
+                },
+                CliInfo {
+                    tool: CliTool::Bkt,
+                    installed: false,
+                    path: None,
+                    version: None,
+                    supported: false,
+                    untested: false,
+                    tested: None,
+                },
+                CliInfo {
+                    tool: CliTool::Gh,
+                    installed: true,
+                    path: Some(s("/opt/homebrew/bin/gh")),
+                    version: Some(s("2.62.0")),
+                    supported: true,
+                    untested: false,
+                    tested: None,
+                },
+            ],
         },
         hotkeys: HotkeyList {
             version: V1,

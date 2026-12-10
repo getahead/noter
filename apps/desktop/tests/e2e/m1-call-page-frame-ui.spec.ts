@@ -187,7 +187,7 @@ test.describe("cpt-noter-flow-ui-call-page-frame-more-menu", () => {
     for (const name of ["Rename…", "Call Type", "Mark as Sensitive", "Show in Finder", "Delete Call…"]) await expect(menuItem(page, name)).toBeVisible();
     await expect(menuItem(page, "Delete Call…")).toContainText("⌘⌫");
     await expect(menuItem(page, "Regenerate Outputs…")).toBeVisible(); // M2
-    await expect(menuItem(page, "Show Performance")).toHaveCount(0); // M5
+    await expect(menuItem(page, "Show Performance")).toBeVisible(); // M5, delivered by F-2
     expect(await sent(page, "calls_delete")).toHaveLength(0); // never without the native alert (XCUITest)
   });
 

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { ActivityView, ChangeRow, JobRunRow, ProposalRow } from "../../core/bindings";
-import { activityState, actorOf, failureReason, runningJobs, sectionsOf } from "./activity";
+import { activityState, actorOf, failureReason, focusAfter, mergeRows, oldestBefore, openOf, proposalOf, runningJobs, sectionsOf, settingsPaneFor, WINDOW } from "./activity";
 import { createBridge } from "../../app/bridge/bridge";
 import { FakeCore } from "../../core/fake/fake-core";
-import { decide, loadActivity, readCurrent, readTerm, saveRule } from "./actions";
+import { decide, loadActivity, readCurrent, readEarlier, readTerm, saveRule } from "./actions";
 
 const run = { id: "run_1" } as JobRunRow;
 const prop = { id: "chg_p" } as ProposalRow;
@@ -24,8 +24,11 @@ describe("sectionsOf", () => {
     expect(sectionsOf(view(), "jobs")).toEqual({ failures: [run], proposals: [], changes: [change] });
     expect(sectionsOf(view(), "models")).toEqual({ failures: [], proposals: [], changes: [change] });
   });
-  it("shows no day log under Proposals: decisions cannot be told apart yet (contract gap)", () => {
+  it("under Proposals the day log is the proposal decisions the core lists, nothing else", () => {
+    const decision = { id: "chg_d" } as ChangeRow;
+    expect(sectionsOf(view(), "proposals", [decision])).toEqual({ failures: [], proposals: [prop], changes: [decision] });
     expect(sectionsOf(view(), "proposals")).toEqual({ failures: [], proposals: [prop], changes: [] });
+    expect(sectionsOf(view(), "all", [decision]).changes).toEqual([change]);
   });
 });
 
@@ -102,5 +105,54 @@ describe("failed jobs", () => {
   it("a job is running while a run of it is unfinished or was just started here", () => {
     const r = (job_id: string, status: string) => ({ job_id, status }) as JobRunRow;
     expect([...runningJobs({ a: r("j1", "running"), b: r("j2", "succeeded"), c: r("j3", "paused") }, new Set(["j9"]))].sort()).toEqual(["j1", "j3", "j9"]);
+  });
+});
+
+describe("earlier days", () => {
+  const at = (id: string, at: number) => ({ id, at }) as ChangeRow;
+  it("merges pages by id, first copy winning, and reads before the oldest row shown", () => {
+    expect(mergeRows([at("a", 5), at("b", 4)], [at("b", 9), at("c", 3)]).map((r) => [r.id, r.at])).toEqual([["a", 5], ["b", 4], ["c", 3]]);
+    expect(oldestBefore([at("a", 5), at("b", 4)])).toBe(3);
+    expect(oldestBefore([])).toBeNull();
+    expect(WINDOW).toBe(50);
+  });
+});
+
+describe("readEarlier", () => {
+  it("reads one page of earlier days before the given time, continuing with its cursor", async () => {
+    const fake = new FakeCore({ window: "main" });
+    const bridge = createBridge("main", fake);
+    await bridge.open();
+    const page = await readEarlier(bridge, "all", Date.now() + 1);
+    expect(page).toMatchObject({ rows: expect.any(Array) });
+    fake.failNext("history_list", "change_log_unreadable");
+    expect(await readEarlier(bridge, "jobs", Date.now(), "cur")).toBeNull();
+    bridge.close();
+  });
+});
+
+describe("A-5 helpers", () => {
+  it("reads the proposal a Today link names from the route key, and nothing from any other key", () => {
+    expect(proposalOf("proposal:chg_9")).toBe("chg_9");
+    expect(proposalOf("root")).toBeNull();
+    expect(proposalOf("item:itm_1")).toBeNull();
+  });
+  it("after a row leaves, focus goes to the next row, else the one before it, else nothing", () => {
+    expect(focusAfter(["a", "b", "c"], "b")).toBe("c");
+    expect(focusAfter(["a", "b", "c"], "c")).toBe("b");
+    expect(focusAfter(["a"], "a")).toBeNull();
+    expect(focusAfter(["a", "b"], "z")).toBeNull();
+  });
+  it("Open routes an item to the inspector, a call to its page and a person to theirs; other records have none", () => {
+    const row = (kind: string, id: string) => ({ entity: { kind, id } }) as ChangeRow;
+    expect(openOf(row("item", "itm_1"))).toBe("inspector");
+    expect(openOf(row("call", "call_1"))).toEqual({ type: "call_page", call_id: "call_1", tab: "summary" });
+    expect(openOf(row("person", "per_1"))).toEqual({ type: "person", person_id: "per_1" });
+    expect(openOf(row("segment", "seg_1"))).toBeNull();
+    expect(openOf(row("glossary", "gls_1"))).toBeNull();
+  });
+  it("a failed sync opens Knowledge Sources, any other failed job Maintenance", () => {
+    expect(settingsPaneFor("source_sync")).toBe("knowledge_sources");
+    expect(settingsPaneFor("evidence_collection")).toBe("maintenance");
   });
 });

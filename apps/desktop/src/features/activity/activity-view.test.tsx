@@ -23,6 +23,9 @@ describe("ActivityView (cpt-noter-flow-ui-activity-browse)", () => {
     expect(out.indexOf("Needs attention")).toBeLessThan(out.indexOf("Waiting for you"));
     expect(out.indexOf("Waiting for you")).toBeLessThan(out.indexOf(">Today</h3>"));
     expect(out).toContain("Evidence check failed");
+    expect(out).toContain("Needs attention · 1");
+    expect(out).toContain("Waiting for you · 1");
+    expect(out).toContain("A Accept · R Reject · T Always for This Term · Return details");
     expect(out).toContain("Apply term");
     expect(out).toContain("Export Log…");
   });
@@ -58,9 +61,11 @@ describe("ActivityView (cpt-noter-flow-ui-activity-browse)", () => {
     expect(html()).not.toContain("Kept because");
     const undone = { ...change, status: "undone", redoable: true } as ChangeRow;
     expect(html({ sections: { failures: [], proposals: [], changes: [undone] } })).toContain("Undone by you");
-    const closure = { ...change, entity: { id: "i1", kind: "item", label: "10k" }, evidence: [{ closed_item: true }] } as unknown as ChangeRow;
+    const closure = { ...change, entity: { id: "i1", kind: "item", label: "10k" }, evidence: [] } as unknown as ChangeRow;
     expect(html({ sections: { failures: [], proposals: [], changes: [closure] }, onOpen: vi.fn() })).toContain("Open");
     expect(html({ sections: { failures: [], proposals: [], changes: [closure] } })).not.toContain(">Open<");
+    const segment = { ...closure, entity: { id: "s1", kind: "segment", label: "span" } } as ChangeRow;
+    expect(html({ sections: { failures: [], proposals: [], changes: [segment] }, onOpen: vi.fn() })).not.toContain(">Open<");
   });
   it("a batch row offers Show N changes", () => {
     const batch = { ...change, batch_id: "bat_1", batch_size: 37 } as ChangeRow;
@@ -81,9 +86,21 @@ describe("ActivityView (cpt-noter-flow-ui-activity-browse)", () => {
     (find(rendered(ActivityView, p), (x) => x.label === "Try Again").props.onAction as () => void)();
     expect(p.onRetryJob).toHaveBeenCalledWith(failed);
   });
+  it("Show 50 More appears only when more can be shown, and a failed read offers Try Again", () => {
+    expect(html({ hasMore: true, onMore: vi.fn() })).toContain("Show 50 More");
+    expect(html({ hasMore: false, onMore: vi.fn() })).not.toContain("Show 50 More");
+    const p = props({ moreFailed: true, onMore: vi.fn() });
+    expect(renderToString(<ActivityView {...p} />)).toContain("Couldn’t read the change log");
+    (find(rendered(ActivityView, p), (x) => "banner" in x && (x.banner as { id: string }).id === "more-error").props.banner as { actions: { onAction: () => void }[] }).actions[0]!.onAction();
+    expect(p.onMore).toHaveBeenCalledOnce();
+  });
   it("empty, filtered and loading states each have their own text", () => {
     const none = { failures: [], proposals: [], changes: [] };
-    expect(html({ state: "EMPTY", sections: none })).toContain("Nothing has changed yet");
+    const empty = html({ state: "EMPTY", sections: none });
+    expect(empty).toContain("Nothing has changed yet");
+    expect(empty).toContain("Changes from your calls, jobs and models appear here, each with Undo.");
+    expect(empty).toContain("Nothing waiting. Noter asks before it changes older records.");
+    expect(html({ state: "EMPTY", sections: none, filter: "jobs" })).not.toContain("Nothing waiting");
     expect(html({ state: "FILTERED_EMPTY", sections: none, filter: "jobs" })).toContain("Nothing to show under jobs");
     expect(html({ state: "LOADING", late: true, sections: none })).toContain("Loading Activity");
     expect(html({ state: "LOADING", late: false, sections: none })).not.toContain("Loading Activity");

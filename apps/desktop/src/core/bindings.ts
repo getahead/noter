@@ -250,6 +250,13 @@ export type AgentView = {
 	/**  Percent of the per-call budget. */
 	budget_share: number,
 	status: AgentStatus,
+	/**
+	 *  Every current reason the agent is not running, in `status`'s order: `Disabled`, one
+	 *  `SwitchedOff` per switched-off call type, then `Paused` for an unavailable runtime.
+	 *  `status` is the first of them, or `Ok` when the list is empty (#1424). Absent in older
+	 *  payloads: no reasons.
+	 */
+	reasons?: AgentStatus[],
 	skill_path: string,
 	stats: AgentStats,
 };
@@ -2522,7 +2529,9 @@ call_id?: CallId | null;
  *  Repositories opened from the brief sheet's **Add Mapping…**: the project key or component
  *  to prefill in the Add Mapping dialog (`HandoffPreview.unmapped_key`).
  */
-unmapped_key?: string | null } | { type: "first_run"; step?: SetupStep | null } | 
+unmapped_key?: string | null; 
+/**  Knowledge Sources opened from a failed sync row of Activity: the pane selects this source. */
+source_id?: SourceId | null } | { type: "first_run"; step?: SetupStep | null } | 
 /**  The **Delete Old Audio…** sheet over the main window's current page (D-17). */
 { type: "delete_old_audio" } | 
 /**
@@ -4126,7 +4135,7 @@ export type WriterInfo = {
 // ───────────────────────── contract surface ─────────────────────────
 
 // @cpt-interface:cpt-noter-interface-ui-core-ipc:p1
-export const CONTRACT_VERSION = "2.46";
+export const CONTRACT_VERSION = "2.47";
 
 export type Result<T, E = CoreError> = { status: "ok"; data: T } | { status: "error"; error: E };
 

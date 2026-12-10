@@ -18,6 +18,8 @@ use serde_json::json;
 use crate::transcript::{lang_word, shadow};
 use crate::{lock, object, Core};
 
+#[path = "archive_rediarize.rs"]
+mod rediarize;
 #[path = "archive_rerun.rs"]
 mod rerun;
 
@@ -245,7 +247,11 @@ impl JobHandler for ArchiveJob {
             else {
                 return Ok(());
             };
-            core.archive_pass(ctx, &call).await
+            let result = core.archive_pass(ctx, &call).await;
+            if ctx.archive_rerun_rev().is_some() {
+                core.rediarize_ended(&call, &result);
+            }
+            result
         })
     }
 }
@@ -841,6 +847,66 @@ mod tests {
                 .unwrap_err()
                 .code,
             ErrorCode::Conflict
+        );
+    }
+
+    /// #1282: a speaker collapsed before #1280 re-diarizes into voices none of which holds most
+    /// of its time. The one-time re-diarization gives the user's name to the voice that spoke
+    /// most of it; a rerun the user asked for still refuses to guess.
+    #[test]
+    fn rediarize_names_the_plurality_voice_of_a_collapsed_speaker() {
+        let call = CallId::new("c");
+        let old = (
+            vec![LiveSpeaker {
+                id: "collapsed".into(),
+                label: "spk_1".into(),
+                n: Some(1),
+                channel: AudioChannel::Sys,
+                undo_ref: false,
+                named_by: Some("you".into()),
+                person_id: Some("person_1".into()),
+                name: Some("Grace".into()),
+            }],
+            vec![
+                line("collapsed", 0, 4_000, "one"),
+                line("collapsed", 4_000, 7_500, "two"),
+                line("collapsed", 7_500, 10_000, "three"),
+            ],
+        );
+        let result = ArchiveResult {
+            call_id: call.clone(),
+            backend: AsrBackend::WhisperTurbo,
+            segments: vec![
+                seg(AudioChannel::Sys, "b", 0, 4_000, "one"),
+                seg(AudioChannel::Sys, "a", 4_000, 7_500, "two"),
+                seg(AudioChannel::Sys, "c", 7_500, 10_000, "three"),
+            ],
+        };
+        let strict = rerun::replacement_rows(&call, &result, (vec![], vec![]), old.clone(), &[]);
+        assert_eq!(strict.unwrap_err().code, ErrorCode::Conflict);
+        let rows = rerun::replacement_rows_by_plurality(&call, &result, (vec![], vec![]), old, &[])
+            .unwrap();
+        let get = |row: &Insert, key: &str| {
+            row.values
+                .iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| v.clone())
+                .unwrap_or_default()
+        };
+        let speakers: Vec<_> = rows.iter().filter(|r| r.table == "speakers").collect();
+        assert_eq!(speakers.len(), 3, "each voice is its own speaker");
+        let named: Vec<_> = speakers
+            .iter()
+            .filter(|r| get(r, "named_by") == json!("you"))
+            .collect();
+        assert_eq!(named.len(), 1, "the user's name goes to one voice only");
+        assert_eq!(get(named[0], "id"), json!("collapsed"));
+        assert_eq!(get(named[0], "name"), json!("Grace"));
+        let first = rows.iter().find(|r| r.table == "segments").unwrap();
+        assert_eq!(
+            (get(first, "text"), get(first, "speaker_id")),
+            (json!("one"), json!("collapsed")),
+            "the voice with 40% of the time keeps the name"
         );
     }
 

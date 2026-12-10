@@ -61,11 +61,11 @@ fn unreadable(e: impl std::fmt::Display) -> CoreError {
     CoreError::new(ErrorCode::ChangeLogUnreadable, e.to_string())
 }
 
-/// The kinds `ProposalKind` names. A row staged with another kind (noter-mcp's `correction`, which
-/// has no variant until the contract adds one) is neither listed nor counted, so one such row
-/// cannot fail the list or Today.
-const KNOWN_KINDS: &str =
-    "('close_item', 'apply_term', 'relink_reference', 'name_speaker', 'merge_topics', 'merge_people')";
+/// The kinds `ProposalKind` names, noter-mcp's staged `correction` among them. A row staged with
+/// a kind the contract does not name is neither listed nor counted, so one such row cannot fail
+/// the list or Today.
+const KNOWN_KINDS: &str = "('close_item', 'apply_term', 'relink_reference', 'name_speaker', \
+     'merge_topics', 'merge_people', 'correction')";
 
 /// One proposal is the oldest proposed row of its batch (a row with no batch is its own).
 /// `kinds` is the optional `AND proposal_kind IN (…)`.
@@ -144,14 +144,16 @@ fn evidence_of(c: &Connection, group: &str) -> Db<Vec<EvidenceView>> {
 }
 
 /// What a proposal over transcript segments would change: the first `SPAN_DELTAS_MAX` spans (by
-/// call, then time) and how many there are.
-fn spans_of(c: &Connection, group: &str) -> Db<(Vec<SpanDelta>, u32)> {
+/// call, then time), how many there are and how many calls they lie in.
+fn spans_of(c: &Connection, group: &str) -> Db<(Vec<SpanDelta>, u32, u32)> {
     const FROM: &str = "FROM changes c JOIN segments s ON s.id = c.entity_id
          WHERE c.entity_type = 'segment' AND c.status = 'proposed'
            AND COALESCE(c.batch_id, c.id) = ?1";
-    let total = c.query_row(&format!("SELECT count(*) {FROM}"), params![group], |r| {
-        r.get(0)
-    })?;
+    let (total, calls) = c.query_row(
+        &format!("SELECT count(*), count(DISTINCT s.call_id) {FROM}"),
+        params![group],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
     let spans = c
         .prepare(&format!(
             "SELECT s.call_id, s.t0_ms, s.t1_ms, c.before, c.after {FROM}
@@ -167,7 +169,7 @@ fn spans_of(c: &Connection, group: &str) -> Db<(Vec<SpanDelta>, u32)> {
             })
         })?
         .collect::<Db<Vec<_>>>()?;
-    Ok((spans, total))
+    Ok((spans, total, calls))
 }
 
 pub(crate) type Found = Vec<(i64, Result<ProposalRow, CoreError>)>;
@@ -241,7 +243,8 @@ pub(crate) fn waiting(
                     .into_iter()
                     .find(|l| evidence.iter().any(|e| e.confidence == *l))
             });
-            let (spans, spans_total) = spans_of(c, &group).map_err(unreadable)?;
+            // Over transcript spans the records are the transcripts they lie in ("14 transcripts").
+            let (spans, spans_total, calls) = spans_of(c, &group).map_err(unreadable)?;
             Ok(ProposalRow {
                 rev: rev_of(c, &head.entity).map_err(unreadable)?,
                 evidence,
@@ -252,7 +255,11 @@ pub(crate) fn waiting(
                 title: head.summary,
                 reason: head.reason.unwrap_or_default(),
                 confidence: confidence.unwrap_or(ConfidenceLevel::Low),
-                count: head.batch_size,
+                count: if spans_total > 0 {
+                    calls
+                } else {
+                    head.batch_size
+                },
                 created_at: head.at,
                 target: head.entity,
                 // The actor and editor are not read yet (E-4 follow-up).
@@ -352,6 +359,28 @@ impl Core {
     }
 }
 
+/// Whether the proposal's target row no longer exists (a correction's segment, item or speaker
+/// was deleted). Kinds without their own table are never gone.
+fn target_gone(c: &Connection, entity: &EntityRef) -> Db<bool> {
+    let table = match entity.kind {
+        EntityKind::Segment => "segments",
+        EntityKind::Speaker => "speakers",
+        EntityKind::Item => "items",
+        EntityKind::Call => "calls",
+        EntityKind::Person => "people",
+        EntityKind::Glossary => "glossary",
+        _ => return Ok(false),
+    };
+    let found: Option<i64> = c
+        .query_row(
+            &format!("SELECT 1 FROM {table} WHERE id = ?"),
+            params![entity.id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(found.is_none())
+}
+
 /// The conflict a stale or moved target answers with, carrying the revision now.
 fn conflict(current_rev: Rev) -> CoreError {
     CoreError::new(ErrorCode::Conflict, "the target changed since the proposal")
@@ -433,6 +462,7 @@ impl Core {
     /// The waiting proposal `id` belongs to: what a decision acts on, and the row to answer with.
     fn pending_proposal(&self, id: &ChangeId) -> Result<(Handle, ProposalRow), CoreError> {
         let id = id.as_str().to_string();
+        // @cpt-begin:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-load
         let found = self
             .store()
             .read(move |c| {
@@ -473,14 +503,17 @@ impl Core {
                         };
                         Ok((handle, row))
                     }
-                    // A kind the contract cannot name (noter-mcp's `correction`) cannot be decided.
+                    // A kind the contract cannot name cannot be decided.
+                    // @cpt-begin:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-valid
                     _ => Err(CoreError::new(
                         ErrorCode::ProposalNotApplicable,
                         "the proposal cannot be applied",
                     )),
+                    // @cpt-end:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-valid
                 })
             })
             .map_err(|e| unreadable(e.message))?;
+        // @cpt-end:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-load
         found
     }
 
@@ -490,9 +523,13 @@ impl Core {
         ctx: &CommandCtx,
         args: ProposalDecideArgs,
     ) -> Result<ProposalOutcome, CoreError> {
+        // @cpt-begin:cpt-noter-flow-core-evidence-proposals-decide:p1:inst-decide-call
         self.ready()?;
         let (handle, row) = self.pending_proposal(&args.proposal_id)?;
+        // @cpt-end:cpt-noter-flow-core-evidence-proposals-decide:p1:inst-decide-call
+        // @cpt-begin:cpt-noter-flow-core-evidence-proposals-decide:p1:inst-decide-apply
         self.settle_proposal(ctx, handle, row, args.decision, Some(args.rev), None)
+        // @cpt-end:cpt-noter-flow-core-evidence-proposals-decide:p1:inst-decide-apply
     }
 
     pub(crate) fn always_for_term(
@@ -500,8 +537,12 @@ impl Core {
         ctx: &CommandCtx,
         args: AlwaysForTermArgs,
     ) -> Result<GlossaryTerm, CoreError> {
+        // @cpt-begin:cpt-noter-flow-core-evidence-proposals-decide:p1:inst-decide-always
+        // @cpt-begin:cpt-noter-flow-core-evidence-proposals-decide:p1:inst-decide-rule-call
         self.ready()?;
         let (handle, row) = self.pending_proposal(&args.proposal_id)?;
+        // @cpt-end:cpt-noter-flow-core-evidence-proposals-decide:p1:inst-decide-rule-call
+        // @cpt-begin:cpt-noter-flow-core-evidence-proposals-decide:p1:inst-decide-rule-check
         if row.kind != ProposalKind::ApplyTerm || row.target.kind != EntityKind::Glossary {
             return Err(
                 CoreError::new(ErrorCode::InvalidInput, "not a term proposal").with_detail(
@@ -512,8 +553,10 @@ impl Core {
                 ),
             );
         }
+        // @cpt-end:cpt-noter-flow-core-evidence-proposals-decide:p1:inst-decide-rule-check
         let term_id = row.target.id.clone();
         let shown = row.rev;
+        // @cpt-begin:cpt-noter-flow-core-evidence-proposals-decide:p1:inst-decide-rule-write
         let outcome = self.settle_proposal(
             ctx,
             handle,
@@ -522,6 +565,8 @@ impl Core {
             Some(shown),
             Some(args.always),
         )?;
+        // @cpt-end:cpt-noter-flow-core-evidence-proposals-decide:p1:inst-decide-rule-write
+        // @cpt-begin:cpt-noter-flow-core-evidence-proposals-decide:p1:inst-decide-rule-return
         let mut term = self
             .glossary()?
             .terms
@@ -530,6 +575,8 @@ impl Core {
             .ok_or_else(|| CoreError::new(ErrorCode::NotFound, "glossary term"))?;
         term.accepted = Some(outcome);
         Ok(term)
+        // @cpt-end:cpt-noter-flow-core-evidence-proposals-decide:p1:inst-decide-rule-return
+        // @cpt-end:cpt-noter-flow-core-evidence-proposals-decide:p1:inst-decide-always
     }
 
     /// Applies a decision: accepting runs the batch whole (and saves the term rule in the same
@@ -545,9 +592,11 @@ impl Core {
         rule: Option<bool>,
     ) -> Result<ProposalOutcome, CoreError> {
         let (status, applied) = if decision == ProposalDecision::Accept {
+            // @cpt-begin:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-revision
             if shown.is_some_and(|s| s != row.rev) {
                 return Err(conflict(row.rev));
             }
+            // @cpt-end:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-revision
             let target = match &handle {
                 Handle::Batch(b) => UndoTarget::Batch {
                     batch_id: b.clone(),
@@ -570,7 +619,9 @@ impl Core {
                     row.target.id.clone(),
                 )
             });
+            // @cpt-begin:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-try
             let (decision_meta, decision) = decision_row(self, ctx, "Accepted", &row);
+            // @cpt-begin:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-accept
             let reversed = self
                 .store()
                 .reverse_with(
@@ -594,17 +645,34 @@ impl Core {
                         }
                         // The decision is its own row, dated now: the applied rows keep the
                         // proposal's day.
+                        // @cpt-begin:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-commit
                         log_change(tx, &decision_meta, &decision)?;
+                        // @cpt-end:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-commit
                         Ok(())
                     },
                 )
+                // The writer transaction rolls back whole on any error: the proposal keeps waiting.
+                // @cpt-begin:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-catch
                 .map_err(|e| {
-                    if e.code == ErrorCode::Conflict && e.detail.is_none() {
-                        conflict(row.rev)
-                    } else {
-                        e
+                    if e.code != ErrorCode::Conflict || e.detail.is_some() {
+                        return e;
                     }
+                    // @cpt-begin:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-valid
+                    // A target that is gone is not a later edit: the change cannot be applied.
+                    let target = row.target.clone();
+                    match self.store().read(move |c| target_gone(c, &target)) {
+                        Ok(true) => CoreError::new(
+                            ErrorCode::ProposalNotApplicable,
+                            "the proposal's target no longer exists",
+                        ),
+                        _ => conflict(row.rev),
+                    }
+                    // @cpt-end:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-valid
                 })?;
+            // @cpt-end:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-catch
+            // @cpt-end:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-accept
+            // @cpt-end:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-try
+            // @cpt-begin:cpt-noter-flow-core-evidence-proposals-decide:p1:inst-decide-return
             if let Err(e) =
                 self.publish_reversed(&reversed.touched, &reversed.agent_skills, item_calls)
             {
@@ -613,21 +681,28 @@ impl Core {
                     "level": "error", "module": "proposals", "code": "publish", "message_len": e.message.len()
                 })));
             }
+            // @cpt-end:cpt-noter-flow-core-evidence-proposals-decide:p1:inst-decide-return
             (ChangeStatus::Applied, reversed.done)
         } else {
-            // @cpt-begin:cpt-noter-flow-core-evidence-proposals-decide:p1:inst-apply-reject
+            // @cpt-begin:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-try
+            // @cpt-begin:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-reject
             // The user's decision is its own row, dated now, whatever day the proposal came on.
             let log = decision_row(self, ctx, "Rejected", &row);
             self.store().reject_proposed(handle, Some(log))?;
-            // @cpt-end:cpt-noter-flow-core-evidence-proposals-decide:p1:inst-apply-reject
+            // @cpt-end:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-reject
+            // @cpt-end:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-try
             (ChangeStatus::Rejected, 0)
         };
+        // @cpt-begin:cpt-noter-flow-core-evidence-proposals-decide:p1:inst-decide-return
         self.proposals_changed();
+        // @cpt-end:cpt-noter-flow-core-evidence-proposals-decide:p1:inst-decide-return
+        // @cpt-begin:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-return
         Ok(ProposalOutcome {
             batch_id: row.batch_id.clone(),
             proposal: row,
             status,
             applied,
         })
+        // @cpt-end:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-return
     }
 }

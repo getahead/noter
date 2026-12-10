@@ -6,6 +6,7 @@
 
 mod alert_keys;
 pub mod e2e_log;
+mod footprint;
 mod keychain;
 mod machine;
 mod native;
@@ -174,6 +175,7 @@ pub fn run() {
                         pane: noter_protocol::model::SettingsPane::General,
                         call_id: None,
                         unmapped_key: None,
+                        source_id: None,
                     },
                 );
             } else if event.id() == surfaces::APP_SETUP {
@@ -369,6 +371,7 @@ fn boot<R: Runtime>(
         account_cli: Arc::new(accounts),
         mcp_source: Arc::new(HttpMcp::new(browser(surfaces.clone()))),
         machine: machine::read(),
+        footprint: Arc::new(footprint::MacFootprint::new()),
         ..CoreDeps::new(Arc::new(SystemClock), events)
     };
     match Core::open(&dir, deps) {

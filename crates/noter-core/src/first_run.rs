@@ -378,6 +378,12 @@ impl Core {
         self.start_playback();
         self.start_transcript();
         self.start_jobs();
+        // #1282: archives installed before #1280 get the archive pass once more.
+        if let Err(e) = self.start_rediarize() {
+            self.log(crate::object(serde_json::json!({
+                "level": "error", "module": "postcall", "code": "archive_rediarize", "error": e.code
+            })));
+        }
         if let Some(runtime) = self.runtime.get() {
             let core = self.clone();
             runtime.spawn_blocking(move || {

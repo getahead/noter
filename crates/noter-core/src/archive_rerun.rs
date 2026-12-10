@@ -71,7 +71,7 @@ fn missing_call() -> CoreError {
     CoreError::new(ErrorCode::NotFound, "no such call")
 }
 
-fn has_audio(dir: &Path) -> bool {
+pub(super) fn has_audio(dir: &Path) -> bool {
     ["mic.m4a", "sys.m4a", "mic.wav", "sys.wav"]
         .iter()
         .any(|name| dir.join(name).is_file())
@@ -218,13 +218,39 @@ fn preserve_speaker(row: &mut Insert, old: &LiveSpeaker) {
     }
 }
 
-// @cpt-algo:cpt-noter-algo-core-speakers-audio-correct:p1
+/// The rows of a rerun the user asked for: an old speaker keeps its name only on a voice that
+/// holds most of its time, and a named speaker without one is a conflict.
 pub(super) fn replacement_rows(
+    call: &CallId,
+    result: &ArchiveResult,
+    live: (Vec<LiveSpeaker>, Vec<LiveLine>),
+    old: (Vec<LiveSpeaker>, Vec<LiveLine>),
+    links: &[Link],
+) -> Result<Vec<Insert>, CoreError> {
+    reconcile(call, result, live, old, links, false)
+}
+
+/// The rows of the one-time re-diarization (#1282): a speaker collapsed before #1280 splits
+/// into voices none of which may hold most of its time, so each old speaker goes to the free
+/// voice that spoke most of it.
+pub(super) fn replacement_rows_by_plurality(
+    call: &CallId,
+    result: &ArchiveResult,
+    live: (Vec<LiveSpeaker>, Vec<LiveLine>),
+    old: (Vec<LiveSpeaker>, Vec<LiveLine>),
+    links: &[Link],
+) -> Result<Vec<Insert>, CoreError> {
+    reconcile(call, result, live, old, links, true)
+}
+
+// @cpt-algo:cpt-noter-algo-core-speakers-audio-correct:p1
+fn reconcile(
     call: &CallId,
     result: &ArchiveResult,
     (live_speakers, live): (Vec<LiveSpeaker>, Vec<LiveLine>),
     (old_speakers, old): (Vec<LiveSpeaker>, Vec<LiveLine>),
     links: &[Link],
+    plurality: bool,
 ) -> Result<Vec<Insert>, CoreError> {
     let mut installed = install_rows(call, result, &live_speakers, &live);
     let mut segments = installed.split_off(installed.len() - result.segments.len());
@@ -316,11 +342,17 @@ pub(super) fn replacement_rows(
             .filter(|l| l.speaker_id == speaker.id && !l.moved)
             .map(|l| l.t1 - l.t0)
             .sum();
-        let choice = ranked.first().filter(|(id, score)| {
-            **score * 2 > total
-                && !ranked.get(1).is_some_and(|(_, other)| *other >= *score)
-                && !replacements.contains_key(id.as_str())
-        });
+        let choice = if plurality {
+            ranked
+                .iter()
+                .find(|(id, _)| !replacements.contains_key(id.as_str()))
+        } else {
+            ranked.first().filter(|(id, score)| {
+                **score * 2 > total
+                    && !ranked.get(1).is_some_and(|(_, other)| *other >= *score)
+                    && !replacements.contains_key(id.as_str())
+            })
+        };
         if let Some((id, _)) = choice {
             let row = installed
                 .iter_mut()
@@ -464,7 +496,12 @@ impl Core {
         if result.segments.is_empty() && (!live.1.is_empty() || !old.1.is_empty()) {
             return Err(internal("the archive heard none of the existing speech").into());
         }
-        let rows = replacement_rows(&id, &result, live.clone(), old.clone(), &links)?;
+        // A call of the one-time re-diarization (#1282) names voices by plurality.
+        let rows = if self.store().read(|c| rediarize::pending(c, call))? {
+            replacement_rows_by_plurality(&id, &result, live.clone(), old.clone(), &links)?
+        } else {
+            replacement_rows(&id, &result, live.clone(), old.clone(), &links)?
+        };
         ctx.checkpoint().await?;
         let chunks = {
             let _audio = lock(&self.archive_audio_guard);
@@ -483,14 +520,20 @@ impl Core {
                     if links_of(tx, &id).map_err(internal)? != links {
                         return Err(conflict(
                             "speaker constraints changed during the archive pass",
-                        ));
+                        )
+                        .with_detail(ErrorDetail::Conflict {
+                            current_rev: Rev(head.rev),
+                        }));
                     }
                     if live_of(tx, id.as_str()).map_err(internal)? != live
                         || pass_of(tx, id.as_str(), "archive").map_err(internal)? != old
                     {
                         return Err(conflict(
                             "the transcript was edited during archive reconciliation",
-                        ));
+                        )
+                        .with_detail(ErrorDetail::Conflict {
+                            current_rev: Rev(head.rev),
+                        }));
                     }
                     tx.execute(
                         "DELETE FROM segments WHERE call_id = ?1 AND pass = 'archive'",
@@ -517,17 +560,17 @@ impl Core {
                         [run_id.as_str()],
                     )
                     .map_err(internal)?;
-                    Ok((
-                        chunks,
-                        vec![Logged {
-                            entity_type: "call",
-                            entity_id: id.0,
-                            field: Some("archive_revision".into()),
-                            before: Some(rev.to_string()),
-                            after: Some((rev + 1).to_string()),
-                            delta: None,
-                        }],
-                    ))
+                    let mut logged = vec![Logged {
+                        entity_type: "call",
+                        entity_id: id.0.clone(),
+                        field: Some("archive_revision".into()),
+                        before: Some(rev.to_string()),
+                        after: Some((rev + 1).to_string()),
+                        delta: None,
+                    }];
+                    // The re-diarization of this call commits with it, or not at all.
+                    logged.extend(rediarize::settle(tx, &id).map_err(internal)?);
+                    Ok((chunks, logged))
                 })?
                 .value
         };

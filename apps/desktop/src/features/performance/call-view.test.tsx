@@ -33,6 +33,12 @@ describe("Call performance page (cpt-noter-flow-ui-performance-call)", () => {
     const html = render({ read: "READY", perf: perf() });
     for (const text of ["Call performance", "Weekly sync", "25 min", "Open Call", "Over budget only", "Tick 1 · 1:01 · question · 1.9 s", "Tick 2", "over budget", "first_token 2,400 ms of 2,000 ms", "Dropped", "Ticks with a card or a drop: 1"]) expect(html).toContain(text);
   });
+  it("shows the ticks as a table with a mini stage timeline per tick", () => {
+    const html = render({ read: "READY", perf: perf() });
+    expect(html).toContain("<table");
+    expect(html.match(/<tbody>.*<\/tbody>/s)![0].match(/<tr/g)).toHaveLength(2);
+    expect(html.match(/data-variant="mini-per-tick"/g)).toHaveLength(2);
+  });
   it("Over budget only keeps the late tick; with none late it says so and offers Show All Ticks", () => {
     const html = render({ read: "READY", perf: perf(), lateOnly: true });
     expect(html).toContain("Tick 2");

@@ -794,19 +794,23 @@ impl Core {
         })?;
         // @cpt-end:cpt-noter-flow-core-mcp-stage:p1:inst-stage-validate
         let evidence: Vec<String> = segments.iter().map(|s| s.id.clone()).collect();
-        let meta = self.staged_by(
-            t,
-            format!("Proposed a correction to a {entity} {column}"),
-            &reason,
-            &evidence,
-        );
+        // Undoable like every proposal: accepting replays it, and undoing the acceptance reverts it.
+        let meta = ChangeMeta {
+            undoable: true,
+            ..self.staged_by(
+                t,
+                format!("Proposed a correction to a {entity} {column}"),
+                &reason,
+                &evidence,
+            )
+        };
         let (entity_id, before) = (a.entity_id.clone(), a.before.clone());
-        let logged = Logged {
+        let mut logged = Logged {
             entity_type: entity,
             entity_id: entity_id.clone(),
             field: Some(column.to_owned()),
             before: Some(before.clone()),
-            after: Some(after),
+            after: Some(after.clone()),
             delta: None,
         };
         // @cpt-begin:cpt-noter-algo-core-mcp-stage-write:p1:inst-staging-recheck
@@ -827,15 +831,33 @@ impl Core {
                 Some(now) if now.as_deref() != Some(before.as_str()) => {
                     Err(CoreError::new(ErrorCode::Conflict, "changed since"))
                 }
-                Some(_) => Ok(((), vec![logged])),
+                Some(_) => {
+                    // A segment's keyword shadow moves with its text, as a term fix moves it:
+                    // accepting replays both columns, undoing restores both.
+                    if table == "segments" {
+                        let norm: String = tx
+                            .query_row(
+                                "SELECT text_norm FROM segments WHERE id = ?1",
+                                [&entity_id],
+                                |r| r.get(0),
+                            )
+                            .map_err(internal)?;
+                        logged.delta = Some(json!({
+                            "text": [before, after],
+                            "text_norm": [norm, crate::transcript::shadow(&after)],
+                        }));
+                    }
+                    Ok(((), vec![logged]))
+                }
             }
         });
         // @cpt-end:cpt-noter-algo-core-mcp-stage-write:p1:inst-staging-commit
         // @cpt-end:cpt-noter-algo-core-mcp-stage-write:p1:inst-staging-write
         // @cpt-end:cpt-noter-algo-core-mcp-stage-write:p1:inst-staging-recheck
-        // No owning notification exists for a proposed correction until the proposal inbox (M5):
-        // nothing is published, and nothing is applied.
+        // Nothing is applied here: the proposal waits for the user's decision in Activity and Today,
+        // and the sidebar's waiting count moves.
         let written = written.map_err(staging_error)?;
+        self.proposals_changed();
         written
             .change_ids
             .first()

@@ -33,6 +33,16 @@ export function reviewLine(v: TodayView) {
   return { count, unnamed, calls, suggestedCalls: min === max ? max : null };
 }
 
+/**
+ * First use with nothing open in any section: the only time "Nothing open yet" is true. An item due this week, done
+ * today or on a call card, a proposal or something to review is open (#1506); calendar events alone hold nothing.
+ */
+export function nothingOpen(v: TodayView): boolean {
+  const onCards = [...v.today, ...v.this_week].some((c) => c.items.length + c.questions.length + c.handed_off.length > 0);
+  return v.first_use && !onCards && v.due_without_call.length === 0 && v.done_today.length === 0
+    && v.proposals_total === 0 && v.review_waiting === 0 && v.unnamed_speakers === 0;
+}
+
 /** TD-R6: up to three read-only proposals, with the core's total for the heading. */
 export const proposalPreview = (v: TodayView): { rows: ProposalRow[]; total: number } => ({ rows: v.proposals.slice(0, 3), total: v.proposals_total });
 

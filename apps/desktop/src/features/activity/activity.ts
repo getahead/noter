@@ -1,5 +1,6 @@
 // The pure part of Activity (⌘6): which sections a filter shows and the page's read state.
 import type { ActivityView, ActorFilter, ChangeRow, JobRunRow, ProposalRow } from "../../core/bindings";
+import type { JobKind, NavTarget, SettingsPane } from "../../core/bindings";
 import type { MsgKey } from "../../i18n/en";
 
 export type ActivityFilter = "all" | "proposals" | "jobs" | "models" | "you";
@@ -16,14 +17,14 @@ export const actorOf = (f: ActivityFilter): ActorFilter => (f === "proposals" ? 
 // @cpt-end:cpt-noter-flow-ui-activity-browse:p6:inst-filter-read
 
 // @cpt-algo:cpt-noter-algo-ui-activity-sections:p6
-export function sectionsOf(view: ActivityView, filter: ActivityFilter): Sections {
+export function sectionsOf(view: ActivityView, filter: ActivityFilter, decisions: ChangeRow[] = []): Sections {
   // @cpt-begin:cpt-noter-algo-ui-activity-sections:p6:inst-sections
   const failures = filter === "all" || filter === "jobs" ? view.needs_attention : [];
   const proposals = filter === "all" || filter === "proposals" ? view.proposals : [];
   // @cpt-end:cpt-noter-algo-ui-activity-sections:p6:inst-sections
   // @cpt-begin:cpt-noter-algo-ui-activity-sections:p6:inst-decisions
-  // shortcut: no decision discriminator in the contract (C-4), so Proposals shows no day log; upgrade with X-3
-  const changes = filter === "proposals" ? [] : view.groups.flatMap((g) => g.changes);
+  // Proposals shows only the decisions the core lists (`history_list` with `proposal_decisions`), never a guess from summary text
+  const changes = filter === "proposals" ? decisions : view.groups.flatMap((g) => g.changes);
   // @cpt-end:cpt-noter-algo-ui-activity-sections:p6:inst-decisions
   return { failures, proposals, changes };
 }
@@ -44,3 +45,51 @@ export const failureReason = (error: JobRunRow["error"]): MsgKey => (error === "
 /** Job ids with a run the core has not finished: from the store's `jobs:progress` runs, or one just started here. */
 export const runningJobs = (runs: Record<string, JobRunRow>, started: ReadonlySet<string>): Set<string> =>
   new Set([...started, ...Object.values(runs).filter((r) => r.status === "running" || r.status === "queued" || r.status === "paused").map((r) => r.job_id)]);
+
+/** Records drawn per action: the log starts with this many and grows by this many (`Show 50 More`). */
+export const WINDOW = 50;
+
+// @cpt-begin:cpt-noter-algo-ui-activity-sections:p6:inst-merge
+/** Pages merge by the core's opaque id, never by parsing it; the first copy of a row wins. */
+export function mergeRows(a: ChangeRow[], b: ChangeRow[]): ChangeRow[] {
+  const seen = new Set(a.map((r) => r.id));
+  return [...a, ...b.filter((r) => !seen.has(r.id))];
+}
+// @cpt-end:cpt-noter-algo-ui-activity-sections:p6:inst-merge
+
+/** The time before which earlier days are read: just before the oldest row shown, or null when none is shown yet. */
+export const oldestBefore = (rows: ChangeRow[]): number | null => (rows.length ? Math.min(...rows.map((r) => r.at)) - 1 : null);
+
+/** The filter and scroll of the last Activity page, so Back returns to them (kept for the window's life). */
+export const remembered: { filter: ActivityFilter; scroll: number } = { filter: "all", scroll: 0 };
+
+// @cpt-begin:cpt-noter-flow-ui-activity-browse:p6:inst-open
+/** The route key of a link to one proposal. */
+export const proposalKey = (id: string): string => `proposal:${id}`;
+
+/** The proposal a Today link names (`proposal:<id>` route key), or null for any other route. */
+export const proposalOf = (key: string): string | null => (key.startsWith("proposal:") ? key.slice("proposal:".length) : null);
+// @cpt-end:cpt-noter-flow-ui-activity-browse:p6:inst-open
+
+// @cpt-begin:cpt-noter-algo-ui-activity-sections:p6:inst-focus
+/** Where focus goes when the focused row leaves: the next row, otherwise the one before it, otherwise nowhere. */
+export function focusAfter(ids: string[], gone: string): string | null {
+  const i = ids.indexOf(gone);
+  return i < 0 ? null : (ids[i + 1] ?? ids[i - 1] ?? null);
+}
+// @cpt-end:cpt-noter-algo-ui-activity-sections:p6:inst-focus
+
+// @cpt-begin:cpt-noter-flow-ui-activity-maintenance:p6:inst-enter
+/** A failed source sync opens Knowledge Sources; the other jobs open their Maintenance row. */
+export const settingsPaneFor = (kind: JobKind): SettingsPane => (kind === "source_sync" ? "knowledge_sources" : "maintenance");
+// @cpt-end:cpt-noter-flow-ui-activity-maintenance:p6:inst-enter
+
+// @cpt-begin:cpt-noter-flow-ui-activity-undo-batch:p6:inst-inspector
+/** Where **Open** on a log row goes: an item to the Item inspector, a call to its page, a person to theirs; null for any other record. */
+export function openOf(row: ChangeRow): "inspector" | NavTarget | null {
+  const { kind, id } = row.entity;
+  if (kind === "item") return "inspector";
+  if (kind === "call") return { type: "call_page", call_id: id, tab: "summary" };
+  return kind === "person" ? { type: "person", person_id: id } : null;
+}
+// @cpt-end:cpt-noter-flow-ui-activity-undo-batch:p6:inst-inspector

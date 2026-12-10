@@ -16,8 +16,9 @@ import { InlineBanner } from "../../ui/feedback/inline-banner";
 import { Link } from "../../ui/primitives/link";
 import { allowCalendar, CALENDAR_KEY, loadToday, openCalendarSettings, READ_KEY } from "./actions";
 import { useToday } from "./cache";
-import { expandLive, calendarState, cards, isExpanded, proposalPreview, reviewLine, weekCards } from "./model";
+import { expandLive, calendarState, cards, isExpanded, nothingOpen, proposalPreview, reviewLine, weekCards } from "./model";
 import { openSpan } from "../items/evidence";
+import { proposalKey } from "../activity/activity";
 import { ProposalRow } from "./ProposalRow";
 import { navigate } from "../shell/navigate";
 import { UpcomingCallCard } from "./UpcomingCallCard";
@@ -187,7 +188,7 @@ export function TodayPage({ bridge }: { bridge: Bridge }) {
         </section>
       )}
       {/* @cpt-end:cpt-noter-flow-ui-today-review:p1:inst-regions */}
-      {view?.first_use && <EmptyState variant="first-use" icon="inbox" title={t("today.first_use_title")} body={t("today.first_use_body")} />}
+      {view && nothingOpen(view) && <EmptyState variant="first-use" icon="inbox" title={t("today.first_use_title")} body={t("today.first_use_body")} />}
       <section data-region="TD-R3" className="td-calendar" aria-label={t("today.title")}>
         {(showCalendarPrompt || state === "NO_CALLS") && <h2 className="td-h">{t("today.title")}</h2>}
         {skeleton && <div role="status" aria-label={t("today.loading")}><div className="td-skel" /><div className="td-skel" /></div>}
@@ -241,7 +242,7 @@ export function TodayPage({ bridge }: { bridge: Bridge }) {
             <p className="td-empty">{t("today.nothing_waiting")}</p>
           ) : (
             <div className="td-props">
-              {proposals.rows.map((p) => <ProposalRow key={p.id} proposal={p} />)}
+              {proposals.rows.map((p) => <ProposalRow key={p.id} proposal={p} onOpen={() => navigate({ section: "activity", key: proposalKey(p.id) })} />)}
             </div>
           )}
           <Link label={t("today.show_all_activity")} onAction={() => navigate({ section: "activity", key: "root" })} />

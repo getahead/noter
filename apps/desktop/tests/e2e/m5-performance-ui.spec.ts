@@ -55,7 +55,7 @@ test.describe("cpt-noter-seq-performance-find-bottleneck", () => {
       expect(/over budget/i.test(text)).toBe(detail.ticks[i]!.late);
       return detail.ticks[i]!.late;
     });
-    await page.getByRole("checkbox", { name: "Over budget only" }).check();
+    await page.getByRole("checkbox", { name: "Over budget only" }).check({ force: true });
     await expect(rows).toHaveText(marked);
     await page.getByRole("button", { name: "Back", exact: true }).click();
     await expect(page.getByText(/filtered to Answer card/i)).toBeVisible();
@@ -126,7 +126,7 @@ test.describe("cpt-noter-seq-performance-find-bottleneck", () => {
     const rows = page.getByRole("table").locator("tbody tr");
     await expect(rows.first()).toBeVisible();
     const before = await rows.allTextContents();
-    await page.getByRole("checkbox", { name: "Over budget only" }).check();
+    await page.getByRole("checkbox", { name: "Over budget only" }).check({ force: true });
     await expect(page.getByText("No ticks over budget in this call", { exact: true })).toBeVisible();
     await expect(rows).toHaveCount(0);
     await page.getByRole("button", { name: "Show All Ticks" }).click();

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -25,6 +26,7 @@ import flaky_native  # noqa: E402
 import lane_guard  # noqa: E402
 import perf_gate  # noqa: E402
 import review  # noqa: E402
+import runner_requeue  # noqa: E402
 import stop_gate  # noqa: E402
 import trace_gate  # noqa: E402
 
@@ -817,7 +819,8 @@ class CiChangesTests(unittest.TestCase):
 
     # The XCUITests drive the built app: UI code they can see runs macos too (harness.toml `ui-native`).
     UI_ONLY = {"lint-ui", "arch", "unit-ui", "e2e-ui", "e2e-coverage", "e2e-report", "visual", "docs", "macos"}
-    BACKEND_ONLY = {"lint-rust", "arch", "unit-rust", "e2e-core", "e2e-coverage", "e2e-report", "docs", "macos"}
+    # A core crate reaches the XCUITests only through the built app: e2e-core covers it, main runs macos in full.
+    BACKEND_ONLY = {"lint-rust", "arch", "unit-rust", "e2e-core", "e2e-coverage", "e2e-report", "docs"}
 
     def test_frontend_only_change_runs_the_ui_side(self):
         # The real-core run is skipped; e2e-coverage judges main's real-core logs (ci.yml).
@@ -866,6 +869,12 @@ class CiChangesTests(unittest.TestCase):
         self.assertIn("macos", jobs)
         self.assertNotIn("visual", jobs)
         self.assertNotIn("lint-ui", jobs)
+
+    def test_only_the_native_crates_run_macos(self):
+        for f in ["crates/noter-native/src/lib.rs", "crates/noter-engine-client/src/lib.rs", "Cargo.lock"]:
+            self.assertIn("macos", self.run_jobs([f]), f)
+        for f in ["crates/noter-core/src/maintenance.rs", "crates/noter-protocol/src/lib.rs", "perf/budgets.toml"]:
+            self.assertNotIn("macos", self.run_jobs([f]), f)
 
     def test_a_dependency_change_runs_macos(self):
         for f in ["package.json", "apps/desktop/package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"]:
@@ -1173,3 +1182,98 @@ class FlakyNativeTests(unittest.TestCase):
         verbs = [a[:2] for a in calls if a[:2] != ("issue", "list")]
         self.assertEqual(verbs, [("label", "create"), ("issue", "comment"), ("issue", "create")])
         self.assertIn("flaky: Suite/test_new()", next(a for a in calls if a[:2] == ("issue", "create")))
+
+
+class RunnerRequeueTests(unittest.TestCase):
+    """requeue.yml (#985): re-run only a job no hosted runner took, on the newest run, a bounded number of times."""
+
+    # Run 45655730311, attempt 1 (25 Nov): GitHub cancelled the macOS job after 15 min in the queue.
+    NOT_ACQUIRED = ["The job was not acquired by Runner of type hosted even after multiple attempts",
+                    "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."]
+    RUN = {"id": 45655730311, "status": "completed", "run_attempt": 1, "workflow_id": 7, "event": "pull_request",
+           "head_branch": "pr/signin-1235b"}
+    MACOS = {"id": 139352342120, "name": "macOS (engine, Tauri host, native UI tests)", "conclusion": "cancelled",
+             "runner_name": ""}
+    GATE = {"id": 139352342200, "name": "gate", "conclusion": "failure", "runner_name": "GitHub Actions 1000066001"}
+
+    def decide(self, run=None, jobs=None, annotations=None, newest=45655730311):
+        return runner_requeue.to_requeue(run or self.RUN, [self.MACOS, self.GATE] if jobs is None else jobs,
+                                         {self.MACOS["id"]: self.NOT_ACQUIRED} if annotations is None else annotations, newest)
+
+    def test_a_job_no_runner_took_runs_again(self):
+        self.assertEqual(self.decide(), [self.MACOS["id"]])
+        self.assertEqual(self.decide(jobs=[dict(self.MACOS, conclusion="failure"), self.GATE]), [self.MACOS["id"]])
+
+    def test_a_job_replaced_by_a_newer_push_stays_cancelled(self):
+        # Superseded while queued: no runner either, but no annotation.
+        self.assertEqual(self.decide(annotations={self.MACOS["id"]: []}), [])
+        self.assertEqual(self.decide(annotations={}), [])
+
+    def test_a_job_that_ran_is_never_run_again(self):
+        ran = dict(self.MACOS, conclusion="failure", runner_name="GitHub Actions 1000054919")
+        self.assertEqual(self.decide(jobs=[ran, self.GATE], annotations={ran["id"]: self.NOT_ACQUIRED}), [])
+        self.assertEqual(self.decide(jobs=[dict(self.MACOS, conclusion="success")]), [])
+
+    def test_only_the_newest_run_of_its_group(self):
+        # A re-run joins the run's concurrency group: on an older run it would cancel the newer one.
+        self.assertEqual(self.decide(newest=45655730999), [])
+        self.assertEqual(self.decide(newest=None), [])
+
+    def test_the_attempts_are_bounded_and_the_run_must_have_ended(self):
+        self.assertEqual(self.decide(run=dict(self.RUN, run_attempt=2)), [self.MACOS["id"]])
+        self.assertEqual(self.decide(run=dict(self.RUN, run_attempt=runner_requeue.MAX_ATTEMPT)), [])
+        self.assertEqual(self.decide(run=dict(self.RUN, status="in_progress")), [])
+
+    def fake_gh(self, newest_id=45655730311, jobs=None, not_acquired=(139352342120,)):
+        calls = []
+
+        def gh(*a):
+            calls.append(a)
+            if a[:2] == ("api", "-X"):
+                return ""
+            path = a[1]
+            if path.endswith("/actions/runs/45655730311"):
+                return json.dumps(self.RUN)
+            if "/actions/workflows/7/runs?" in path:
+                return json.dumps({"workflow_runs": [{"id": newest_id}] if newest_id else []})
+            if path.endswith("/jobs?filter=latest&per_page=100"):
+                return json.dumps({"jobs": [self.MACOS, self.GATE] if jobs is None else jobs})
+            if "/check-runs/" in path:
+                job = int(path.split("/")[-2])
+                return json.dumps([{"message": m} for m in self.NOT_ACQUIRED] if job in not_acquired else [])
+            raise AssertionError(f"unexpected call {a}")
+        return gh, calls
+
+    def test_requeue_re_runs_the_job_through_the_api(self):
+        gh, calls = self.fake_gh()
+        with mock.patch("sys.stdout"):
+            self.assertEqual(runner_requeue.requeue("o/r", 45655730311, gh), [self.MACOS["id"]])
+        self.assertIn(("api", "-X", "POST", f"repos/o/r/actions/jobs/{self.MACOS['id']}/rerun"), calls)
+        listing = next(a[1] for a in calls if "/workflows/7/runs?" in a[1])
+        self.assertIn("event=pull_request&branch=pr%2Fsignin-1235b&per_page=1", listing)
+        # Annotations are read only for the job that never got a runner.
+        self.assertEqual([a[1] for a in calls if "annotations" in a[1]], [f"repos/o/r/check-runs/{self.MACOS['id']}/annotations"])
+
+    def test_requeue_one_job_per_attempt_and_nothing_on_a_dry_run(self):
+        other = dict(self.MACOS, id=5, name="other")
+        gh, calls = self.fake_gh(jobs=[self.MACOS, other, self.GATE], not_acquired=(self.MACOS["id"], 5))
+        with mock.patch("sys.stdout"):
+            self.assertEqual(runner_requeue.requeue("o/r", 45655730311, gh), [self.MACOS["id"]])
+        self.assertEqual(sum(1 for a in calls if a[:2] == ("api", "-X")), 1)
+        gh, calls = self.fake_gh()
+        with mock.patch("sys.stdout"):
+            self.assertEqual(runner_requeue.requeue("o/r", 45655730311, gh, dry_run=True), [self.MACOS["id"]])
+        self.assertFalse([a for a in calls if a[:2] == ("api", "-X")])
+
+    def test_requeue_skips_an_older_run(self):
+        gh, calls = self.fake_gh(newest_id=45655730999)
+        with mock.patch("sys.stdout"):
+            self.assertEqual(runner_requeue.requeue("o/r", 45655730311, gh), [])
+        self.assertFalse([a for a in calls if a[:2] == ("api", "-X")])
+
+    def test_main_reads_the_run_from_the_environment(self):
+        with mock.patch.dict(os.environ, {"GH_REPO": "o/r", "RUN_ID": "42"}), \
+             mock.patch.object(sys, "argv", ["runner_requeue.py", "--dry-run"]), \
+             mock.patch.object(runner_requeue, "requeue") as rq:
+            runner_requeue.main()
+        rq.assert_called_once_with("o/r", 42, dry_run=True)

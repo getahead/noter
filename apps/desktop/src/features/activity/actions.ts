@@ -1,6 +1,6 @@
 import type { Bridge } from "../../app/bridge/bridge";
-import type { ActivityView, GlossaryTerm, ProposalDecision, ProposalOutcome, ProposalRow } from "../../core/bindings";
-import { actorOf, type ActivityFilter } from "./activity";
+import type { ActivityView, ChangeRow, GlossaryTerm, ProposalDecision, ProposalOutcome, ProposalRow } from "../../core/bindings";
+import { actorOf, WINDOW, type ActivityFilter } from "./activity";
 
 /** Reads today's Activity for a filter; one bridge key per filter so a superseded read is told apart. */
 // @cpt-begin:cpt-noter-flow-ui-activity-browse:p6:inst-read
@@ -50,3 +50,19 @@ export async function readCurrent(bridge: Bridge, row: ProposalRow): Promise<str
   return res.status === "ok" ? res.data.item.text : null;
 }
 // @cpt-end:cpt-noter-flow-ui-activity-decide:p6:inst-conflict
+
+// @cpt-begin:cpt-noter-flow-ui-activity-browse:p6:inst-read
+/** Earlier days of the log, one page: the same query continues with its cursor. */
+export async function readEarlier(bridge: Bridge, filter: ActivityFilter, to: number, cursor?: string): Promise<{ rows: ChangeRow[]; next: string | null } | null> {
+  const res = await bridge.act("activity:earlier", "history_list", () => bridge.core.historyList({ target: { type: "all" }, actor: actorOf(filter), to, page: { ...(cursor ? { cursor } : {}), limit: WINDOW } }));
+  return res.status === "ok" ? { rows: res.data.rows, next: res.data.next_cursor } : null;
+}
+// @cpt-end:cpt-noter-flow-ui-activity-browse:p6:inst-read
+
+// @cpt-begin:cpt-noter-flow-ui-activity-browse:p6:inst-filter-read
+/** The log under the Proposals filter: only the decisions the core marks, newest first (`proposal_decisions`). */
+export async function readDecisions(bridge: Bridge): Promise<ChangeRow[] | null> {
+  const res = await bridge.act("activity:decisions", "history_list", () => bridge.core.historyList({ target: { type: "all" }, actor: "all", proposal_decisions: true, page: { limit: WINDOW } }));
+  return res.status === "ok" ? res.data.rows : null;
+}
+// @cpt-end:cpt-noter-flow-ui-activity-browse:p6:inst-filter-read

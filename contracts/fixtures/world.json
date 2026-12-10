@@ -15,6 +15,7 @@
         "model": "claude-haiku",
         "name": "Product manager",
         "order": 1,
+        "reasons": [],
         "rev": 1,
         "runtime": "claude_api_key",
         "skill_path": "skills/roles/pm/SKILL.md",
@@ -43,6 +44,7 @@
         "model": "claude-haiku",
         "name": "Architect",
         "order": 2,
+        "reasons": [],
         "rev": 1,
         "runtime": "claude_api_key",
         "skill_path": "skills/roles/architect/SKILL.md",
@@ -71,6 +73,13 @@
         "model": "claude-haiku",
         "name": "Designer",
         "order": 3,
+        "reasons": [
+          {
+            "fix": null,
+            "reason": "no_key",
+            "type": "paused"
+          }
+        ],
         "rev": 1,
         "runtime": "codex_api_key",
         "skill_path": "skills/roles/designer/SKILL.md",
@@ -101,6 +110,7 @@
         "model": "claude-haiku",
         "name": "Backend engineer",
         "order": 4,
+        "reasons": [],
         "rev": 1,
         "runtime": "claude_api_key",
         "skill_path": "skills/roles/backend/SKILL.md",
@@ -129,6 +139,7 @@
         "model": "claude-haiku",
         "name": "Frontend engineer",
         "order": 5,
+        "reasons": [],
         "rev": 1,
         "runtime": "claude_api_key",
         "skill_path": "skills/roles/frontend/SKILL.md",
@@ -157,6 +168,7 @@
         "model": "claude-haiku",
         "name": "Teamlead",
         "order": 6,
+        "reasons": [],
         "rev": 1,
         "runtime": "claude_api_key",
         "skill_path": "skills/roles/teamlead/SKILL.md",
@@ -379,7 +391,7 @@
       "transcription_language": null,
       "version": 1
     },
-    "contract_version": "2.46",
+    "contract_version": "2.47",
     "copilot": {
       "agents": [
         {
@@ -1998,12 +2010,30 @@
     "evidence_tools": [
       {
         "installed": true,
-        "path": "/opt/homebrew/bin/claude",
+        "path": "/opt/homebrew/bin/acli",
         "supported": true,
-        "tested": "2.1.296",
-        "tool": "claude_code",
+        "tested": null,
+        "tool": "acli",
         "untested": false,
-        "version": "2.1.296"
+        "version": "1.3.4"
+      },
+      {
+        "installed": false,
+        "path": null,
+        "supported": false,
+        "tested": null,
+        "tool": "bkt",
+        "untested": false,
+        "version": null
+      },
+      {
+        "installed": true,
+        "path": "/opt/homebrew/bin/gh",
+        "supported": true,
+        "tested": null,
+        "tool": "gh",
+        "untested": false,
+        "version": "2.62.0"
       }
     ],
     "jobs": [

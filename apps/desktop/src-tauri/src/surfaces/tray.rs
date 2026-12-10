@@ -119,6 +119,7 @@ pub fn tray_command(
             pane: SettingsPane::General,
             call_id: None,
             unmapped_key: None,
+            source_id: None,
         })),
         // @cpt-end:cpt-noter-flow-ui-menu-bar-start:p1:inst-case-navigate
         TrayAction::QuitNoter => return None,
@@ -270,8 +271,7 @@ impl<R: Runtime> TauriSurfaces<R> {
         if tray.is_none() {
             let this = self.this.get().cloned().unwrap_or_default();
             let builder = TrayIconBuilder::with_id("noter")
-                .icon(glyph_image(model.glyph, model.hidden))
-                .icon_as_template(true)
+                .icon_templated(glyph_image(model.glyph, model.hidden))
                 .on_menu_event(move |_, event| {
                     // @cpt-begin:cpt-noter-flow-ui-menu-bar-control-recording:p1:inst-user-item
                     // @cpt-begin:cpt-noter-flow-ui-menu-bar-start:p1:inst-user-start
@@ -294,7 +294,7 @@ impl<R: Runtime> TauriSurfaces<R> {
                 let _ = tray.set_menu(Some(menu.clone()));
             }
             if new_glyph {
-                let _ = tray.set_icon_with_as_template(Some(glyph_image(glyph.0, glyph.1)), true);
+                let _ = tray.set_icon_templated(Some(glyph_image(glyph.0, glyph.1)));
             }
             let _ = tray.set_title(model.title.as_deref());
             let _ = tray.set_tooltip(Some(model.label.as_str()));

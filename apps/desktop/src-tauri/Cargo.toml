@@ -3,7 +3,7 @@ name = "noter-desktop"
 version = "0.2.0"
 edition = "2021"
 license = "UNLICENSED"
-rust-version = "1.80"
+rust-version = "1.94"
 description = "The thin Tauri host: one handler per contract command, window capabilities, events; no product logic."
 publish = false
 
@@ -33,7 +33,7 @@ noter-protocol = { path = "../../../crates/noter-protocol" }
 block2 = "0.6"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSActionCell", "NSApplication", "NSButton", "NSButtonCell", "NSCell", "NSControl", "NSEvent", "NSResponder", "NSView", "NSWindow"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSTimeZone"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSTimeZone", "NSProcessInfo"] }
 # API keys in the Keychain (TL-13); already in the tree through rustls-platform-verifier.
 security-framework = "3"
 serde_json = "1"
