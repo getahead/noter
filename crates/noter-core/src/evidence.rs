@@ -138,6 +138,7 @@ fn seen(tx: &Transaction<'_>, id: &str, fact: &Fact) -> noter_db::rusqlite::Resu
 }
 
 /// Whether the fact may close the item by itself.
+// @cpt-begin:cpt-noter-algo-core-evidence-proposals-close:p1:inst-close-rule
 fn closes(fact: &Fact, item: &Seen) -> bool {
     let completed = matches!(
         (&fact.completion, fact.source),
@@ -156,6 +157,7 @@ fn closes(fact: &Fact, item: &Seen) -> bool {
         .is_some_and(|(wanted, found)| wanted.eq_ignore_ascii_case(found));
     item.review == "accepted" && completed && linked && fact.dated_at.0 > item.created
 }
+// @cpt-end:cpt-noter-algo-core-evidence-proposals-close:p1:inst-close-rule
 
 fn source_text(source: EvidenceSource) -> &'static str {
     match source {
@@ -175,9 +177,12 @@ fn confidence_text(level: ConfidenceLevel) -> &'static str {
 }
 
 /// The item may take evidence: not rejected, and still open or handed off.
+// A weaker match is never promoted and a rejected suggestion never revives.
+// @cpt-begin:cpt-noter-algo-core-evidence-proposals-close:p1:inst-close-weak
 fn eligible(item: &Seen) -> bool {
     item.review != "rejected" && matches!(item.status.as_str(), "open" | "handed_off")
 }
+// @cpt-end:cpt-noter-algo-core-evidence-proposals-close:p1:inst-close-weak
 
 impl Core {
     /// Applies the close rule to one collected fact for the item at revision `rev`.
@@ -253,6 +258,8 @@ impl Core {
                 }
                 .execute(tx)?;
                 let logged = if auto {
+                    // @cpt-begin:cpt-noter-algo-core-evidence-proposals-close:p1:inst-close-auto
+                    // @cpt-begin:cpt-noter-algo-core-evidence-proposals-close:p1:inst-st-evidence
                     apply_mutation(
                         tx,
                         &Mutation {
@@ -268,7 +275,10 @@ impl Core {
                         },
                     )?
                     .2
+                    // @cpt-end:cpt-noter-algo-core-evidence-proposals-close:p1:inst-st-evidence
+                    // @cpt-end:cpt-noter-algo-core-evidence-proposals-close:p1:inst-close-auto
                 } else {
+                    // @cpt-begin:cpt-noter-algo-core-evidence-proposals-close:p1:inst-close-propose
                     // The item stays as it is: the proposal records what accepting would do.
                     Logged {
                         entity_type: "item",
@@ -282,12 +292,14 @@ impl Core {
                             "closed_by_evidence_id": [null, evidence_id.as_str()],
                         })),
                     }
+                    // @cpt-end:cpt-noter-algo-core-evidence-proposals-close:p1:inst-close-propose
                 };
                 // @cpt-end:cpt-noter-algo-core-evidence-proposals-close:p1:inst-close-proposal-write
                 // @cpt-end:cpt-noter-algo-core-evidence-proposals-close:p1:inst-close-transaction
                 Ok(((), vec![logged]))
             }
         };
+        // @cpt-begin:cpt-noter-algo-core-evidence-proposals-close:p1:inst-close-return
         let written = if auto {
             self.store().write_with(meta, work)
         } else {
@@ -322,5 +334,6 @@ impl Core {
                 evidence_id,
             })
         }
+        // @cpt-end:cpt-noter-algo-core-evidence-proposals-close:p1:inst-close-return
     }
 }
