@@ -176,6 +176,13 @@ export function ActivityPage({ filter, setFilter, focusId = null }: { filter: Ac
     if (r.kind === "ok") {
       dispatch(row.id, { t: "done", outcome: r.outcome });
       if (op !== "dismiss") {
+        // @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-outcome
+        // the shared strip offers Undo for 10 s and ⌘Z acts on it: the decision's batch, else its own change
+        const batch = r.outcome?.batch_id;
+        // the core logs a decision as its own row (`proposal_decisions`): undoing that row reverses the decision
+        const decided = (await readDecisions(bridge))?.find((c) => c.entity.id === row.target.id);
+        holdUndo({ target: decided ? { type: "change", change_id: decided.id } : batch ? { type: "batch", batch_id: batch } : { type: "change", change_id: row.id }, message: t(op === "reject" ? "activity.decided_rejected" : "activity.decided_accepted", { title: row.title }), mode: "undo", refresh: () => reload.current() });
+        // @cpt-end:cpt-noter-flow-ui-activity-decide:p6:inst-outcome
         setRetained((x) => ({ ...x, [row.id]: row }));
         void announce({ kind: "confirmation", text: op === "reject" ? t("activity.announce_rejected") : t("activity.announce_accepted", { count: r.outcome?.applied ?? row.count }), key: row.id });
       }

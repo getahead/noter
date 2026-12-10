@@ -44,6 +44,16 @@ describe("ActivityPage handlers (cpt-noter-flow-ui-activity-decide)", () => {
     await settled();
     expect(fake.world.proposals.map((p) => p.id)).not.toContain(b.id);
   });
+  it("Accept and Reject hand the shared undo strip their decision, so it offers Undo and ⌘Z has a target", async () => {
+    const { proposalProps, queue } = await page();
+    const [a, b] = queue as [ProposalRow, ProposalRow];
+    proposalProps(a).onDecide("accept");
+    await settled();
+    expect(useUndo()).toMatchObject({ mode: "undo", message: `Accepted: ${a.title}` });
+    proposalProps(b).onDecide("reject");
+    await settled();
+    expect(useUndo()).toMatchObject({ mode: "undo", message: `Rejected: ${b.title}` });
+  });
   it("a refused decision, a stale one and a retry each reach the command again", async () => {
     const { fake, proposalProps, queue } = await page();
     const [a, b] = queue as [ProposalRow, ProposalRow];

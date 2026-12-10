@@ -1671,6 +1671,8 @@ export const en = {
   "activity.rule_preview": "Glossary rule: always write {term} for {variants}. New calls use it at once.",
   "activity.rule_saved": "Saved the glossary rule for “{term}”",
   "activity.accepted": "Accepted",
+  "activity.decided_accepted": "Accepted: {title}",
+  "activity.decided_rejected": "Rejected: {title}",
   "activity.rejected": "Rejected",
   "activity.cant_apply": "Couldn’t apply",
   "activity.changed_since": "The item changed since",
