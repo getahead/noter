@@ -653,6 +653,92 @@ async fn cpt_noter_seq_agents_tune_council() {
     assert_eq!(tick(&w).mode, CouncilMode::Off);
 }
 
+/// One word per reason, to compare lists: the switch-offs by their call type.
+fn reason_words(a: &AgentView) -> Vec<String> {
+    a.reasons
+        .iter()
+        .map(|r| match r {
+            AgentStatus::Ok => "ok".into(),
+            AgentStatus::Paused { .. } => "paused".into(),
+            AgentStatus::SwitchedOff { call_type, .. } => format!("off:{}", call_type.0),
+            AgentStatus::Disabled => "disabled".into(),
+        })
+        .collect()
+}
+
+// #1537 (contract #1424): `reasons` lists every current reason in `status`'s order, Disabled,
+// each switched-off call type, Paused, and `status` is the first of them.
+#[tokio::test]
+async fn an_agent_lists_every_current_reason_and_its_status_is_the_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = open(dir.path());
+    // A fresh install has no key: the unavailable runtime is the one reason.
+    let fresh = agent(&w, "agt_teamlead").await;
+    assert_eq!(reason_words(&fresh), ["paused"]);
+    assert_eq!(fresh.status, fresh.reasons[0]);
+
+    testing::switch_agent_off(&w.core, "agt_teamlead", "one_on_one", 82).unwrap();
+    testing::switch_agent_off(&w.core, "agt_teamlead", "standup", 90).unwrap();
+    let both = agent(&w, "agt_teamlead").await;
+    // Paused stays listed behind the switch-offs that hide it from `status`.
+    let expected = ["off:one_on_one", "off:standup", "paused"];
+    assert_eq!(reason_words(&both), expected);
+    assert_eq!(both.status, both.reasons[0]);
+    // Each switch-off names the change that made it, for its own Undo.
+    let changes: Vec<_> = both.reasons[..2]
+        .iter()
+        .map(|r| match r {
+            AgentStatus::SwitchedOff { change_id, .. } => change_id.clone(),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert!(changes.iter().all(Option::is_some), "{changes:?}");
+    assert_ne!(changes[0], changes[1]);
+
+    // The second switch-off's notice is acknowledged on its own.
+    let acked = w
+        .core
+        .agent_switched_off_ack(
+            &main(),
+            AgentCallTypeArgs {
+                agent_id: id("agt_teamlead"),
+                call_type: ct("standup"),
+            },
+        )
+        .await
+        .unwrap();
+    let acks: Vec<bool> = acked.reasons[..2]
+        .iter()
+        .map(|r| {
+            matches!(
+                r,
+                AgentStatus::SwitchedOff {
+                    acknowledged: true,
+                    ..
+                }
+            )
+        })
+        .collect();
+    assert_eq!(acks, [false, true]);
+
+    // Disabled comes first and hides nothing.
+    let off = update(
+        &w,
+        "agt_teamlead",
+        AgentPatch {
+            enabled: Some(false),
+            ..AgentPatch::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        reason_words(&off.agent),
+        ["disabled", "off:one_on_one", "off:standup", "paused"]
+    );
+    assert_eq!(off.agent.status, AgentStatus::Disabled);
+}
+
 #[tokio::test]
 async fn an_added_agent_is_removed_with_its_skill_archived_and_undo_brings_it_back() {
     let dir = tempfile::tempdir().unwrap();

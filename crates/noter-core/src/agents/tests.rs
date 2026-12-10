@@ -1,5 +1,13 @@
 use super::*;
 
+/// The agent's one status, as `view_of` sends it: the first of its reasons, `Ok` without one.
+fn status_of(row: &Row, v: &AccountsView) -> AgentStatus {
+    reasons_of(row, v)
+        .into_iter()
+        .next()
+        .unwrap_or(AgentStatus::Ok)
+}
+
 fn cli(tool: CliTool, installed: bool) -> CliInfo {
     CliInfo {
         tool,
@@ -83,7 +91,7 @@ fn row(id: &str, runtime: RuntimeChoice, types: &[&str]) -> Row {
         ord: 0,
         switched_off: vec![],
         switch_acks: vec![],
-        switch_change: None,
+        switch_changes: vec![],
         useful_share: None,
     }
 }
