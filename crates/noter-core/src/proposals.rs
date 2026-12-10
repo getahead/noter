@@ -5,9 +5,10 @@
 use std::collections::HashMap;
 
 use noter_db::rusqlite::types::Value as Sql;
-use noter_db::rusqlite::{params, params_from_iter, Connection};
+use noter_db::rusqlite::{params, params_from_iter, Connection, OptionalExtension};
+use noter_db::{apply_mutation, log_change, Direction, Handle, Mutation};
 use noter_protocol::error::ValidationRule;
-use noter_protocol::ipc::event_names;
+use noter_protocol::ipc::{event_names, CommandCtx};
 use noter_protocol::model::*;
 use noter_protocol::*;
 
@@ -308,5 +309,206 @@ impl Core {
             app.proposals.waiting = waiting;
             app.proposals.needs_attention = needs_attention;
         }
+    }
+}
+
+/// The conflict a stale or moved target answers with, carrying the revision now.
+fn conflict(current_rev: Rev) -> CoreError {
+    CoreError::new(ErrorCode::Conflict, "the target changed since the proposal")
+        .with_detail(ErrorDetail::Conflict { current_rev })
+}
+
+impl Core {
+    /// The waiting proposal `id` belongs to: what a decision acts on, and the row to answer with.
+    fn pending_proposal(&self, id: &ChangeId) -> Result<(Handle, ProposalRow), CoreError> {
+        let id = id.as_str().to_string();
+        let found = self
+            .store()
+            .read(move |c| {
+                let head: Option<(String, Option<String>)> = c
+                    .query_row(
+                        "SELECT status, batch_id FROM changes WHERE id = ?",
+                        [&id],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .optional()?;
+                let Some((status, batch)) = head else {
+                    return Ok(Err(CoreError::new(ErrorCode::NotFound, "proposal")));
+                };
+                if status != "proposed" {
+                    return Ok(Err(CoreError::new(
+                        ErrorCode::ProposalNotApplicable,
+                        "the proposal is no longer waiting",
+                    )));
+                }
+                let first: i64 = match &batch {
+                    Some(b) => c.query_row(
+                        "SELECT MIN(rowid) FROM changes
+                         WHERE batch_id = ? AND status = 'proposed' AND redo_of IS NULL",
+                        [b],
+                        |r| r.get(0),
+                    )?,
+                    None => c.query_row("SELECT rowid FROM changes WHERE id = ?", [&id], |r| {
+                        r.get(0)
+                    })?,
+                };
+                // The first row of the waiting list at or below the batch's first row is its own.
+                let (found, _) = waiting(c, &[], Some(first + 1), 1)?;
+                Ok(match found.into_iter().next() {
+                    Some((rowid, Ok(row))) if rowid == first => {
+                        let handle = match batch {
+                            Some(b) => Handle::Batch(BatchId::new(b)),
+                            None => Handle::Change(ChangeId::new(id)),
+                        };
+                        Ok((handle, row))
+                    }
+                    // A kind the contract cannot name (noter-mcp's `correction`) cannot be decided.
+                    _ => Err(CoreError::new(
+                        ErrorCode::ProposalNotApplicable,
+                        "the proposal cannot be applied",
+                    )),
+                })
+            })
+            .map_err(|e| unreadable(e.message))?;
+        found
+    }
+
+    // @cpt-flow:cpt-noter-flow-core-evidence-proposals-decide:p1
+    pub(crate) fn decide_proposal(
+        &self,
+        ctx: &CommandCtx,
+        args: ProposalDecideArgs,
+    ) -> Result<ProposalOutcome, CoreError> {
+        self.ready()?;
+        let (handle, row) = self.pending_proposal(&args.proposal_id)?;
+        self.settle_proposal(ctx, handle, row, args.decision, Some(args.rev), None)
+    }
+
+    pub(crate) fn always_for_term(
+        &self,
+        ctx: &CommandCtx,
+        args: AlwaysForTermArgs,
+    ) -> Result<GlossaryTerm, CoreError> {
+        self.ready()?;
+        let (handle, row) = self.pending_proposal(&args.proposal_id)?;
+        if row.kind != ProposalKind::ApplyTerm || row.target.kind != EntityKind::Glossary {
+            return Err(
+                CoreError::new(ErrorCode::InvalidInput, "not a term proposal").with_detail(
+                    ErrorDetail::Validation {
+                        field: "proposal_id".into(),
+                        rule: ValidationRule::InvalidFormat,
+                    },
+                ),
+            );
+        }
+        let term_id = row.target.id.clone();
+        let shown = row.rev;
+        let outcome = self.settle_proposal(
+            ctx,
+            handle,
+            row,
+            ProposalDecision::Accept,
+            Some(shown),
+            Some(args.always),
+        )?;
+        let mut term = self
+            .glossary()?
+            .terms
+            .into_iter()
+            .find(|t| t.id.as_str() == term_id)
+            .ok_or_else(|| CoreError::new(ErrorCode::NotFound, "glossary term"))?;
+        term.accepted = Some(outcome);
+        Ok(term)
+    }
+
+    /// Applies a decision: accepting runs the batch whole (and saves the term rule in the same
+    /// transaction when `rule` is given), rejecting and dismissing move no target.
+    // @cpt-algo:cpt-noter-algo-core-evidence-proposals-apply:p1
+    fn settle_proposal(
+        &self,
+        ctx: &CommandCtx,
+        handle: Handle,
+        row: ProposalRow,
+        decision: ProposalDecision,
+        shown: Option<Rev>,
+        rule: Option<bool>,
+    ) -> Result<ProposalOutcome, CoreError> {
+        let (status, applied) = if decision == ProposalDecision::Accept {
+            if shown.is_some_and(|s| s != row.rev) {
+                return Err(conflict(row.rev));
+            }
+            let target = match &handle {
+                Handle::Batch(b) => UndoTarget::Batch {
+                    batch_id: b.clone(),
+                },
+                Handle::Change(c) => UndoTarget::Change {
+                    change_id: c.clone(),
+                },
+            };
+            let item_calls = self
+                .store()
+                .read(move |c| crate::items::calls_of_target(c, &target))?;
+            let saved = rule.map(|always| {
+                (
+                    always,
+                    self.change_meta(
+                        ctx,
+                        "Saved the rule for the term".into(),
+                        "proposal_always_for_term",
+                    ),
+                    row.target.id.clone(),
+                )
+            });
+            let reversed = self
+                .store()
+                .reverse_with(
+                    Direction::Accept,
+                    handle,
+                    self.deps.clock.now().0,
+                    move |tx, _| {
+                        if let Some((always, meta, id)) = saved {
+                            let (_, _, logged) = apply_mutation(
+                                tx,
+                                &Mutation {
+                                    entity_type: "glossary",
+                                    table: "glossary",
+                                    id,
+                                    base_rev: None,
+                                    bump_rev: true,
+                                    values: vec![("always_apply", serde_json::json!(always))],
+                                },
+                            )?;
+                            log_change(tx, &meta, &logged)?;
+                        }
+                        Ok(())
+                    },
+                )
+                .map_err(|e| {
+                    if e.code == ErrorCode::Conflict && e.detail.is_none() {
+                        conflict(row.rev)
+                    } else {
+                        e
+                    }
+                })?;
+            if let Err(e) =
+                self.publish_reversed(&reversed.touched, &reversed.agent_skills, item_calls)
+            {
+                // Committed: a window that missed the event catches up on its next read.
+                self.log(crate::object(serde_json::json!({
+                    "level": "error", "module": "proposals", "code": "publish", "message_len": e.message.len()
+                })));
+            }
+            (ChangeStatus::Applied, reversed.done)
+        } else {
+            self.store().reject_proposed(handle)?;
+            (ChangeStatus::Rejected, 0)
+        };
+        self.proposals_changed();
+        Ok(ProposalOutcome {
+            batch_id: row.batch_id.clone(),
+            proposal: row,
+            status,
+            applied,
+        })
     }
 }

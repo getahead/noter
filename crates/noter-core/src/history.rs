@@ -206,7 +206,7 @@ impl Core {
 
     /// Whole changed entities through `entity:changed`, settings through `settings:changed`,
     /// the glossary through its live hooks, transcript files rewritten for transcript changes.
-    fn publish_reversed(
+    pub(crate) fn publish_reversed(
         &self,
         touched: &[(String, String)],
         agent_skills: &BTreeSet<String>,

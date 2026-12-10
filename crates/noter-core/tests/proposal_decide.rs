@@ -1,0 +1,406 @@
+//! FEATURE cpt-noter-feature-core-evidence-proposals (E-4): `proposal_decide` and
+//! `proposal_always_for_term`. Accepting applies the whole proposed batch or nothing, with a
+//! revision guard; rejecting and dismissing change no target; the term rule and the acceptance
+//! commit together.
+
+#[path = "common/events.rs"]
+mod common_events;
+#[path = "common/row.rs"]
+mod common_row;
+#[path = "common/test_support.rs"]
+mod test_support;
+use std::path::Path;
+use std::sync::Arc;
+
+use common_events::Events;
+use common_row::row;
+use noter_core::{Core, CoreDeps};
+use noter_db::{ChangeMeta, Insert, Mutation};
+use noter_protocol::ipc::{Caller, CommandCtx, CoreApi};
+use noter_protocol::model::*;
+use noter_protocol::*;
+use serde_json::json;
+use test_support::FixedClock;
+
+const NOW: i64 = 1_792_137_600_000;
+
+fn open(dir: &Path) -> (Core, Arc<Events>) {
+    let events = Arc::new(Events::default());
+    let deps = CoreDeps::new(Arc::new(FixedClock::at(NOW)), events.clone());
+    (Core::open(dir, deps).expect("core opens"), events)
+}
+
+fn main_window() -> CommandCtx {
+    CommandCtx {
+        caller: Caller::Window {
+            label: WindowLabel::Main,
+        },
+    }
+}
+
+fn item(id: &str, text: &str) -> Insert {
+    row(
+        "items",
+        &[
+            ("id", json!(id)),
+            ("rev", json!(1)),
+            ("call_id", json!("cal_1")),
+            ("kind", json!("action_item")),
+            ("text", json!(text)),
+            ("lang", json!("en")),
+            ("status", json!("open")),
+            ("review_state", json!("accepted")),
+            ("created_by", json!("llm")),
+        ],
+    )
+}
+
+/// One proposed change row (`n` orders the rows).
+#[allow(clippy::too_many_arguments)]
+fn proposed(
+    n: i64,
+    id: &str,
+    entity: (&str, &str),
+    field: &str,
+    values: (&str, &str),
+    batch: &str,
+    kind: &str,
+) -> Insert {
+    row(
+        "changes",
+        &[
+            ("id", json!(id)),
+            ("ts", json!(NOW - 10_000 + n)),
+            ("actor", json!("job:job_reconcile_terms")),
+            ("entity_type", json!(entity.0)),
+            ("entity_id", json!(entity.1)),
+            ("field", json!(field)),
+            ("before", json!(values.0)),
+            ("after", json!(values.1)),
+            ("summary", json!(format!("Summary of {id}"))),
+            ("reason", json!("You corrected it 3 times")),
+            ("confidence", json!("high")),
+            ("status", json!("proposed")),
+            ("batch_id", json!(batch)),
+            ("proposal_kind", json!(kind)),
+        ],
+    )
+}
+
+/// Two items and a glossary term, a three-row term batch and one single proposal.
+fn seed(core: &Core) {
+    core.store()
+        .insert_batch(vec![
+            row(
+                "calls",
+                &[
+                    ("id", json!("cal_1")),
+                    ("rev", json!(1)),
+                    ("started_at", json!(NOW - 3_600_000)),
+                    ("ended_at", json!(NOW - 3_000_000)),
+                    ("title", json!("Call one")),
+                    ("call_type", json!("planning")),
+                    ("status", json!("ready")),
+                    ("mode_used", json!("cloud_redacted")),
+                ],
+            ),
+            item("itm_1", "the o-store plan"),
+            item("itm_2", "o-store sizing"),
+            row(
+                "glossary",
+                &[
+                    ("id", json!("gls_ostor")),
+                    ("term", json!("ostor")),
+                    ("variants_latin", json!("[]")),
+                    ("variants_cyrillic", json!("[]")),
+                    ("spoken_forms", json!("[]")),
+                    ("always_apply", json!(0)),
+                    ("rev", json!(1)),
+                ],
+            ),
+        ])
+        .unwrap();
+    let term = ("glossary", "gls_ostor");
+    core.store()
+        .insert_batch(vec![
+            proposed(
+                1,
+                "chg_t1",
+                term,
+                "spoken_forms",
+                ("[]", "[\"o-store\"]"),
+                "bat_term",
+                "apply_term",
+            ),
+            proposed(
+                2,
+                "chg_t2",
+                ("item", "itm_1"),
+                "text",
+                ("the o-store plan", "the ostor plan"),
+                "bat_term",
+                "apply_term",
+            ),
+            proposed(
+                3,
+                "chg_t3",
+                ("item", "itm_2"),
+                "text",
+                ("o-store sizing", "ostor sizing"),
+                "bat_term",
+                "apply_term",
+            ),
+            proposed(
+                4,
+                "chg_s1",
+                ("item", "itm_2"),
+                "text",
+                ("o-store sizing", "ostor sizing!"),
+                "bat_single",
+                "merge_topics",
+            ),
+        ])
+        .unwrap();
+}
+
+/// A user edit of one column, as the app would log it (it moves the row's `rev`).
+fn edit(
+    core: &Core,
+    entity: &'static str,
+    table: &'static str,
+    id: &str,
+    column: &'static str,
+    value: &str,
+) {
+    core.store()
+        .write(
+            Mutation {
+                entity_type: entity,
+                table,
+                id: id.into(),
+                base_rev: None,
+                bump_rev: true,
+                values: vec![(column, json!(value))],
+            },
+            ChangeMeta {
+                actor: Actor::You,
+                summary: "Edited".into(),
+                reason: String::new(),
+                evidence_ids: vec![],
+                batch_id: None,
+                undoable: true,
+                surface: None,
+            },
+        )
+        .unwrap();
+}
+
+async fn decide(
+    core: &Core,
+    id: &str,
+    rev: u32,
+    decision: ProposalDecision,
+) -> Result<ProposalOutcome, CoreError> {
+    core.proposal_decide(
+        &main_window(),
+        ProposalDecideArgs {
+            proposal_id: ChangeId::new(id),
+            rev: Rev(rev),
+            decision,
+        },
+    )
+    .await
+}
+
+fn text_of(core: &Core, id: &str) -> String {
+    let id = id.to_string();
+    core.store()
+        .read(move |c| c.query_row("SELECT text FROM items WHERE id = ?", [id], |r| r.get(0)))
+        .unwrap()
+}
+
+fn statuses(core: &Core) -> Vec<(String, String)> {
+    core.store()
+        .read(|c| {
+            c.prepare("SELECT id, status FROM changes WHERE id LIKE 'chg_%' ORDER BY rowid")?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect()
+        })
+        .unwrap()
+}
+
+fn status(rows: &[(String, String)], id: &str) -> String {
+    rows.iter().find(|(i, _)| i == id).unwrap().1.clone()
+}
+
+async fn rev_of(core: &Core, id: &str) -> Rev {
+    core.proposals_list(
+        &main_window(),
+        ProposalsListArgs {
+            kinds: vec![],
+            page: PageRequest {
+                cursor: None,
+                limit: None,
+            },
+        },
+    )
+    .await
+    .unwrap()
+    .rows
+    .into_iter()
+    .find(|p| p.id.as_str() == id)
+    .unwrap()
+    .rev
+}
+
+#[tokio::test]
+async fn accepting_applies_the_whole_batch_once_and_history_can_undo_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, events) = open(dir.path());
+    seed(&core);
+    let rev = rev_of(&core, "chg_t1").await;
+    events.take();
+    let out = decide(&core, "chg_t1", rev.0, ProposalDecision::Accept)
+        .await
+        .unwrap();
+    assert_eq!(out.status, ChangeStatus::Applied);
+    assert_eq!(out.applied, 3);
+    assert_eq!(out.batch_id.as_ref().map(BatchId::as_str), Some("bat_term"));
+    assert_eq!(text_of(&core, "itm_1"), "the ostor plan");
+    assert_eq!(text_of(&core, "itm_2"), "ostor sizing");
+    let rows = statuses(&core);
+    assert_eq!(
+        ["chg_t1", "chg_t2", "chg_t3"].map(|i| status(&rows, i)),
+        ["applied", "applied", "applied"]
+    );
+    assert_eq!(
+        status(&rows, "chg_s1"),
+        "proposed",
+        "another proposal stays waiting"
+    );
+    // The sidebar count moved and said so.
+    assert!(events
+        .take()
+        .iter()
+        .any(|(e, p)| *e == "proposals:counts" && p["waiting"] == 1));
+    // Deciding twice is not applicable.
+    let again = decide(&core, "chg_t1", rev.0, ProposalDecision::Accept)
+        .await
+        .unwrap_err();
+    assert_eq!(again.code, ErrorCode::ProposalNotApplicable);
+    // The batch is one undoable change in History.
+    let undone = core
+        .change_undo(
+            &main_window(),
+            UndoArgs {
+                target: UndoTarget::Batch {
+                    batch_id: BatchId::new("bat_term"),
+                },
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(undone.undone, 3);
+    assert_eq!(text_of(&core, "itm_1"), "the o-store plan");
+}
+
+#[tokio::test]
+async fn a_stale_revision_or_a_target_edited_later_is_a_conflict_and_nothing_is_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, _) = open(dir.path());
+    seed(&core);
+    let shown = rev_of(&core, "chg_t1").await;
+    // The glossary term was edited after the proposal was shown: its revision moved.
+    edit(&core, "glossary", "glossary", "gls_ostor", "lang", "en");
+    let err = decide(&core, "chg_t1", shown.0, ProposalDecision::Accept)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::Conflict);
+    assert!(matches!(
+        err.detail,
+        Some(ErrorDetail::Conflict {
+            current_rev: Rev(2)
+        })
+    ));
+
+    // One target of the batch changed under the revision the user saw: all or nothing.
+    edit(&core, "item", "items", "itm_2", "text", "edited by you");
+    let shown = rev_of(&core, "chg_t1").await;
+    let err = decide(&core, "chg_t1", shown.0, ProposalDecision::Accept)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::Conflict);
+    assert_eq!(
+        text_of(&core, "itm_1"),
+        "the o-store plan",
+        "the first target was not applied"
+    );
+    assert_eq!(
+        status(&statuses(&core), "chg_t1"),
+        "proposed",
+        "the proposal keeps waiting"
+    );
+}
+
+#[tokio::test]
+async fn reject_and_dismiss_change_no_target_and_take_the_proposal_off_the_queue() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, _) = open(dir.path());
+    seed(&core);
+    let rev = rev_of(&core, "chg_t1").await;
+    let out = decide(&core, "chg_t1", rev.0, ProposalDecision::Reject)
+        .await
+        .unwrap();
+    assert_eq!((out.status, out.applied), (ChangeStatus::Rejected, 0));
+    assert_eq!(text_of(&core, "itm_1"), "the o-store plan");
+    // Dismiss works even on a stale revision.
+    let out = decide(&core, "chg_s1", 99, ProposalDecision::Dismiss)
+        .await
+        .unwrap();
+    assert_eq!(out.status, ChangeStatus::Rejected);
+    let rows = statuses(&core);
+    assert_eq!(
+        ["chg_t1", "chg_t2", "chg_t3", "chg_s1"].map(|i| status(&rows, i)),
+        ["rejected"; 4]
+    );
+    let missing = decide(&core, "chg_none", 1, ProposalDecision::Reject)
+        .await
+        .unwrap_err();
+    assert_eq!(missing.code, ErrorCode::NotFound);
+}
+
+#[tokio::test]
+async fn always_for_this_term_accepts_the_batch_and_saves_the_rule_together() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, _) = open(dir.path());
+    seed(&core);
+    let term = core
+        .proposal_always_for_term(
+            &main_window(),
+            AlwaysForTermArgs {
+                proposal_id: ChangeId::new("chg_t1"),
+                always: true,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(term.term, "ostor");
+    assert!(term.always_apply);
+    assert_eq!(term.accepted.as_ref().map(|o| o.applied), Some(3));
+    assert_eq!(text_of(&core, "itm_1"), "the ostor plan");
+    assert_eq!(status(&statuses(&core), "chg_t1"), "applied");
+
+    // A proposal that is not about a term is refused before anything is written.
+    let err = core
+        .proposal_always_for_term(
+            &main_window(),
+            AlwaysForTermArgs {
+                proposal_id: ChangeId::new("chg_s1"),
+                always: true,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::InvalidInput);
+    assert_eq!(status(&statuses(&core), "chg_s1"), "proposed");
+}
