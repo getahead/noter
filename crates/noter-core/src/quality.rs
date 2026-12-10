@@ -27,6 +27,7 @@ fn rate(metric: &str, hit: i64, of: i64, calls: i64) -> QualityRate {
 /// `ids` is the JSON array of selected call ids, `since` the oldest start among them and `now` the
 /// injected clock. `calls` counts the calls a rate rests on (proposals belong to no call: they
 /// report every selected call).
+// @cpt-algo:cpt-noter-algo-core-metrics-performance-quality:p1
 // @cpt-begin:cpt-noter-algo-core-metrics-performance-quality:p1:inst-quality-corrections
 // @cpt-begin:cpt-noter-algo-core-metrics-performance-quality:p1:inst-quality-items
 // @cpt-begin:cpt-noter-algo-core-metrics-performance-quality:p1:inst-quality-proposals
