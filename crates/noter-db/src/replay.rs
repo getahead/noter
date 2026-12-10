@@ -177,7 +177,13 @@ fn row_from(r: &rusqlite::Row) -> rusqlite::Result<Row> {
         field: r.get(3)?,
         before: r.get(4)?,
         after: r.get(5)?,
-        delta: r.get(6)?,
+        // The core writes a blob; a row seeded as JSON text (the harness) reads the same.
+        delta: match r.get_ref(6)? {
+            rusqlite::types::ValueRef::Blob(b) | rusqlite::types::ValueRef::Text(b) => {
+                Some(b.to_vec())
+            }
+            _ => None,
+        },
         status: r.get(7)?,
         batch_id: r.get(8)?,
         undoable: r.get(9)?,
