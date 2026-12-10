@@ -21,6 +21,7 @@ import type {
   OutputSection,
   PersonRow,
   Rev,
+  SegmentView,
   SourceRow,
   SpeakerLabel,
   SpeakerView,
@@ -151,6 +152,24 @@ export function namingState(world: World, callId: string) {
   return { callId, speakers, segments, sections };
 }
 
+/**
+ * The call's naming state as it was stored in a change row (`before` or `after`), read now. Lines and speakers the
+ * live capture added since are capture data without change rows, outside undo (core-history-undo.md), so only the
+ * records the stored state holds are compared, as the core checks each logged row's own column (#1306).
+ */
+export function namingStateIs(world: World, stored: string): boolean {
+  const held = JSON.parse(stored) as ReturnType<typeof namingState>;
+  const now = namingState(world, held.callId);
+  const only = <T extends { id: string }>(current: T[], kept: T[]) => current.filter((x) => kept.some((k) => k.id === x.id));
+  return JSON.stringify({ ...now, speakers: only(now.speakers, held.speakers), segments: only(now.segments, held.segments) }) === stored;
+}
+
+/** The lines the capture confirmed after a naming row was logged: in neither of its states. */
+function capturedSince(world: World, row: ChangeRow, callId: string): SegmentView[] {
+  const logged = new Set([row.before, row.after].flatMap((s) => s ? (JSON.parse(s) as ReturnType<typeof namingState>).segments.map((x) => x.id) : []));
+  return (world.transcripts.find((t) => t.call_id === callId)?.segments ?? []).filter((s) => !logged.has(s.id));
+}
+
 export function isSpeakerChange(row: ChangeRow): boolean {
   return row.reason === "segment_split" || row.entity.kind === "speaker" || row.field === "speakers" || (row.entity.kind === "call" && row.summary.startsWith("Named "));
 }
@@ -188,10 +207,13 @@ export function replayChanges(world: World, rows: ChangeRow[], value: "before" |
     }
     if (isSpeakerChange(r) && r[value]) {
       const state = JSON.parse(r[value]!) as ReturnType<typeof namingState>;
+      const captured = capturedSince(world, r, state.callId);
+      const logged = new Set([r.before, r.after].flatMap((s) => s ? (JSON.parse(s) as ReturnType<typeof namingState>).speakers.map((x) => x.id) : []));
       for (const speakers of [world.transcripts.find((t) => t.call_id === state.callId)?.speakers, world.call_details.find((d) => d.call.id === state.callId)?.speakers]) {
         if (!speakers) continue;
         for (let i = speakers.length - 1; i >= 0; i--) {
-          if (!state.speakers.some((restored) => restored.id === speakers[i]!.id)) speakers.splice(i, 1);
+          // a speaker only the other state has goes (a split's new one); one the capture added since stays
+          if (logged.has(speakers[i]!.id) && !state.speakers.some((restored) => restored.id === speakers[i]!.id)) speakers.splice(i, 1);
         }
         for (const restored of state.speakers) {
           const speaker = speakers?.find((s) => s.id === restored.id);
@@ -201,7 +223,7 @@ export function replayChanges(world: World, rows: ChangeRow[], value: "before" |
       }
       const transcript = world.transcripts.find((t) => t.call_id === state.callId);
       if (r.reason === "segment_split" && transcript) {
-        transcript.segments = state.segments;
+        transcript.segments = [...state.segments, ...captured]; // the lines the capture confirmed since stay
       } else {
         for (const restored of state.segments ?? []) {
           const segment = transcript?.segments.find((s) => s.id === restored.id);
@@ -251,8 +273,7 @@ export function replaySpeakerChangeAroundEditedSections(
   const before = JSON.parse(row.before) as ReturnType<typeof namingState>;
   const after = JSON.parse(row.after) as ReturnType<typeof namingState>;
   const current = namingState(world, before.callId);
-  if (JSON.stringify(current.speakers) !== JSON.stringify(before.speakers) ||
-      JSON.stringify(current.segments) !== JSON.stringify(before.segments)) return null;
+  if (!namingStateIs(world, JSON.stringify({ ...before, sections: current.sections }))) return null;
 
   const editedSections = new Set<string>();
   for (const previous of before.sections) {
@@ -301,10 +322,7 @@ export function replaySpeakerChangeAroundEditedSections(
 
 /** A change whose field no longer holds its `after` was edited later, as the core's replay checks it (where the fake keeps the field). */
 export function editedLater(world: World, r: ChangeRow): boolean {
-  if (isSpeakerChange(r) && r.after) {
-    const state = JSON.parse(r.after) as ReturnType<typeof namingState>;
-    return JSON.stringify(namingState(world, state.callId)) !== r.after;
-  }
+  if (isSpeakerChange(r) && r.after) return !namingStateIs(world, r.after);
   const tagged = r.entity.kind === "call" && r.field === "tags" ? world.calls.find((c) => c.id === r.entity.id) : undefined;
   if (tagged) return JSON.stringify(tagged.tags) !== r.after;
   const item = r.entity.kind === "item" && r.field ? world.items.find((i) => i.id === r.entity.id) : undefined;
