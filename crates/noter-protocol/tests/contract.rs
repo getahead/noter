@@ -7,7 +7,7 @@ use std::collections::HashSet;
 
 use noter_protocol::engine::{EngineEvent, EngineEventLine};
 use noter_protocol::ipc::{command, CommandGroup, Stability, COMMANDS, EVENTS};
-use noter_protocol::model::{NavTarget, SettingsPane, WindowLabel};
+use noter_protocol::model::WindowLabel;
 use noter_protocol::{fixtures, ErrorCode, TimestampMs};
 
 #[test]
