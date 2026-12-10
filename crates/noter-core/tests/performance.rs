@@ -729,3 +729,33 @@ async fn the_brief_lists_usage_by_runtime_with_api_key_prices_only() {
         "{md}"
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn the_brief_prints_seconds_with_one_decimal_as_the_tile_does() {
+    let r = rig();
+    r.call("call_a", NOW - DAY);
+    for (stage, ms) in [("signals", 300.0), ("first_token", 1500.0)] {
+        r.metric("call_a", NOW - DAY, "tick_stage", stage, ms, Some("tick_1"));
+    }
+    r.metric(
+        "call_a",
+        NOW - DAY,
+        "card_shown",
+        "shown",
+        8_000.0,
+        Some("tick_1"),
+    );
+    let args = BriefArgs {
+        period: PerfPeriod::Days7,
+        call_type: None,
+        action: BriefAction::Preview,
+    };
+    let md = r
+        .core
+        .perf_brief(&main_window(), args)
+        .await
+        .unwrap()
+        .markdown
+        .unwrap();
+    assert!(md.contains("actual p95: 9.8 s"), "{md}");
+}

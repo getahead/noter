@@ -893,7 +893,14 @@ fn brief_markdown(args: &BriefArgs, o: &PerfOverview) -> String {
             t.metric,
             t.target,
             t.unit,
-            t.p95.map_or("n/a".into(), |p| format!("{p:.2}")),
+            t.p95.map_or("n/a".into(), |p| {
+                // Seconds and minutes read with one decimal, percents as whole numbers (DESIGN 8082).
+                if t.unit == "%" {
+                    format!("{p:.0}")
+                } else {
+                    format!("{p:.1}")
+                }
+            }),
             t.unit,
             t.state
         ));
