@@ -81,22 +81,35 @@ impl Store {
     }
 
     /// Records a decision not to apply: the waiting rows of the handle become `rejected` and no
-    /// target moves. Returns how many rows moved.
-    pub fn reject_proposed(&self, handle: Handle) -> Result<u32, CoreError> {
+    /// target moves. `log` is the user's decision row, committed with them. Returns how many rows
+    /// moved.
+    pub fn reject_proposed(
+        &self,
+        handle: Handle,
+        log: Option<(crate::ChangeMeta, crate::Logged)>,
+    ) -> Result<u32, CoreError> {
         self.on_writer(move |conn| {
+            let tx = conn
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                .map_err(internal)?;
             let (filter, id) = match &handle {
                 Handle::Change(id) => ("id = ?1", id.as_str().to_string()),
                 Handle::Batch(id) => ("batch_id = ?1", id.as_str().to_string()),
             };
-            conn.execute(
-                &format!(
-                    "UPDATE changes SET status = 'rejected'
-                     WHERE {filter} AND status = 'proposed' AND redo_of IS NULL"
-                ),
-                [id],
-            )
-            .map(|n| n as u32)
-            .map_err(internal)
+            let moved = tx
+                .execute(
+                    &format!(
+                        "UPDATE changes SET status = 'rejected'
+                         WHERE {filter} AND status = 'proposed' AND redo_of IS NULL"
+                    ),
+                    [id],
+                )
+                .map_err(internal)? as u32;
+            if let Some((meta, logged)) = log {
+                crate::change::log_change(&tx, &meta, &logged)?;
+            }
+            tx.commit().map_err(internal)?;
+            Ok(moved)
         })
     }
 

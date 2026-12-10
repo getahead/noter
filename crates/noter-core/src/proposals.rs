@@ -20,6 +20,9 @@ use crate::Core;
 type Db<T> = noter_db::rusqlite::Result<T>;
 
 const DEFAULT_PAGE: u32 = 100;
+
+/// The change reason that marks a row as a proposal decision (`HistoryListArgs.proposal_decisions`).
+pub(crate) const DECISION_REASON: &str = "proposal_decision";
 const MAX_PAGE: u32 = 500;
 
 impl WholeState for ProposalCounts {
@@ -500,7 +503,21 @@ impl Core {
             }
             (ChangeStatus::Applied, reversed.done)
         } else {
-            self.store().reject_proposed(handle)?;
+            // @cpt-begin:cpt-noter-flow-core-evidence-proposals-decide:p1:inst-apply-reject
+            // The user's decision is its own row, dated now, whatever day the proposal came on.
+            let mut meta =
+                self.change_meta(ctx, format!("Rejected: {}", row.title), DECISION_REASON);
+            meta.undoable = false;
+            let logged = noter_db::Logged {
+                entity_type: crate::history::entity_column(row.target.kind),
+                entity_id: row.target.id.clone(),
+                field: None,
+                before: None,
+                after: None,
+                delta: None,
+            };
+            self.store().reject_proposed(handle, Some((meta, logged)))?;
+            // @cpt-end:cpt-noter-flow-core-evidence-proposals-decide:p1:inst-apply-reject
             (ChangeStatus::Rejected, 0)
         };
         self.proposals_changed();

@@ -476,6 +476,18 @@ fn filter_of(args: &HistoryListArgs) -> (String, Vec<Sql>) {
         clauses.push("c.actor = ?".into());
         binds.push(Sql::Text(format!("job:{job}")));
     }
+    if let Some(batch) = &args.batch_id {
+        clauses.push("c.batch_id = ?".into());
+        binds.push(Sql::Text(batch.as_str().to_string()));
+    }
+    // A decision is the row logged when a proposal was rejected or dismissed, or a row a proposal
+    // became when accepted: read from the change record, never from the summary.
+    if args.proposal_decisions {
+        clauses.push(format!(
+            "(c.reason = '{}' OR (c.proposal_kind IS NOT NULL AND c.status IN ('applied', 'undone')))",
+            crate::proposals::DECISION_REASON
+        ));
+    }
     if let Some(from) = args.from {
         clauses.push("c.ts >= ?".into());
         binds.push(Sql::Integer(from.0));
@@ -485,6 +497,24 @@ fn filter_of(args: &HistoryListArgs) -> (String, Vec<Sql>) {
         binds.push(Sql::Integer(to.0));
     }
     (clauses.join(" AND "), binds)
+}
+
+/// The `changes.entity_type` of an entity kind.
+pub(crate) fn entity_column(kind: EntityKind) -> &'static str {
+    match kind {
+        EntityKind::Call => "call",
+        EntityKind::Segment => "segment",
+        EntityKind::Speaker => "speaker",
+        EntityKind::Person => "person",
+        EntityKind::Item => "item",
+        EntityKind::Summary => "summary",
+        EntityKind::Topic => "topic",
+        EntityKind::Agent => "agent",
+        EntityKind::Source => "source",
+        EntityKind::Glossary => "glossary",
+        EntityKind::Setting => "setting",
+        EntityKind::Handoff => "handoff",
+    }
 }
 
 pub(crate) fn change_row(r: Raw) -> Result<ChangeRow, CoreError> {
