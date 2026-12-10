@@ -1132,3 +1132,296 @@ async fn an_archive_of_a_silent_call_is_done_and_queues_the_regeneration() {
         JobRunStatus::Succeeded
     );
 }
+
+/// The scripted engine's offline pass reads its result from the call's `transcript.jsonl`: one
+/// system-channel segment per `(voice, t0, t1, text)`.
+fn engine_heard(dir: &std::path::Path, call: &str, voices: &[(&str, i64, i64)]) {
+    let lines: Vec<String> = voices
+        .iter()
+        .enumerate()
+        .map(|(i, (voice, t0, t1))| {
+            json!({
+                "id": format!("heard_{i}"), "call_id": call, "channel": "sys",
+                "speaker": { "speaker_id": voice, "label": { "type": "unnamed", "n": 1 } },
+                "crosstalk_with": [], "t0_ms": t0, "t1_ms": t1,
+                "text": format!("We agree on step {i}."), "lang": "en", "lang_p": 0.9,
+                "confidence": 0.8, "state": "confirmed", "pass": "live", "corrections": []
+            })
+            .to_string()
+        })
+        .collect();
+    std::fs::write(dir.join("transcript.jsonl"), lines.join("\n")).unwrap();
+}
+
+/// A core on an existing data folder, as the app opens it on the next launch.
+fn relaunch(dir: &std::path::Path) -> Arc<Core> {
+    let deps = CoreDeps {
+        engine: Arc::new(ScriptedEngine::new().with_container(dir)),
+        ..CoreDeps::new(Arc::new(FixedClock::at(NOW)), Arc::new(Events::default()))
+    };
+    let core = Arc::new(Core::open(dir, deps).unwrap());
+    core.start_first_run();
+    core
+}
+
+async fn quit(core: Arc<Core>) {
+    core.shutdown().await;
+    let gone = Arc::downgrade(&core);
+    drop(core);
+    for _ in 0..200 {
+        if gone.upgrade().is_none() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the core was never released");
+}
+
+fn archive_passes(core: &Core, call: &str) -> Vec<JobRunRow> {
+    core.scheduler()
+        .runs()
+        .unwrap()
+        .into_iter()
+        .filter(|run| {
+            run.kind == JobKind::ArchivePass
+                && run.call_id.as_ref().map(|c| c.as_str()) == Some(call)
+        })
+        .collect()
+}
+
+fn speaker_at(core: &Core, call: &str, t0: i64) -> Value {
+    rows(
+        core,
+        &format!(
+            "SELECT speaker_id FROM segments WHERE call_id = '{call}' AND pass = 'archive' AND t0_ms = {t0}"
+        ),
+    )[0][0]
+        .clone()
+}
+
+fn seed_write(core: &Core, sql: String) {
+    let meta = noter_db::ChangeMeta {
+        actor: Actor::You,
+        summary: "Seed the state before the upgrade".into(),
+        reason: "test".into(),
+        evidence_ids: vec![],
+        batch_id: None,
+        undoable: false,
+        surface: None,
+    };
+    core.store()
+        .write_with(meta, move |tx| {
+            tx.execute_batch(&sql)
+                .map_err(|e| CoreError::new(ErrorCode::Internal, e.to_string()))?;
+            Ok((
+                (),
+                vec![noter_db::Logged {
+                    entity_type: "call",
+                    entity_id: CALL.into(),
+                    field: None,
+                    before: None,
+                    after: None,
+                    delta: None,
+                }],
+            ))
+        })
+        .unwrap();
+}
+
+/// A call as the build before #1280 left it: its archive put three voices on one speaker,
+/// and a fourth voice on another one, which a voice profile named Bob.
+async fn processed_before_1280(core: &Core, root: &std::path::Path, call: &str) {
+    seed_call(core, call, 4);
+    let audio = root.join(format!("audio/{call}"));
+    std::fs::create_dir_all(&audio).unwrap();
+    std::fs::write(audio.join("mic.wav"), b"audio").unwrap();
+    engine_heard(
+        &audio,
+        call,
+        &[
+            ("v1", 0, 6_000),
+            ("v1", 10_000, 14_000),
+            ("v1", 20_000, 25_000),
+            ("v2", 30_000, 35_000),
+        ],
+    );
+    let first = trigger(core, JobKind::ArchivePass, call);
+    assert_eq!(settle(core, &first).await.status, JobRunStatus::Succeeded);
+    let bob = speaker_at(core, call, 30_000);
+    seed_write(
+        core,
+        format!(
+            "UPDATE speakers SET name = 'Bob', named_by = 'voice_profile' WHERE id = '{}'",
+            bob.as_str().unwrap()
+        ),
+    );
+}
+
+/// The engine now tells the three voices of the collapsed speaker apart.
+fn engine_tells_the_voices_apart(root: &std::path::Path, call: &str) {
+    engine_heard(
+        &root.join(format!("audio/{call}")),
+        call,
+        &[
+            ("a", 0, 6_000),
+            ("b", 10_000, 14_000),
+            ("c", 20_000, 25_000),
+            ("d", 30_000, 35_000),
+        ],
+    );
+}
+
+fn archive_of(core: &Core, call: &str) -> Vec<Vec<Value>> {
+    rows(
+        core,
+        &format!(
+            "SELECT p.id, p.name, p.named_by, min(s.t0_ms) FROM speakers p
+             JOIN segments s ON s.speaker_id = p.id AND s.pass = 'archive'
+             WHERE p.call_id = '{call}' AND p.pass = 'archive' GROUP BY p.id ORDER BY min(s.t0_ms)"
+        ),
+    )
+}
+
+fn still_to_do(core: &Core) -> Vec<Vec<Value>> {
+    rows(
+        core,
+        "SELECT value FROM settings WHERE key = 'archive_rediarize_v1'",
+    )
+}
+
+/// #1282 (cpt-noter-seq-call-page-name-speakers): calls whose archive was installed before
+/// #1280 kept their voices collapsed onto one speaker. The first launch of a build with the
+/// one-time re-diarization runs their archive pass again, one call after the other: each voice
+/// becomes its own speaker, the name the user gave stays with the voice that spoke most of the
+/// collapsed speaker's time, a name the user never gave moves by overlap, a speaker the user
+/// linked into one voice stays as it was, and the job never runs again.
+#[tokio::test(start_paused = true)]
+async fn calls_processed_before_1280_are_rediarized_once_keeping_the_users_names() {
+    let r = open("", true).await;
+    let root = r.dir.path().to_owned();
+    // Call A: the user renamed the collapsed speaker for the whole call, which links its lines
+    // into one voice.
+    processed_before_1280(&r.core, &root, "call_a").await;
+    let a_named = speaker_at(&r.core, "call_a", 0);
+    r.core
+        .transcript_rename_speaker(
+            &main_window(),
+            RenameSpeakerArgs {
+                call_id: CallId::new("call_a"),
+                speaker_id: SpeakerId::new(a_named.as_str().unwrap()),
+                scope: RenameScope::WholeCall,
+                person: PersonRef::New {
+                    display_name: "Ada Lovelace".into(),
+                    email: None,
+                },
+            },
+        )
+        .await
+        .unwrap();
+    // Call B: the user's name came without linking the lines.
+    processed_before_1280(&r.core, &root, "call_b").await;
+    let b_named = speaker_at(&r.core, "call_b", 0);
+    let b_bob = speaker_at(&r.core, "call_b", 30_000);
+    seed_write(
+        &r.core,
+        format!(
+            "UPDATE speakers SET name = 'Grace Hopper', named_by = 'you' WHERE id = '{}';
+             DELETE FROM settings WHERE key = 'archive_rediarize_v1';",
+            b_named.as_str().unwrap()
+        ),
+    );
+    // Call C: its audio is gone, so no pass can run again.
+    processed_before_1280(&r.core, &root, "call_c").await;
+    std::fs::remove_file(root.join("audio/call_c/mic.wav")).unwrap();
+    let c_before = archive_of(&r.core, "call_c");
+    let a_before = archive_of(&r.core, "call_a");
+    let passes = |core: &Core| {
+        (
+            archive_passes(core, "call_a").len(),
+            archive_passes(core, "call_b").len(),
+            archive_passes(core, "call_c").len(),
+        )
+    };
+    let before = passes(&r.core);
+    quit(r.core).await;
+    engine_tells_the_voices_apart(&root, "call_a");
+    engine_tells_the_voices_apart(&root, "call_b");
+
+    let core = relaunch(&root);
+    assert_eq!(
+        still_to_do(&core),
+        vec![vec![json!("[\"call_a\",\"call_b\",\"call_c\"]")]],
+        "the first launch lists the calls with an installed archive"
+    );
+    let a = archive_passes(&core, "call_a");
+    assert_eq!(a.len(), before.0 + 1);
+    let failed = settle(&core, &a.last().unwrap().id).await;
+    assert_eq!(
+        (failed.status, failed.error),
+        (JobRunStatus::Failed, Some(ErrorCode::Conflict))
+    );
+    // The next call is queued when the pass of the previous one ends.
+    let mut b = archive_passes(&core, "call_b");
+    for _ in 0..50 {
+        if b.len() > before.1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        b = archive_passes(&core, "call_b");
+    }
+    assert_eq!(b.len(), before.1 + 1);
+    let done = settle(&core, &b.last().unwrap().id).await;
+    assert_eq!((done.status, done.error), (JobRunStatus::Succeeded, None));
+
+    assert_eq!(
+        archive_of(&core, "call_a"),
+        a_before,
+        "the voice the user linked stays one speaker, with its name"
+    );
+    let b_after = archive_of(&core, "call_b");
+    let named: Vec<_> = b_after.iter().map(|r| r[1..].to_vec()).collect();
+    assert_eq!(
+        named,
+        vec![
+            vec![json!("Grace Hopper"), json!("you"), json!(0)],
+            vec![Value::Null, Value::Null, json!(10_000)],
+            vec![Value::Null, Value::Null, json!(20_000)],
+            vec![json!("Bob"), json!("voice_profile"), json!(30_000)],
+        ],
+        "each voice is its own speaker; the user's name stays, the other one carries by overlap"
+    );
+    assert_eq!(b_after[0][0], b_named, "the named speaker keeps its id");
+    assert_eq!(b_after[3][0], b_bob);
+    for _ in 0..50 {
+        if still_to_do(&core) == vec![vec![json!("[]")]] {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(still_to_do(&core), vec![vec![json!("[]")]]);
+    assert_eq!(
+        passes(&core).2,
+        before.2,
+        "a call without its audio leaves the list without a pass"
+    );
+    assert_eq!(archive_of(&core, "call_c"), c_before);
+    assert_eq!(
+        rows(
+            &core,
+            "SELECT value FROM settings WHERE key = 'archive_rediarize_v1_skipped'"
+        ),
+        vec![vec![json!(json!([
+            {"call_id": "call_a", "reason": "conflict"},
+            {"call_id": "call_c", "reason": "audio_deleted"},
+        ])
+        .to_string())]],
+        "the calls left as they were are recorded with the reason"
+    );
+
+    // It ran once: the next launch queues nothing.
+    let after = passes(&core);
+    quit(core).await;
+    let core = relaunch(&root);
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(passes(&core), after);
+}
