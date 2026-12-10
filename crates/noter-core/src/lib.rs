@@ -50,6 +50,7 @@ mod proposals;
 mod quality;
 mod recovery;
 mod retention;
+mod reimport;
 mod retrieval;
 mod self_test;
 mod settings;
@@ -530,6 +531,7 @@ impl Core {
             }
             other => other,
         };
+        let mut restored = false;
         let opened = match opened {
             Err(OpenError::Corrupt(why)) => {
                 note("corrupt");
@@ -538,6 +540,7 @@ impl Core {
                 {
                     Ok(_) => {
                         note("restored_from_backup");
+                        restored = true;
                         let _ = std::fs::remove_file(data_dir.join(maintenance::INTEGRITY_FAILED));
                         open_store()
                     }
@@ -585,6 +588,14 @@ impl Core {
                 let _ = log.write(object(record), deps.clock.now().0);
             }
         }
+        // @cpt-begin:cpt-noter-algo-core-maintenance-recover:p1:inst-recover-import
+        if restored {
+            match reimport::run(&store, &media_root.join("audio"), deps.clock.now().0) {
+                Ok(n) => note(&format!("reimported_{n}")),
+                Err(_) => note("reimport_failed"),
+            }
+        }
+        // @cpt-end:cpt-noter-algo-core-maintenance-recover:p1:inst-recover-import
         let models_dir = media_root.join("models");
         let mut downloads = models::Downloads::load(deps.models.manifest(), models_dir);
         downloads.select(first_run.stored.model_selection.as_deref());

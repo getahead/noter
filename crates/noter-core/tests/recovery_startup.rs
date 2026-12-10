@@ -126,3 +126,49 @@ async fn a_failed_check_without_a_passing_backup_keeps_the_database_running() {
         "stays visible"
     );
 }
+
+// @cpt-algo:cpt-noter-algo-core-maintenance-recover:p1
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_call_newer_than_the_backup_comes_back_from_its_files_once() {
+    let dir = tempfile::tempdir().unwrap();
+    backed_up_with_three_kept(dir.path()).await;
+    let call = dir.path().join("audio/call_lost1");
+    std::fs::create_dir_all(&call).unwrap();
+    std::fs::write(
+        call.join("transcript.jsonl"),
+        r#"{"id":"seg_1","call_id":"call_lost1","channel":"mic","t0_ms":0,"t1_ms":1500,"text":"We ship Friday","lang":"en","lang_p":0.9,"confidence":0.9,"state":"confirmed","pass":"live","corrections":[]}
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        call.join("items.json"),
+        r#"[{"id":"itm_1","rev":1,"call":{"id":"call_lost1","title":"Planning","started_at":1000,"call_type":"general"},"kind":"decision","text":"Ship Friday","lang":"en","status":"open","review":"accepted","created_by":"llm","is_engineering":false,"spans":[{"call_id":"call_lost1","channel":null,"t0_ms":0,"t1_ms":1500}]}]"#,
+    )
+    .unwrap();
+    corrupt(dir.path()).await;
+    let core = open(dir.path(), 9_000).expect("recovers");
+    let list = |core: Arc<Core>| async move {
+        core.items_list(
+            &settings(),
+            ItemsListArgs {
+                filter: ItemFilter {
+                    call_id: Some(CallId::new("call_lost1")),
+                    ..Default::default()
+                },
+                page: PageRequest::default(),
+            },
+        )
+        .await
+        .unwrap()
+        .rows
+    };
+    let rows = list(core.clone()).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].text, "Ship Friday");
+    assert_eq!(rows[0].call.title, "Planning");
+    drop(core);
+    // A second restore from the same files adds nothing.
+    corrupt(dir.path()).await;
+    let core = open(dir.path(), 9_500).expect("recovers again");
+    assert_eq!(list(core).await.len(), 1);
+}
