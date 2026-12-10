@@ -692,6 +692,16 @@ class SelfReviewTests(unittest.TestCase):
         self.assertEqual(review.evaluate(_pr(), [c], changed).state, "pending")
         self.assertEqual(review.evaluate(_pr(), [c]).state, "pending")
 
+    def test_publish_checks_the_reviewed_diff_against_the_live_one(self):
+        diff = "diff --git a/x b/x\nindex 111..222 100644\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n"
+        self.assertFalse(review.review_is_stale(diff, diff.replace("index 111..222", "index 333..444")))
+        self.assertTrue(review.review_is_stale(diff, diff.replace("+b", "+c")))
+
+    def test_publish_matches_by_head_only_when_github_serves_no_diff(self):
+        # GitHub refuses diffs over 300 files (HTTP 406); _pr_diff then returns "" and the
+        # publish step, like evaluate, matches the review by the head commit alone.
+        self.assertFalse(review.review_is_stale("diff --git a/x b/x\n", ""))
+
     def test_marker_without_fingerprint_still_parses(self):
         body = "<!-- noter-self-review head=" + HEAD + " verdict=APPROVE -->\n## Verdict: ✅ APPROVE"
         c = {"body": body, "author_association": "OWNER", "updated_at": "t", "html_url": "u"}
