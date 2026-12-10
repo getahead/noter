@@ -172,7 +172,9 @@ test.describe("cpt-noter-flow-ui-tokens-theming-follow-appearance", () => {
     test(`Increase Contrast treatments win over the component sheets loaded after tokens.css (${state})`, async ({ page }) => {
       await page.emulateMedia(states[state]);
       const theme = state === "dark-contrast" ? ' data-theme="dark"' : "";
-      await page.setContent(`<html data-contrast="more"${theme}><body><style>${wholePrototype}</style>${controls}</body></html>`);
+      // the prototype with this state's deviations (#1536: --label-2 draws the 1px inset ring of .np-lang)
+      const deviated = Object.entries(deviations[state] ?? {}).map(([k, v]) => `${k}: ${v} !important;`).join(" ");
+      await page.setContent(`<html data-contrast="more"${theme}><body><style>${wholePrototype}</style><style>:root { ${deviated} }</style>${controls}</body></html>`);
       const expected = await treatments(page);
       await page.setContent(`<html><body><style>${css}</style><style>${components}</style>${controls}</body></html>`);
       const actual = await treatments(page);
