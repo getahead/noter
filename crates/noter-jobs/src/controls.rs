@@ -56,6 +56,7 @@ impl Scheduler {
     /// Every listed job with its settings and last run. Reads only: a job nobody has touched
     /// shows its defaults and has no row yet.
     // shortcut: loads every run to find each job's last; page it when runs pile up (M5 retention).
+    // @cpt-dod:cpt-noter-dod-core-maintenance-controls:p1
     pub fn job_rows(&self) -> Result<Vec<JobRow>, CoreError> {
         let inner = &self.0;
         let defs = rows::defs(&inner.deps.store)?;

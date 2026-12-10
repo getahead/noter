@@ -170,6 +170,7 @@ fn is_pipeline(kind: JobKind) -> bool {
 
 /// Whether `def`'s work for `subject` may not run now (`cpt-noter-algo-core-jobs-scheduler-admit`).
 fn held(def: &Def, subject: &Option<String>, battery: bool, guard: &CaptureGuardState) -> bool {
+    // @cpt-begin:cpt-noter-algo-core-maintenance-execute:p1:inst-exec-policy
     // @cpt-begin:cpt-noter-algo-core-jobs-scheduler-admit:p1:inst-admit-enabled
     if !def.enabled {
         return true;
@@ -186,6 +187,7 @@ fn held(def: &Def, subject: &Option<String>, battery: bool, guard: &CaptureGuard
         guard.resumed_call.as_ref().map(|c| &c.0) == subject.as_ref() && subject.is_some();
     guard.live && (def.kind != JobKind::PostCall || resumed)
     // @cpt-end:cpt-noter-algo-core-jobs-scheduler-admit:p1:inst-admit-call
+    // @cpt-end:cpt-noter-algo-core-maintenance-execute:p1:inst-exec-policy
 }
 
 /// Whether `hour` is in `a..b` (a window may wrap midnight).
@@ -569,6 +571,7 @@ impl Inner {
 
     /// Queues the due work of the definitions `due` selects.
     fn fire(&self, due: impl Fn(&Def) -> bool) -> Result<(), CoreError> {
+        // @cpt-begin:cpt-noter-algo-core-maintenance-execute:p1:inst-exec-triggers
         let now = self.deps.clock.now().0;
         for def in rows::defs(&self.deps.store)?
             .into_iter()
@@ -585,6 +588,7 @@ impl Inner {
                 self.enqueue(&def, None, def.trigger, None, false, || Ok(true))?;
             }
         }
+        // @cpt-end:cpt-noter-algo-core-maintenance-execute:p1:inst-exec-triggers
         Ok(())
     }
 
@@ -744,9 +748,11 @@ impl Inner {
                 None
             } else {
                 // @cpt-begin:cpt-noter-state-core-jobs-scheduler-run:p1:inst-st-cancel
+                // @cpt-begin:cpt-noter-state-core-maintenance-run:p1:inst-state-cancel-queued
                 entry.row.status = JobRunStatus::Cancelled;
                 entry.row.finished_at = Some(self.deps.clock.now());
                 // @cpt-end:cpt-noter-state-core-jobs-scheduler-run:p1:inst-st-cancel
+                // @cpt-end:cpt-noter-state-core-maintenance-run:p1:inst-state-cancel-queued
                 open.remove(id).map(|e| (e.row, e.subject))
             }
         };
@@ -835,9 +841,11 @@ impl Inner {
                 .into_iter()
                 .map(|e| {
                     // @cpt-begin:cpt-noter-state-core-jobs-scheduler-run:p1:inst-st-start
+                    // @cpt-begin:cpt-noter-state-core-maintenance-run:p1:inst-state-start
                     e.row.status = JobRunStatus::Running;
                     e.row.started_at = now;
                     // @cpt-end:cpt-noter-state-core-jobs-scheduler-run:p1:inst-st-start
+                    // @cpt-end:cpt-noter-state-core-maintenance-run:p1:inst-state-start
                     (e.row.clone(), e.subject.clone())
                 })
                 .collect()
@@ -903,16 +911,21 @@ impl Inner {
             entry.row.finished_at = Some(self.deps.clock.now());
             match result {
                 // @cpt-begin:cpt-noter-state-core-jobs-scheduler-run:p1:inst-st-success
+                // @cpt-begin:cpt-noter-state-core-maintenance-run:p1:inst-state-success
                 Ok(()) if !entry.cancel => {
                     entry.row.status = JobRunStatus::Succeeded;
                     entry.row.progress = Some(1.0);
                 }
                 // @cpt-end:cpt-noter-state-core-jobs-scheduler-run:p1:inst-st-success
+                // @cpt-end:cpt-noter-state-core-maintenance-run:p1:inst-state-success
+                // @cpt-begin:cpt-noter-state-core-maintenance-run:p1:inst-state-cancel-active
                 Ok(()) | Err(Stop::Cancelled) => entry.row.status = JobRunStatus::Cancelled,
+                // @cpt-end:cpt-noter-state-core-maintenance-run:p1:inst-state-cancel-active
+                // @cpt-begin:cpt-noter-state-core-maintenance-run:p1:inst-state-failure
                 Err(Stop::Failed(e)) => {
                     entry.row.status = JobRunStatus::Failed;
                     entry.row.error = Some(e.code);
-                }
+                } // @cpt-end:cpt-noter-state-core-maintenance-run:p1:inst-state-failure
             }
             (entry.row, entry.subject)
         };
@@ -996,6 +1009,7 @@ impl RunCtx {
         progress: Option<f32>,
     ) -> Result<(), Stop> {
         // @cpt-begin:cpt-noter-algo-core-jobs-scheduler-batch:p1:inst-batch-limit
+        // @cpt-begin:cpt-noter-algo-core-maintenance-execute:p1:inst-exec-batches
         if targets.len() > BATCH_MAX {
             return Err(Stop::Failed(CoreError::new(
                 ErrorCode::InvalidInput,
@@ -1003,9 +1017,12 @@ impl RunCtx {
             )));
         }
         // @cpt-end:cpt-noter-algo-core-jobs-scheduler-batch:p1:inst-batch-limit
+        // @cpt-end:cpt-noter-algo-core-maintenance-execute:p1:inst-exec-batches
         // @cpt-begin:cpt-noter-algo-core-jobs-scheduler-batch:p1:inst-batch-check
+        // @cpt-begin:cpt-noter-algo-core-maintenance-execute:p1:inst-exec-yield
         self.checkpoint().await?;
         // @cpt-end:cpt-noter-algo-core-jobs-scheduler-batch:p1:inst-batch-check
+        // @cpt-end:cpt-noter-algo-core-maintenance-execute:p1:inst-exec-yield
         let Some(mut next) = lock(&self.inner.open).get(&self.id).map(|e| e.row.clone()) else {
             return Err(Stop::Cancelled);
         };
@@ -1014,7 +1031,10 @@ impl RunCtx {
         let mut mutations = targets;
         mutations.push(rows::run_mutation(&next, &self.subject));
         // @cpt-begin:cpt-noter-algo-core-jobs-scheduler-batch:p1:inst-batch-try
+        // @cpt-begin:cpt-noter-algo-core-maintenance-execute:p1:inst-exec-commit
+        // @cpt-begin:cpt-noter-algo-core-maintenance-execute:p1:inst-exec-try
         // @cpt-begin:cpt-noter-algo-core-jobs-scheduler-batch:p1:inst-batch-fail
+        // @cpt-begin:cpt-noter-algo-core-maintenance-execute:p1:inst-exec-fail
         // The batch commits whole or not at all; its error fails the run, which keeps the counts
         // of the last committed batch.
         self.inner
@@ -1023,17 +1043,24 @@ impl RunCtx {
             .write_batch(mutations, rows::meta(&next, "batch"))
             .map_err(Stop::Failed)?;
         // @cpt-end:cpt-noter-algo-core-jobs-scheduler-batch:p1:inst-batch-fail
+        // @cpt-end:cpt-noter-algo-core-maintenance-execute:p1:inst-exec-fail
         // @cpt-end:cpt-noter-algo-core-jobs-scheduler-batch:p1:inst-batch-try
+        // @cpt-end:cpt-noter-algo-core-maintenance-execute:p1:inst-exec-commit
+        // @cpt-end:cpt-noter-algo-core-maintenance-execute:p1:inst-exec-try
         if let Some(entry) = lock(&self.inner.open).get_mut(&self.id) {
             entry.row = next.clone();
         }
         // @cpt-begin:cpt-noter-algo-core-jobs-scheduler-batch:p1:inst-batch-yield
+        // @cpt-begin:cpt-noter-algo-core-maintenance-execute:p1:inst-exec-progress
         self.inner.deps.sink.publish(&next);
         tokio::task::yield_now().await;
         // @cpt-end:cpt-noter-algo-core-jobs-scheduler-batch:p1:inst-batch-yield
+        // @cpt-end:cpt-noter-algo-core-maintenance-execute:p1:inst-exec-progress
         // @cpt-begin:cpt-noter-algo-core-jobs-scheduler-batch:p1:inst-batch-return
+        // @cpt-begin:cpt-noter-algo-core-maintenance-execute:p1:inst-exec-return
         Ok(())
         // @cpt-end:cpt-noter-algo-core-jobs-scheduler-batch:p1:inst-batch-return
+        // @cpt-end:cpt-noter-algo-core-maintenance-execute:p1:inst-exec-return
     }
 }
 
@@ -1060,18 +1087,22 @@ impl Inner {
             // @cpt-begin:cpt-noter-flow-core-jobs-scheduler-interrupt:p1:inst-interrupt-pause
             // @cpt-begin:cpt-noter-flow-core-jobs-scheduler-interrupt:p1:inst-interrupt-postcall
             // @cpt-begin:cpt-noter-state-core-jobs-scheduler-run:p1:inst-st-pause
+            // @cpt-begin:cpt-noter-state-core-maintenance-run:p1:inst-state-pause
             let changed = if hold && entry.row.status == JobRunStatus::Running {
                 entry.row.status = JobRunStatus::Paused;
                 Some(entry.row.clone())
             // @cpt-end:cpt-noter-state-core-jobs-scheduler-run:p1:inst-st-pause
+            // @cpt-end:cpt-noter-state-core-maintenance-run:p1:inst-state-pause
             // @cpt-end:cpt-noter-flow-core-jobs-scheduler-interrupt:p1:inst-interrupt-postcall
             // @cpt-end:cpt-noter-flow-core-jobs-scheduler-interrupt:p1:inst-interrupt-pause
             // @cpt-begin:cpt-noter-flow-core-jobs-scheduler-interrupt:p1:inst-interrupt-resume
             // @cpt-begin:cpt-noter-state-core-jobs-scheduler-run:p1:inst-st-resume
+            // @cpt-begin:cpt-noter-state-core-maintenance-run:p1:inst-state-resume
             } else if !hold && entry.row.status == JobRunStatus::Paused {
                 entry.row.status = JobRunStatus::Running;
                 Some(entry.row.clone())
             // @cpt-end:cpt-noter-state-core-jobs-scheduler-run:p1:inst-st-resume
+            // @cpt-end:cpt-noter-state-core-maintenance-run:p1:inst-state-resume
             // @cpt-end:cpt-noter-flow-core-jobs-scheduler-interrupt:p1:inst-interrupt-resume
             } else {
                 None
