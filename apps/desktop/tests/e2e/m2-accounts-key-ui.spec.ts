@@ -122,7 +122,7 @@ test.describe("cpt-noter-seq-settings-replace-api-key", () => {
     expect((await sent(page, "settings_update"))[0]).toMatchObject({ section: { section: "runtimes", value: { post_call: "local" } } });
   });
 
-  test("UI — design — #1225 the runtime pop-ups stay inside the card, right-aligned, the footnote is tertiary, the local runtime is a status row", async ({ page }) => {
+  test("UI — design — #1225 the runtime pop-ups stay inside the card, right-aligned, the footnote is secondary (#1377), the local runtime is a status row", async ({ page }) => {
     await openWindow(page, "settings");
     await openModels(page);
     for (const name of ["Live copilot", "Post-call analysis", "Search answers"]) {
@@ -134,8 +134,8 @@ test.describe("cpt-noter-seq-settings-replace-api-key", () => {
       expect(chev.x + chev.width, `${name} chevron`).toBeLessThanOrEqual(p.x + p.width);
     }
     const foot = pane(page).locator(".st-group__foot").filter({ hasText: "Add either account, or both" });
-    const label3 = await page.evaluate(() => { const s = document.createElement("span"); s.style.color = "var(--label-3)"; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; });
-    expect(await foot.evaluate((f) => getComputedStyle(f.querySelector("span") ?? f).color)).toBe(label3);
+    const label2 = await page.evaluate(() => { const s = document.createElement("span"); s.style.color = "var(--label-2)"; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; });
+    expect(await foot.evaluate((f) => getComputedStyle(f.querySelector("span") ?? f).color)).toBe(label2);
     const local = pane(page).locator(".st-group").filter({ hasText: "Local runtime" }).locator('[data-component="cpt-noter-component-ui-status-row"]');
     await expect(local).toHaveAttribute("data-variant", "runtime");
     await expect(local.locator(".e-status__icon svg")).toHaveCount(1);
