@@ -48,6 +48,8 @@ test.describe("cpt-noter-component-screen-activity Activity states at wide", () 
     const row = page.locator('[data-component="cpt-noter-component-ui-proposal-row"]').filter({ hasText: /ostor/i });
     await row.press("Enter");
     await expect(row.locator('[data-component="cpt-noter-component-ui-diff-view"]').first()).toBeVisible();
+    // Expanding the focused row can scroll the Activity pane. Capture it from the top.
+    await page.locator(".np-content").evaluate((pane) => pane.scrollTo(0, 0));
     await shot(page, "expanded", "wide");
   });
 
