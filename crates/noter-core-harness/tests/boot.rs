@@ -3922,6 +3922,11 @@ async fn the_performance_scopes_hold_nothing_or_two_calls() {
     let mut r = start().await;
     let none = overview(&mut r, Value::Null).await;
     assert_eq!(none["calls_measured"], 0);
+    // The stories read the machine under the title even before the first measured call.
+    assert_eq!(
+        none["machine"],
+        json!({ "chip": "MacBook Pro M5", "memory_gb": 24, "os_version": "macOS 15" })
+    );
     let answer = tile(&none, "answer_card");
     assert_eq!(
         (answer["p95"].is_null(), answer["calls_needed"].as_u64()),

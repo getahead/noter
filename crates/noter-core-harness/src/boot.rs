@@ -889,6 +889,12 @@ impl Harness {
             account_cli: Arc::new(account_cli.clone()),
             native_ops: panel.clone(),
             mcp_source: mcp.clone(),
+            // A fixed Mac, as the Performance stories read it under the title.
+            machine: Some(noter_protocol::model::MachineProfile {
+                chip: "MacBook Pro M5".into(),
+                memory_gb: 24,
+                os_version: "macOS 15".into(),
+            }),
             ..CoreDeps::new(clock.clone(), Arc::new(EventLines(events, seeding.clone())))
         };
         let deps = if options.battery {
