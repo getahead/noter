@@ -689,6 +689,7 @@ test.describe("cpt-noter-flow-ui-call-window-controls", () => {
     await steer.invoke("settings_update", { rev: s.rev, section: { section: "call_screen", value: { ...s.call_screen, text_size_pct: 150 } } }, "settings");
   };
   const menuInside = async (page: Page) => {
+    await expect(header(page)).toHaveCSS("zoom", "1.5");
     await header(page).getByRole("button", { name: "More", exact: true }).click();
     const menu = page.getByRole("menu", { name: "More" });
     await expect(menu).toBeVisible();
@@ -716,6 +717,8 @@ test.describe("cpt-noter-flow-ui-call-window-controls", () => {
   test("the More menu opens inside the floating panel at Text size 150 %", async ({ page }) => {
     await page.setViewportSize({ width: 420, height: 800 });
     await atText150(page);
+    // Wait for the initial call-window state before the layout command publishes the floating state.
+    await expect(header(page)).toHaveCSS("zoom", "1.5");
     await coreWindow(page, { layout: "floating" });
     await expect(floating(page)).toBeVisible();
     await menuInside(page);
