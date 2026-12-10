@@ -10,9 +10,9 @@ import { pending } from "./milestone-pending";
 
 export const real = process.env.NOTER_CORE === "stdio";
 export const week = { period: "days7" } as const;
-type State = "bottleneck" | "empty" | "two-calls" | "failed-rollup";
+export type State = "bottleneck" | "empty" | "two-calls" | "failed-rollup";
 
-function fakeWorld(w: World, state: State) {
+export function fakeWorld(w: World, state: State) {
   idle(w);
   const view = w.performance;
   const baseline = structuredClone(fixture.performance) as PerfOverview;

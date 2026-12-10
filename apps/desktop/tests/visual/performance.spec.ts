@@ -1,0 +1,88 @@
+// Performance (cpt-noter-component-screen-performance): the page over budget, its states, Call performance, the call
+// page menu and the improvement brief sheet, rendered against the fake core. Baselines come from the update-screenshots
+// workflow only. The Add Mapping prefill lives in the Settings window and is covered by the Settings visual specs.
+import { expect, test, type Page } from "@playwright/test";
+
+import { openWindow } from "../e2e/support/app";
+import { windowReady } from "../e2e/support/call-page";
+import { fakeWorld, type State } from "../e2e/support/performance-world";
+import { settled } from "./freeze";
+
+const WIDTHS = { wide: 1400, medium: 1000, narrow: 700 } as const;
+const APPEARANCES = {
+  dark: { colorScheme: "dark", contrast: "no-preference" },
+  contrast: { colorScheme: "light", contrast: "more" },
+} as const;
+
+async function performance(page: Page, state: State, width: number, query = "") {
+  await page.setViewportSize({ width, height: 800 });
+  await openWindow(page, `main${query}`, { fixedClock: true, world: (w) => fakeWorld(w, state) });
+  await windowReady(page);
+  // the shell opens the section on its shortcut; the page is found by its component, as pseudo-localised text has other words
+  await expect(async () => {
+    await page.keyboard.press("Meta+Digit8");
+    await expect(page.locator('[data-component="cpt-noter-component-screen-performance"]')).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  if (!query) await page.getByRole("tab", { name: "7 Days" }).click();
+}
+const shot = async (page: Page, name: string) => {
+  await page.mouse.move(0, 0);
+  await page.evaluate(() => ((document.activeElement as HTMLElement | null)?.blur(), scrollTo(0, 0)));
+  await settled(page);
+  await expect(page).toHaveScreenshot(`${name}.png`);
+};
+
+for (const [width, px] of Object.entries(WIDTHS)) {
+  test(`cpt-noter-component-screen-performance over budget at ${width}`, async ({ page }) => {
+    await performance(page, "bottleneck", px);
+    await expect(page.locator('[data-component="cpt-noter-component-ui-metric-tile"]').first()).toBeVisible();
+    await shot(page, `over-budget-${width}`);
+  });
+}
+
+test.describe("cpt-noter-component-screen-performance states at wide", () => {
+  for (const [name, state] of [["empty", "empty"], ["not-enough-data", "two-calls"], ["rollup-failed", "failed-rollup"]] as const) {
+    test(name, async ({ page }) => {
+      await performance(page, state, WIDTHS.wide);
+      await shot(page, `${name}-wide`);
+    });
+  }
+
+  test("a tile selected narrows the bottlenecks", async ({ page }) => {
+    await performance(page, "bottleneck", WIDTHS.wide);
+    await page.locator('[data-component="cpt-noter-component-ui-metric-tile"]').first().click();
+    await expect(page.getByText(/filtered to/i)).toBeVisible();
+    await shot(page, "metric-selected-wide");
+  });
+
+  for (const [name, media] of Object.entries(APPEARANCES)) {
+    test(`over budget, ${name}`, async ({ page }) => {
+      await page.emulateMedia(media);
+      await performance(page, "bottleneck", WIDTHS.wide);
+      await shot(page, `over-budget-${name}-wide`);
+    });
+  }
+
+  test("over budget, German pseudo-localisation", async ({ page }) => {
+    await performance(page, "bottleneck", WIDTHS.wide, "&pseudo=german");
+    await shot(page, "over-budget-german-wide");
+  });
+
+  test("brief sheet, mapped and without a mapping", async ({ page }) => {
+    await performance(page, "bottleneck", WIDTHS.wide);
+    await page.getByRole("button", { name: "Export Improvement Brief…" }).click();
+    const sheet = page.getByRole("dialog", { name: "Export Improvement Brief" });
+    await expect(sheet.locator("pre")).toBeVisible();
+    await shot(page, "brief-wide");
+  });
+});
+
+test.describe("cpt-noter-component-screen-performance Call performance", () => {
+  test("a call's ticks, from a bottleneck example", async ({ page }) => {
+    await performance(page, "bottleneck", WIDTHS.wide);
+    await page.locator('[data-component="cpt-noter-component-ui-bottleneck-row"]').first().getByRole("link").first().click();
+    await expect(page.getByRole("heading", { name: "Call performance" })).toBeVisible();
+    await expect(page.getByRole("table")).toBeVisible();
+    await shot(page, "call-performance-wide");
+  });
+});
