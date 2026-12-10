@@ -162,7 +162,7 @@ impl Core {
             return Ok(());
         }
         // @cpt-begin:cpt-noter-flow-core-postcall-regenerate:p1:inst-regen-archive
-        if self.store().read(|c| list(c))?.is_none() {
+        if self.store().read(list)?.is_none() {
             self.store().write_with(meta(), |tx| {
                 // Every installed archive is from before this build; the newest calls go first.
                 let calls = match list(tx).map_err(internal)? {
@@ -191,7 +191,7 @@ impl Core {
         loop {
             let Some(call) = self
                 .store()
-                .read(|c| list(c))?
+                .read(list)?
                 .and_then(|calls| calls.into_iter().next())
                 .map(CallId::new)
             else {
@@ -216,7 +216,7 @@ impl Core {
                 (!rerun::has_audio(&self.call_dir(&call))).then_some(ErrorCode::AudioDeleted)
             });
             let (Some(head), None) = (head, why) else {
-                let reason = why.map_or_else(String::new, |code| code_word(code));
+                let reason = why.map_or_else(String::new, code_word);
                 self.rediarize_settled(&call, Some(&reason))?;
                 continue;
             };
