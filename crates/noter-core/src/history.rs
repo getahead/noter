@@ -589,8 +589,10 @@ pub(crate) fn change_row(r: Raw) -> Result<ChangeRow, CoreError> {
         _ => None,
     };
     // Inline diffs are for text fields: a JSON section, a several-column change or a deleted
-    // record carries none.
-    let text = !(r.gone || r.has_delta || kind == EntityKind::Setting);
+    // record carries none. A text field whose delta also moves a derived column (a segment
+    // correction's keyword shadow) keeps its diff.
+    let several = r.has_delta && r.field.is_none();
+    let text = !(r.gone || several || kind == EntityKind::Setting);
     let replayable = noter_db::replayable(&r.entity_type, r.field.as_deref());
     Ok(ChangeRow {
         id: ChangeId::new(r.id),

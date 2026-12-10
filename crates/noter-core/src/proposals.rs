@@ -61,11 +61,11 @@ fn unreadable(e: impl std::fmt::Display) -> CoreError {
     CoreError::new(ErrorCode::ChangeLogUnreadable, e.to_string())
 }
 
-/// The kinds `ProposalKind` names. A row staged with another kind (noter-mcp's `correction`, which
-/// has no variant until the contract adds one) is neither listed nor counted, so one such row
-/// cannot fail the list or Today.
-const KNOWN_KINDS: &str =
-    "('close_item', 'apply_term', 'relink_reference', 'name_speaker', 'merge_topics', 'merge_people')";
+/// The kinds `ProposalKind` names, noter-mcp's staged `correction` among them. A row staged with
+/// a kind the contract does not name is neither listed nor counted, so one such row cannot fail
+/// the list or Today.
+const KNOWN_KINDS: &str = "('close_item', 'apply_term', 'relink_reference', 'name_speaker', \
+     'merge_topics', 'merge_people', 'correction')";
 
 /// One proposal is the oldest proposed row of its batch (a row with no batch is its own).
 /// `kinds` is the optional `AND proposal_kind IN (…)`.
@@ -352,6 +352,28 @@ impl Core {
     }
 }
 
+/// Whether the proposal's target row no longer exists (a correction's segment, item or speaker
+/// was deleted). Kinds without their own table are never gone.
+fn target_gone(c: &Connection, entity: &EntityRef) -> Db<bool> {
+    let table = match entity.kind {
+        EntityKind::Segment => "segments",
+        EntityKind::Speaker => "speakers",
+        EntityKind::Item => "items",
+        EntityKind::Call => "calls",
+        EntityKind::Person => "people",
+        EntityKind::Glossary => "glossary",
+        _ => return Ok(false),
+    };
+    let found: Option<i64> = c
+        .query_row(
+            &format!("SELECT 1 FROM {table} WHERE id = ?"),
+            params![entity.id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(found.is_none())
+}
+
 /// The conflict a stale or moved target answers with, carrying the revision now.
 fn conflict(current_rev: Rev) -> CoreError {
     CoreError::new(ErrorCode::Conflict, "the target changed since the proposal")
@@ -474,7 +496,7 @@ impl Core {
                         };
                         Ok((handle, row))
                     }
-                    // A kind the contract cannot name (noter-mcp's `correction`) cannot be decided.
+                    // A kind the contract cannot name cannot be decided.
                     // @cpt-begin:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-valid
                     _ => Err(CoreError::new(
                         ErrorCode::ProposalNotApplicable,
@@ -625,11 +647,20 @@ impl Core {
                 // The writer transaction rolls back whole on any error: the proposal keeps waiting.
                 // @cpt-begin:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-catch
                 .map_err(|e| {
-                    if e.code == ErrorCode::Conflict && e.detail.is_none() {
-                        conflict(row.rev)
-                    } else {
-                        e
+                    if e.code != ErrorCode::Conflict || e.detail.is_some() {
+                        return e;
                     }
+                    // @cpt-begin:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-valid
+                    // A target that is gone is not a later edit: the change cannot be applied.
+                    let target = row.target.clone();
+                    match self.store().read(move |c| target_gone(c, &target)) {
+                        Ok(true) => CoreError::new(
+                            ErrorCode::ProposalNotApplicable,
+                            "the proposal's target no longer exists",
+                        ),
+                        _ => conflict(row.rev),
+                    }
+                    // @cpt-end:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-valid
                 })?;
             // @cpt-end:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-catch
             // @cpt-end:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-accept
