@@ -47,6 +47,7 @@ mod postcall;
 mod privacy;
 mod profiles;
 mod proposals;
+mod quality;
 mod recovery;
 mod retrieval;
 mod self_test;
@@ -185,6 +186,8 @@ pub struct CoreDeps {
     /// Memory, CPU and thermal state for the ten-second sample during capture; nothing is
     /// recorded until the host sets one.
     pub footprint: Arc<dyn Footprint>,
+    /// The Mac the numbers are measured on (chip, memory, macOS); the host reads it once.
+    pub machine: Option<noter_protocol::model::MachineProfile>,
 }
 
 impl CoreDeps {
@@ -210,6 +213,7 @@ impl CoreDeps {
             mcp_source: Arc::new(ScriptedMcp::default()),
             mcp_binary: None,
             footprint: Arc::new(metrics::NoFootprint),
+            machine: None,
             features: FeatureFlags {
                 copilot: false,
                 council: false,

@@ -385,3 +385,347 @@ async fn a_brief_previews_the_measured_misses_and_a_cancelled_save_writes_nothin
     let err = r.core.perf_brief(&main_window(), open).await.unwrap_err();
     assert_eq!(err.code, ErrorCode::RepoNotMapped);
 }
+
+// ---- P-2: quality and usage rates (cpt-noter-algo-core-metrics-performance-quality) ----
+
+impl Rig {
+    fn insert(&self, table: &'static str, values: Vec<(&'static str, Value)>) {
+        self.core
+            .store()
+            .insert_batch(vec![Insert { table, values }])
+            .unwrap();
+    }
+
+    fn segment(&self, id: &str, call: &str, corrected: bool) {
+        self.insert(
+            "segments",
+            vec![
+                ("id", json!(id)),
+                ("call_id", json!(call)),
+                ("channel", json!("sys")),
+                ("t0_ms", json!(0)),
+                ("t1_ms", json!(1000)),
+                ("text", json!("t")),
+                ("text_norm", json!("t")),
+                ("pass", json!("live")),
+                (
+                    "corrections",
+                    json!(if corrected {
+                        r#"[{"from":"a","to":"b"}]"#
+                    } else {
+                        "[]"
+                    }),
+                ),
+            ],
+        );
+    }
+
+    fn item(&self, id: &str, call: &str, status: &str) {
+        self.insert(
+            "items",
+            vec![
+                ("id", json!(id)),
+                ("rev", json!(1)),
+                ("call_id", json!(call)),
+                ("kind", json!("action_item")),
+                ("text", json!("do it")),
+                ("lang", json!("en")),
+                ("status", json!(status)),
+                ("review_state", json!("accepted")),
+                ("created_by", json!("llm")),
+            ],
+        );
+    }
+
+    fn change(
+        &self,
+        (entity, id): (&str, &str),
+        ts: i64,
+        (reason, status): (&str, &str),
+        (kind, batch): (Option<&str>, &str),
+    ) {
+        self.insert(
+            "changes",
+            vec![
+                ("id", json!(format!("chg_{}", ulid::Ulid::generate()))),
+                ("ts", json!(ts)),
+                ("actor", json!("you")),
+                ("entity_type", json!(entity)),
+                ("entity_id", json!(id)),
+                ("summary", json!("s")),
+                ("reason", json!(reason)),
+                ("status", json!(status)),
+                ("proposal_kind", kind.map_or(Value::Null, |k| json!(k))),
+                ("batch_id", json!(batch)),
+            ],
+        );
+    }
+
+    fn prompt(&self, id: &str, item: &str, n: u32, kind: &str) {
+        self.insert(
+            "prompt_versions",
+            vec![
+                ("id", json!(id)),
+                ("item_id", json!(item)),
+                ("n", json!(n)),
+                ("kind", json!(kind)),
+                ("body_md", json!("b")),
+                ("file_path", json!(format!("{id}.md"))),
+            ],
+        );
+    }
+
+    fn thread(&self, id: &str) {
+        self.insert(
+            "ask_threads",
+            vec![
+                ("id", json!(id)),
+                ("title", json!("t")),
+                ("scope", json!("{}")),
+                ("updated_at", json!(NOW - DAY)),
+            ],
+        );
+    }
+
+    fn turn(&self, id: &str, rating: Option<&str>, citations: &str) {
+        self.insert(
+            "ask_turns",
+            vec![
+                ("id", json!(id)),
+                ("thread_id", json!("t1")),
+                ("question", json!("q")),
+                ("answer_md", json!("a")),
+                ("citations", json!(citations)),
+                ("found", json!(1)),
+                ("asked_at", json!(NOW - DAY)),
+                ("rating", rating.map_or(Value::Null, |x| json!(x))),
+            ],
+        );
+    }
+
+    fn run(&self, id: &str, call: &str, runtime: &str, cost: Option<f64>) {
+        self.insert(
+            "llm_runs",
+            vec![
+                ("id", json!(id)),
+                ("adapter", json!("a")),
+                ("runtime_choice", json!(runtime)),
+                ("model", json!("m")),
+                ("skill", json!("s")),
+                ("skill_version", json!("1")),
+                ("call_id", json!(call)),
+                ("prompt_hash", json!("h")),
+                ("cost_usd", cost.map_or(Value::Null, |c| json!(c))),
+            ],
+        );
+    }
+}
+
+fn rate<'a>(o: &'a PerfOverview, metric: &str) -> &'a QualityRate {
+    o.quality.iter().find(|q| q.metric == metric).unwrap()
+}
+
+#[tokio::test]
+async fn without_data_every_rate_is_unavailable_not_zero() {
+    let r = rig();
+    r.call("c1", NOW - DAY);
+    let o = r.overview(PerfPeriod::Days7).await;
+    let names: Vec<&str> = o.quality.iter().map(|q| q.metric.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "corrections",
+            "reopened",
+            "proposals_accepted",
+            "citations_accepted",
+            "prompt_use"
+        ]
+    );
+    assert!(o.quality.iter().all(|q| q.rate.is_none() && q.calls == 0));
+    assert!(o.cost_usd.is_none());
+}
+
+#[tokio::test]
+async fn corrections_are_the_corrected_share_of_confirmed_segments() {
+    let r = rig();
+    r.call("c1", NOW - DAY);
+    for (i, corrected) in [true, false, false, false].into_iter().enumerate() {
+        r.segment(&format!("s{i}"), "c1", corrected);
+    }
+    let q = rate(&r.overview(PerfPeriod::Days7).await, "corrections").clone();
+    assert_eq!((q.rate, q.calls), (Some(0.25), 1));
+}
+
+#[tokio::test]
+async fn a_reopen_counts_only_inside_one_week_of_a_tick_and_only_after_the_window_closed() {
+    let r = rig();
+    r.call("c1", NOW - 20 * DAY);
+    for id in ["a", "b", "c", "d"] {
+        r.item(id, "c1", "open");
+        r.change(
+            ("item", id),
+            NOW - 10 * DAY,
+            ("item_set_done", "applied"),
+            (None, &format!("t{id}")),
+        );
+    }
+    // b reopened on day 2 (counts), c reopened on day 9 (past the week: a later change of mind).
+    r.change(
+        ("item", "b"),
+        NOW - 8 * DAY,
+        ("item_reopen", "applied"),
+        (None, "rb"),
+    );
+    r.change(
+        ("item", "c"),
+        NOW - DAY,
+        ("item_reopen", "applied"),
+        (None, "rc"),
+    );
+    // d was ticked 6 days ago: still inside its observation window, so it is not in the rate.
+    r.change(
+        ("item", "d"),
+        NOW - 6 * DAY,
+        ("item_set_done", "applied"),
+        (None, "td2"),
+    );
+    // d's first tick is the 10-day one; only the newest tick is judged.
+    let q = rate(&r.overview(PerfPeriod::Days30).await, "reopened").clone();
+    assert_eq!(
+        q.rate,
+        Some(1.0 / 3.0),
+        "a, b, c are judged; d's latest tick is 6 days old"
+    );
+    assert_eq!(q.calls, 1);
+}
+
+#[tokio::test]
+async fn proposals_and_prompt_use_count_decisions_and_unedited_versions() {
+    let r = rig();
+    r.call("c1", NOW - DAY);
+    r.change(
+        ("segment", "x"),
+        NOW - DAY,
+        ("p", "applied"),
+        (Some("apply_term"), "p1"),
+    );
+    r.change(
+        ("segment", "y"),
+        NOW - DAY,
+        ("p", "applied"),
+        (Some("apply_term"), "p1"),
+    ); // same batch: one
+    r.change(
+        ("segment", "z"),
+        NOW - DAY,
+        ("p", "rejected"),
+        (Some("apply_term"), "p2"),
+    );
+    r.change(
+        ("segment", "w"),
+        NOW - DAY,
+        ("p", "proposed"),
+        (Some("apply_term"), "p3"),
+    ); // undecided
+    r.item("i1", "c1", "handed_off");
+    r.item("i2", "c1", "handed_off");
+    r.prompt("pv1", "i1", 1, "generated");
+    r.prompt("pv2", "i2", 1, "generated");
+    r.prompt("pv3", "i2", 2, "user_edit");
+    let o = r.overview(PerfPeriod::Days7).await;
+    assert_eq!(rate(&o, "proposals_accepted").rate, Some(0.5));
+    assert_eq!(rate(&o, "prompt_use").rate, Some(0.5));
+    assert_eq!(
+        rate(&o, "citations_accepted").rate,
+        None,
+        "no rated answer yet"
+    );
+    r.thread("t1");
+    for (id, rating, cites) in [
+        ("a1", Some("helpful"), "[{}]"),
+        ("a2", Some("not_helpful"), "[{}]"),
+        ("a3", None, "[{}]"),
+        ("a4", Some("helpful"), "[]"),
+    ] {
+        r.turn(id, rating, cites);
+    }
+    let o = r.overview(PerfPeriod::Days7).await;
+    assert_eq!(
+        rate(&o, "citations_accepted").rate,
+        Some(0.5),
+        "unrated and uncited answers are no decision"
+    );
+}
+
+#[tokio::test]
+async fn cost_prices_api_key_runs_only_and_the_machine_comes_from_the_host() {
+    let r = rig();
+    r.call("c1", NOW - DAY);
+    r.run("r1", "c1", "claude_api_key", Some(0.5));
+    r.run("r2", "c1", "claude_account", Some(9.0)); // never priced
+    let o = r.overview(PerfPeriod::Days7).await;
+    assert_eq!(o.cost_usd, Some(0.5));
+    assert_eq!(o.machine, None, "no host set one");
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut deps = CoreDeps::new(Arc::new(FixedClock::at(NOW)), Arc::new(Events::default()));
+    deps.machine = Some(MachineProfile {
+        chip: "Apple M3".into(),
+        memory_gb: 16,
+        os_version: "15.1".into(),
+    });
+    let core = Arc::new(Core::open(dir.path(), deps).unwrap());
+    core.start_first_run();
+    let args = PerfOverviewArgs {
+        period: PerfPeriod::Days7,
+        call_type: None,
+    };
+    let o = core.perf_overview(&main_window(), args).await.unwrap();
+    assert_eq!(o.machine.unwrap().memory_gb, 16);
+}
+
+#[tokio::test]
+async fn the_brief_lists_usage_by_runtime_with_api_key_prices_only() {
+    let r = rig();
+    r.call("c1", NOW - DAY);
+    r.run("r1", "c1", "claude_api_key", Some(0.5));
+    r.run("r2", "c1", "claude_account", Some(9.0));
+    r.item("i1", "c1", "open");
+    for (id, state, rating) in [("k1", "shown", Some("up")), ("k2", "dismissed", None)] {
+        r.insert(
+            "cards",
+            vec![
+                ("id", json!(id)),
+                ("call_id", json!("c1")),
+                ("agent_id", json!("ag1")),
+                ("agent", json!("Scribe")),
+                ("kind", json!("ask")),
+                ("title", json!("t")),
+                ("state", json!(state)),
+                ("lang", json!("en")),
+                ("created_at", json!(NOW)),
+                ("rating", rating.map_or(Value::Null, |x| json!(x))),
+            ],
+        );
+    }
+    let args = BriefArgs {
+        period: PerfPeriod::Days7,
+        call_type: None,
+        action: BriefAction::Preview,
+    };
+    let md = r
+        .core
+        .perf_brief(&main_window(), args)
+        .await
+        .unwrap()
+        .markdown
+        .unwrap();
+    assert!(
+        md.contains("Runs on claude_api_key: 1 (1 failed)") && md.contains("$0.50"),
+        "{md}"
+    );
+    assert!(
+        md.contains("Runs on claude_account: 1") && !md.contains("9.00"),
+        "{md}"
+    );
+}

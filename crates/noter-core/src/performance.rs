@@ -491,7 +491,10 @@ impl Core {
                 f64::from(s.performance.over_pct),
             )
         };
-        let (obs, cloud, cost, failed) = self.store().read_snapshot({
+        let n = calls.len() as u32;
+        let since = calls.iter().map(|c| c.started_at).min().unwrap_or(i64::MAX);
+        let now = self.deps.clock.now().0;
+        let (obs, cloud, cost, failed, quality) = self.store().read_snapshot({
             let ids = ids.clone();
             move |c| {
                 let obs = observations(c, &ids)?;
@@ -504,7 +507,8 @@ impl Core {
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )?;
                 let cost: Option<f64> = c.query_row(
-                    "SELECT SUM(cost_usd) FROM llm_runs WHERE call_id IN (SELECT value FROM json_each(?1))",
+                    &format!("SELECT SUM(cost_usd) FROM llm_runs WHERE call_id IN (SELECT value FROM json_each(?1)) \
+                              AND runtime_choice IN {}", crate::quality::API_KEY_RUNTIMES),
                     [&ids],
                     |r| r.get(0),
                 )?;
@@ -520,7 +524,8 @@ impl Core {
                     .unwrap_or(false);
                 // @cpt-end:cpt-noter-flow-core-metrics-performance-overview:p1:inst-overview-failed
                 // @cpt-end:cpt-noter-algo-core-metrics-performance-overview:p1:inst-overview-return
-                Ok((obs, cloud, cost, failed))
+                let quality = crate::quality::rates(c, &ids, n, since, now)?;
+                Ok((obs, cloud, cost, failed, quality))
             }
         })?;
         let a = assemble(
@@ -536,9 +541,9 @@ impl Core {
             calls_measured: a.measured,
             roll_up_failed: failed,
             stages: a.stages,
-            quality: vec![],
+            quality,
             cost_usd: cost.map(|c| c as f32),
-            machine: None,
+            machine: self.deps.machine.clone(),
         })
     }
 
@@ -758,7 +763,17 @@ impl Core {
             period: args.period,
             call_type: args.call_type.clone(),
         })?;
-        let markdown = brief_markdown(&args, &overview);
+        let mut markdown = brief_markdown(&args, &overview);
+        let ids = json!(self
+            .perf_calls(args.period, args.call_type.as_ref())?
+            .iter()
+            .map(|c| c.id.clone())
+            .collect::<Vec<_>>())
+        .to_string();
+        let notes = self.store().read(move |c| crate::quality::notes(c, &ids))?;
+        if !notes.is_empty() {
+            markdown.push_str(&format!("\n## Quality and usage\n\n{notes}"));
+        }
         // @cpt-end:cpt-noter-flow-core-metrics-performance-brief:p1:inst-brief-build
         // @cpt-end:cpt-noter-flow-core-metrics-performance-brief:p1:inst-brief-call
         match args.action {
