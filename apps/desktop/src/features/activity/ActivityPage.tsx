@@ -20,8 +20,8 @@ import { slots as itemSlots } from "../items/slots";
 import { groupByDay, sameTarget, undoTarget } from "../history/history";
 import { holdUndo, runUndo, undoWorking, useUndo } from "../history/undo";
 import "../history/history.css";
-import { activityState, failureReason, runningJobs, sectionsOf, type ActivityFilter, type ActivityState } from "./activity";
-import { decide, loadActivity, readCurrent, readTerm, saveRule } from "./actions";
+import { activityState, failureReason, mergeRows, oldestBefore, remembered, runningJobs, sectionsOf, WINDOW, type ActivityFilter, type ActivityState } from "./activity";
+import { decide, loadActivity, readCurrent, readEarlier, readTerm, saveRule } from "./actions";
 import { INITIAL, ruleVariants, shownProposals, step, type Ev, type Op, type RowState } from "./proposal";
 import { BatchRow } from "./BatchRow";
 import { readKept } from "./batch";
@@ -54,6 +54,12 @@ export function ActivityPage({ filter, setFilter }: { filter: ActivityFilter; se
   const [terms, setTerms] = useState<Record<string, GlossaryTerm | null>>({});
   const [saved, setSaved] = useState<string | null>(null);
   const [kept, setKept] = useState<Change[] | null>(null);
+  // earlier days read so far, for this filter; the log draws WINDOW rows and grows by WINDOW per action
+  const [more, setMore] = useState<{ filter: ActivityFilter; rows: Change[]; to: number; next: string | null; done: boolean } | null>(null);
+  const [moreFailed, setMoreFailed] = useState<ActivityFilter | null>(null);
+  const [lim, setLim] = useState<{ filter: ActivityFilter; n: number }>({ filter, n: WINDOW });
+  const limit = lim.filter === filter ? lim.n : WINDOW;
+  const setLimit = (n: number) => setLim({ filter, n });
   const [started, setStarted] = useState<ReadonlySet<string>>(new Set());
   // a failed run stays on its row while its retry runs, though the core no longer lists it as failed
   const [held, setHeld] = useState<Record<string, JobRunRow>>({});
@@ -90,8 +96,11 @@ export function ActivityPage({ filter, setFilter }: { filter: ActivityFilter; se
   useEffect(() => afterTimer(300, !loaded && !failed, setLate), [loaded, failed]);
   const base = loaded ? sectionsOf(data.view, filter) : { failures: [], proposals: [], changes: [] };
   const withProposals = filter === "all" || filter === "proposals" ? { ...base, proposals: shownProposals(base.proposals, rows, retained) } : base;
+  const log = more?.filter === filter ? mergeRows(withProposals.changes, more.rows) : withProposals.changes;
+  const hasMore = filter !== "proposals" && (limit < log.length || !(more?.filter === filter && more.done));
+  const windowed = { ...withProposals, changes: [...log].sort((a, b) => b.at - a.at).slice(0, limit) };
   const retry = Object.values(held).filter((r) => running.has(r.job_id) && !withProposals.failures.some((f) => f.job_id === r.job_id));
-  const sections = withProposals.failures.length || filter === "all" || filter === "jobs" ? { ...withProposals, failures: [...withProposals.failures, ...(filter === "all" || filter === "jobs" ? retry : [])] } : withProposals;
+  const sections = filter === "all" || filter === "jobs" ? { ...windowed, failures: [...withProposals.failures, ...retry] } : windowed;
   const state = activityState({ loaded, failed, sections, filtered: filter !== "all" });
 
   const reverse = (row: Change, mode: "undo" | "redo") => {
@@ -104,6 +113,26 @@ export function ActivityPage({ filter, setFilter }: { filter: ActivityFilter; se
     void runUndo(bridge);
   };
   // @cpt-begin:cpt-noter-flow-ui-activity-undo-batch:p6:inst-inspector
+  // @cpt-begin:cpt-noter-algo-ui-activity-sections:p6:inst-window
+  const showMore = async () => {
+    if (limit < log.length) return setLimit(limit + WINDOW);
+    const to = more?.filter === filter ? more.to : (oldestBefore(log) ?? Date.now());
+    const page = await readEarlier(bridge, filter, to, more?.filter === filter ? (more.next ?? undefined) : undefined);
+    setMoreFailed(page ? null : filter);
+    if (!page) return;
+    setMore({ filter, rows: mergeRows(more?.filter === filter ? more.rows : [], page.rows), to, next: page.next, done: page.next === null });
+    setLimit(limit + WINDOW);
+  };
+  // @cpt-end:cpt-noter-algo-ui-activity-sections:p6:inst-window
+  // @cpt-begin:cpt-noter-flow-ui-activity-browse:p6:inst-preserve
+  // Back returns to the filter and scroll left: the scroll is saved on leaving and put back once the page has its rows
+  const restored = useRef(false);
+  useEffect(() => {
+    const el = globalThis.document?.querySelector('[data-component="cpt-noter-component-screen-activity"]')?.closest(".np-content");
+    if (el && loaded && !restored.current) (restored.current = true, (el.scrollTop = remembered.scroll));
+    return () => void (el && restored.current && (remembered.scroll = el.scrollTop));
+  }, [loaded]);
+  // @cpt-end:cpt-noter-flow-ui-activity-browse:p6:inst-preserve
   // @cpt-begin:cpt-noter-flow-ui-activity-maintenance:p6:inst-run
   const retryJob = async (run: JobRunRow) => {
     setHeld((x) => ({ ...x, [run.job_id]: run }));
@@ -202,6 +231,9 @@ export function ActivityPage({ filter, setFilter }: { filter: ActivityFilter; se
       onCloseKept={() => setKept(null)}
       onOpen={openItem}
       running={running}
+      hasMore={hasMore}
+      moreFailed={moreFailed === filter}
+      onMore={() => void showMore()}
       onRetryJob={(r) => void retryJob(r)}
       onOpenSettings={openSettings}
       bridge={bridge}
@@ -235,6 +267,10 @@ export interface ActivityViewProps {
   onOpen?: (row: Change) => void;
   /** Jobs with a run in progress: their failed row shows it instead of Try Again. */
   running?: ReadonlySet<string>;
+  /** More of the log can be shown: rows already read, or earlier days the core still has. */
+  hasMore?: boolean;
+  moreFailed?: boolean;
+  onMore?: () => void;
   onRetryJob?: (run: JobRunRow) => void;
   onOpenSettings?: () => void;
   bridge?: Bridge;
@@ -333,6 +369,8 @@ export function ActivityView(p: ActivityViewProps) {
               </ul>
             </div>
           ))}
+          {p.moreFailed && <InlineBanner banner={{ id: "more-error", severity: "error", text: t("activity.log_error"), actions: [{ label: t("action.try_again"), onAction: p.onMore ?? (() => {}) }] }} />}
+          {p.hasMore && p.onMore && <PushButton label={t("activity.show_more")} size="small" onAction={p.onMore} />}
         </div>
       )}
     </section>

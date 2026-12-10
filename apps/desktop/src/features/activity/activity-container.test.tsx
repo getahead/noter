@@ -102,6 +102,16 @@ describe("ActivityPage view handlers", () => {
   });
 });
 
+describe("ActivityPage window", () => {
+  it("Show 50 More reads earlier days when every row read is already drawn", async () => {
+    const { view } = await page();
+    expect(view.hasMore).toBe(true);
+    view.onMore!();
+    await settled();
+    expect(bridge.store.getState().commands["activity:earlier"]).toBeDefined();
+  });
+});
+
 describe("ProposalRow's component", () => {
   it("is the row ActivityPage draws", async () => {
     const { view, queue } = await page();
