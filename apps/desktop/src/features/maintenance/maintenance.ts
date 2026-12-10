@@ -18,7 +18,7 @@ export function jobState(job: JobRow, run: JobRunRow | null): JobState {
   if (job.running || run?.status === "running") return "RUNNING"; // switching a job off never cancels its run
   // @cpt-end:cpt-noter-state-ui-activity-job:p6:inst-start
   // @cpt-begin:cpt-noter-state-ui-activity-job:p6:inst-wait
-  if (run?.status === "queued") return "WAITING";
+  if (run?.status === "queued" || (job.blocked_by_call && job.enabled)) return "WAITING"; // the core holds it during a call
   // @cpt-end:cpt-noter-state-ui-activity-job:p6:inst-wait
   // @cpt-begin:cpt-noter-state-ui-activity-job:p6:inst-disable
   if (!job.enabled) return "OFF";

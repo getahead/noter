@@ -36,9 +36,10 @@ describe("MaintenanceView (cpt-noter-flow-ui-activity-maintenance)", () => {
     expect(out).toContain("Jobs wait until the call ends");
     expect(out).toMatch(/disabled=""[^>]*>|<button[^>]*disabled/);
   });
-  it("a failed job offers Try Again; a running one offers Cancel", () => {
+  it("a failed job offers Run Now (DESIGN), never Try Again; a running one offers Cancel", () => {
     const failed: JobRunRow = { id: "r1", job_id: "j1", status: "failed", started_at: 1, counts: [], error: null } as unknown as JobRunRow;
-    expect(html({ runs: { r1: failed } })).toContain("Try Again");
+    expect(html({ runs: { r1: failed } })).toContain("Run Now");
+    expect(html({ runs: { r1: failed } })).not.toContain("Try Again");
     const running = { ...failed, status: "running" } as JobRunRow;
     const out = html({ runs: { r1: running } });
     expect(out).toContain("Cancel");

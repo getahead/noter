@@ -261,6 +261,7 @@ export function ActivityPage({ filter, setFilter, focusId = null }: { filter: Ac
       exported={exported}
       saved={saved}
       lead={leadOf}
+      waiting={base.proposals.length}
       kept={kept}
       onCloseKept={() => setKept(null)}
       onOpen={openRow}
@@ -294,6 +295,8 @@ export interface ActivityViewProps {
   saved?: string | null;
   /** "Accepted" or "Rejected" for a log row the user just decided here. */
   lead?: (row: Change) => string | undefined;
+  /** Proposals still waiting, for the header: a decided row kept for its Undo is not one. */
+  waiting?: number;
   /** The user's later edits a partial undo kept, while the panel is open. */
   kept?: Change[] | null;
   onCloseKept?: () => void;
@@ -383,7 +386,7 @@ export function ActivityView(p: ActivityViewProps) {
           )}
           {(p.filter === "all" || p.filter === "proposals") && (
             <div className="pc-hist__group" data-region="AC-R3">
-              <h3 className="pc-hist__day">{t("activity.waiting", { count: sections.proposals.length })}{sections.proposals.length > 0 && <span className="np-dim ac-legend"> · {t("activity.legend")}</span>}</h3>
+              <h3 className="pc-hist__day">{t("activity.waiting", { count: p.waiting ?? sections.proposals.length })}{sections.proposals.length > 0 && <span className="np-dim ac-legend"> · {t("activity.legend")}</span>}</h3>
               {sections.proposals.length === 0 ? (
                 <div className="np-dim">{t("activity.nothing_waiting")}</div>
               ) : (
@@ -398,7 +401,8 @@ export function ActivityView(p: ActivityViewProps) {
                 {g.rows.map((r, i) => {
                   const stop = gi === 0 && i === 0 && !sections.failures.length && !sections.proposals.length ? 0 : -1;
                   const busy = p.busyTarget !== null && sameTarget(p.busyTarget, undoTarget(r));
-                  const note = r.status === "undone" ? t("activity.undone_by_you") : undefined;
+                  // a closure says why it closed, in the core's words
+                  const note = [r.entity.kind === "item" && r.field === "status" && r.reason ? t("activity.closed_reason", { reason: r.reason }) : "", r.status === "undone" ? t("activity.undone_by_you") : ""].filter(Boolean).join(" · ") || undefined;
                   const open = openOf(r) !== null && p.onOpen ? <PushButton label={t("activity.open")} size="small" variant="quiet" onAction={() => p.onOpen!(r)} /> : undefined;
                   return r.batch_size > 1 && r.batch_id && p.bridge ? (
                     <BatchRow key={r.id} bridge={p.bridge} row={r} prefs={prefs} busy={busy} tabIndex={stop} note={note} lead={p.lead?.(r)} onReverse={p.onReverse} actionsExtra={open} />

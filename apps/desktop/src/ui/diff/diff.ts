@@ -29,8 +29,27 @@ export function diffWords(before: string, after: string): Part[] {
   return out;
 }
 
-/** Changed words (whitespace tokens do not count). */
-export const changedWords = (parts: Part[]) => parts.filter((p) => p.op !== "eq" && p.text.trim()).length;
+/**
+ * Changed words (whitespace tokens do not count). A run of differences counts the larger of its
+ * deleted and inserted words, so one word swapped for another is one word changed.
+ */
+export const changedWords = (parts: Part[]) => {
+  let total = 0;
+  let del = 0;
+  let ins = 0;
+  const end = () => {
+    total += Math.max(del, ins);
+    del = ins = 0;
+  };
+  for (const p of parts) {
+    if (!p.text.trim()) continue;
+    if (p.op === "eq") end();
+    else if (p.op === "del") del++;
+    else ins++;
+  }
+  end();
+  return total;
+};
 
 export type Line = { parts: Part[]; same: boolean };
 

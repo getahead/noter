@@ -133,7 +133,7 @@ describe("DiffView (cpt-noter-component-ui-diff-view)", () => {
     const out = renderToString(<DiffView before="the shaman node" after="the Shaman node" title="Summary" />);
     expect(out).toContain("<del");
     expect(out).toContain("<ins");
-    expect(out).toContain("2 words changed");
+    expect(out).toContain("1 word changed");
     expect(renderToString(<DiffView before="same" after="same" />)).toContain("No differences");
   });
 

@@ -1646,6 +1646,8 @@ export const en = {
   "undo.dismiss": "Dismiss",
   "undo.undone": { one: "Undone {count} change", other: "Undone {count} changes" },
   "undo.redone": { one: "Redone {count} change", other: "Redone {count} changes" },
+  "undo.with": "{done} · {what}",
+  "activity.closed_reason": "Closed: {reason}",
   "undo.partial": "Undone {done} of {total} · {kept} kept because you edited them later",
   "undo.partial_redo": "Redone {done} of {total} · {kept} kept because you edited them later",
   "undo.err.not_undoable": "This change can't be undone.",

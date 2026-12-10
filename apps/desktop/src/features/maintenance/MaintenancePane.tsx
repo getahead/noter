@@ -136,14 +136,14 @@ export function MaintenanceView(p: MaintenanceViewProps) {
         {(p.list?.jobs ?? []).map((j) => {
           const run = latestRun(j, p.runs);
           const state: JobState = jobState(j, run);
-          const active = state === "RUNNING" || state === "PAUSED" || state === "WAITING";
+          const active = state === "RUNNING" || state === "PAUSED" || (state === "WAITING" && !j.blocked_by_call);
           return (
             <Row key={j.id} label={j.name} note={[t(STATE_KEY[state]), ...runDetail(run, p.prefs), j.trigger, j.blocked_by_call && t("maintenance.call_block")].filter(Boolean).join(" · ")}>
               <Checkbox ariaLabel={j.name} checked={j.enabled} onAction={(on) => p.onEnable(j, on)} />
               {active ? (
                 <PushButton label={t("maintenance.cancel")} size="small" onAction={() => p.onCancel(j)} />
               ) : (
-                <PushButton label={t(state === "FAILED" ? "action.try_again" : "maintenance.run_now")} size="small" disabled={j.blocked_by_call} onAction={() => p.onRun(j)} />
+                <PushButton label={t("maintenance.run_now")} size="small" disabled={j.blocked_by_call} onAction={() => p.onRun(j)} />
               )}
             </Row>
           );

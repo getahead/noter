@@ -82,7 +82,7 @@ describe("runUndo (cpt-noter-flow-ui-history-undo-reverse)", () => {
     const refresh = vi.fn();
     holdUndo({ target: change, message: "Renamed", refresh });
     await runUndo(bridgeFor(ok(37)));
-    expect(peek()).toMatchObject({ mode: "redo", phase: "SWITCHED", message: "Undone 37 changes", target: change });
+    expect(peek()).toMatchObject({ mode: "redo", phase: "SWITCHED", message: "Undone 37 changes · Renamed", target: change });
     expect(refresh).toHaveBeenCalledOnce();
   });
 
@@ -91,7 +91,7 @@ describe("runUndo (cpt-noter-flow-ui-history-undo-reverse)", () => {
     const b = bridgeFor(ok(1));
     await runUndo(b);
     await runUndo(b);
-    expect(peek()).toMatchObject({ mode: "undo", message: "Redone 1 change" });
+    expect(peek()).toMatchObject({ mode: "undo", message: "Redone 1 change · Renamed" });
   });
 
   it("a partial result names the kept rows", async () => {

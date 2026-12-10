@@ -16,6 +16,12 @@ describe("jobState", () => {
     expect(jobState(job(), run("paused"))).toBe("PAUSED");
     expect(jobState(job(), run("queued"))).toBe("WAITING");
   });
+  it("a job the core holds during a call reads Waiting, unless it is running", () => {
+    expect(jobState(job({ blocked_by_call: true }), null)).toBe("WAITING");
+    expect(jobState(job({ blocked_by_call: true, last_run: run("succeeded") }), run("succeeded"))).toBe("WAITING");
+    expect(jobState(job({ blocked_by_call: true, running: true }), null)).toBe("RUNNING");
+    expect(jobState(job({ blocked_by_call: true, enabled: false }), null)).toBe("OFF");
+  });
   it("switching a job off never pretends to cancel its running run", () => {
     expect(jobState(job({ enabled: false, running: true }), null)).toBe("RUNNING");
   });
