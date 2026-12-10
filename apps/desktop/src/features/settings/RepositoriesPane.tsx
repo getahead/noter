@@ -10,10 +10,12 @@ import { Icon } from "../../ui/icons";
 import { PopupButton } from "../../ui/primitives/popup-button";
 import { PushButton } from "../../ui/primitives/push-button";
 import { Table, Th } from "../../ui/primitives/table";
+import { mappingPrefill } from "./mapping-prefill";
 import { toolLabel } from "../handoff/controls";
 import { mappingError, readRepos, removeRepo, saveRepo, useRepos } from "../handoff/mappings";
 import { Group } from "./form";
 
+const requested = new WeakSet<object>();
 export function RepositoriesPane({ bridge }: { bridge: Bridge }) {
   const list = useRepos(bridge);
   const failed = useWindow(bridge, (s) => s.commands["repos:list"]?.state === "ERROR");
@@ -42,6 +44,12 @@ export function RepositoriesPane({ bridge }: { bridge: Bridge }) {
     if (had.current === 0 && count > 0) focusIfLost(document, ["repo-add"]);
     had.current = count;
   }, [count]);
+  // a deep link from the brief sheet opens the Add Mapping dialog with its key; once per request
+  const nav = useWindow(bridge, (s) => s.nav);
+  useEffect(() => {
+    const key = mappingPrefill(nav, requested);
+    if (key) sheets.open("add-mapping", { bridge, sourceKey: key });
+  }, [nav, bridge, sheets]);
   const mapping = list?.mappings.find((repo) => repo.id === selected);
   const edit = (repo?: RepoMapping) => sheets.open("add-mapping", { bridge, mapping: repo });
   const changeTool = async (repo: RepoMapping, target: HandoffTarget) => {

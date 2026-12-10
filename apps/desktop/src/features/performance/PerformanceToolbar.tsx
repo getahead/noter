@@ -26,8 +26,8 @@ export function PerformanceToolbar({ base, bridge }: PageToolbarProps) {
     void openBrief(bridge, { period: s.period, callType: s.callType });
     sheets.open("performance-brief", {
       bridge,
-      // Settings opens on Repositories; the prefilled Add Mapping dialog needs the settings nav target's prefill key (contract ask)
-      onAddMapping: () => void bridge.act("window:navigate", "window_navigate", () => bridge.core.windowNavigate({ target: { type: "settings", pane: "repositories" } })),
+      // Settings opens on Repositories with its Add Mapping dialog prefilled with Noter
+      onAddMapping: () => void bridge.act("window:navigate", "window_navigate", () => bridge.core.windowNavigate({ target: { type: "settings", pane: "repositories", unmapped_key: "Noter" } })),
     });
   };
   // @cpt-end:cpt-noter-flow-ui-performance-brief:p6:inst-open
