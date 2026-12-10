@@ -201,22 +201,22 @@ Let the user review the night's changes in one list and reverse a wrong correcti
 
 ### Apply a guarded decision
 
-- [ ] `p1` - **ID**: `cpt-noter-algo-core-evidence-proposals-apply`
+- [x] `p1` - **ID**: `cpt-noter-algo-core-evidence-proposals-apply`
 
 **Input**: Proposal id, displayed revision, decision and its recorded target set.
 
 **Output**: `ProposalOutcome`, or a typed error with no partial decision.
 
 **Steps**:
-1. [ ] - `p1` - DB: SELECT the proposal and full propagation delta under the writer; **RETURN** `not_found` if absent or `proposal_not_applicable` if no longer pending - `inst-apply-load`
-2. [ ] - `p1` - **IF** accepting, compare the supplied base revision and every affected target with the proposed snapshot; **RETURN** `conflict` with current revision when any target was edited later - `inst-apply-revision`
-3. [ ] - `p1` - **IF** accepting, validate all targets and evidence using their owning service's rules; **RETURN** `proposal_not_applicable` if the change cannot be applied - `inst-apply-valid`
-4. [ ] - `p1` - **TRY** one writer transaction - `inst-apply-try`
-   1. [ ] - `p1` - For acceptance apply the complete proposed delta through the owning services and append logged applied changes as one undoable batch, with reason and evidence retained - `inst-apply-accept`
-   2. [ ] - `p1` - For rejection record rejected status and a logged user decision without modifying target values; allow dismissal of a stale proposal using its current proposal revision - `inst-apply-reject`
-   3. [ ] - `p1` - Persist the decision and commit before invalidations and counts; acceptance returns its applied count and batch id - `inst-apply-commit`
-5. [ ] - `p1` - **CATCH** failure: rollback all target and decision writes and **RETURN** the typed error, leaving the proposal waiting - `inst-apply-catch`
-6. [ ] - `p1` - **RETURN** `ProposalOutcome` with the original proposal details and resulting status - `inst-apply-return`
+1. [x] - `p1` - DB: SELECT the proposal and full propagation delta under the writer; **RETURN** `not_found` if absent or `proposal_not_applicable` if no longer pending - `inst-apply-load`
+2. [x] - `p1` - **IF** accepting, compare the supplied base revision and every affected target with the proposed snapshot; **RETURN** `conflict` with current revision when any target was edited later - `inst-apply-revision`
+3. [x] - `p1` - **IF** accepting, validate all targets and evidence using their owning service's rules; **RETURN** `proposal_not_applicable` if the change cannot be applied - `inst-apply-valid`
+4. [x] - `p1` - **TRY** one writer transaction - `inst-apply-try`
+   1. [x] - `p1` - For acceptance apply the complete proposed delta through the owning services and append logged applied changes as one undoable batch, with reason and evidence retained - `inst-apply-accept`
+   2. [x] - `p1` - For rejection record rejected status and a logged user decision without modifying target values; allow dismissal of a stale proposal using its current proposal revision - `inst-apply-reject`
+   3. [x] - `p1` - Persist the decision and commit before invalidations and counts; acceptance returns its applied count and batch id - `inst-apply-commit`
+5. [x] - `p1` - **CATCH** failure: rollback all target and decision writes and **RETURN** the typed error, leaving the proposal waiting - `inst-apply-catch`
+6. [x] - `p1` - **RETURN** `ProposalOutcome` with the original proposal details and resulting status - `inst-apply-return`
 
 ### Assemble Activity and counts
 
@@ -239,17 +239,17 @@ Let the user review the night's changes in one list and reverse a wrong correcti
 
 ### Proposal and applied change
 
-- [ ] `p1` - **ID**: `cpt-noter-state-core-evidence-proposals-change`
+- [x] `p1` - **ID**: `cpt-noter-state-core-evidence-proposals-change`
 
 **States**: proposed, applied, rejected, undone
 
 **Initial State**: proposed (automatic strict closures start applied)
 
 **Transitions**:
-1. [ ] - `p1` - **FROM** proposed **TO** applied **WHEN** acceptance passes every target revision and commits the batch - `inst-state-accept`
-2. [ ] - `p1` - **FROM** proposed **TO** rejected **WHEN** Reject or Dismiss records the user's decision without changing targets - `inst-state-reject`
-3. [ ] - `p1` - **FROM** applied **TO** undone **WHEN** history undo restores eligible records; later-edited rows are skipped and counted - `inst-state-undo`
-4. [ ] - `p1` - **FROM** undone **TO** applied **WHEN** history redo applies eligible records in new change rows with `redo_of`; original undone rows remain undone - `inst-state-redo`
+1. [x] - `p1` - **FROM** proposed **TO** applied **WHEN** acceptance passes every target revision and commits the batch - `inst-state-accept`
+2. [x] - `p1` - **FROM** proposed **TO** rejected **WHEN** Reject or Dismiss records the user's decision without changing targets - `inst-state-reject`
+3. [x] - `p1` - **FROM** applied **TO** undone **WHEN** history undo restores eligible records; later-edited rows are skipped and counted - `inst-state-undo`
+4. [x] - `p1` - **FROM** undone **TO** applied **WHEN** history redo applies eligible records in new change rows with `redo_of`; original undone rows remain undone - `inst-state-redo`
 
 A stale acceptance stays proposed and returns conflict. Rejection decisions are themselves logged and undone through history; restoring a rejected proposal does not apply its target delta. The M2 history service owns these inverse changes and the all-rows-edited guards.
 
