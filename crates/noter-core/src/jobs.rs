@@ -57,6 +57,16 @@ impl JobHandler for NoOp {
     }
 }
 
+/// The jobs that run in the nightly window by default (`noter_jobs` `default_def`).
+const NIGHTLY: [JobKind; 6] = [
+    JobKind::AppUpdate,
+    JobKind::ModelUpdate,
+    JobKind::IntegrityCheck,
+    JobKind::Backup,
+    JobKind::Retention,
+    JobKind::MetricsRollUp,
+];
+
 pub(crate) fn build(
     store: Arc<noter_db::Store>,
     deps: &CoreDeps,
@@ -113,6 +123,26 @@ impl Core {
         })
     }
 
+    /// Points the scheduler's nightly window at Settings › Maintenance, in the user's civil time:
+    /// the start hour rounds down and the end hour up (the scheduler reads whole hours).
+    pub(crate) fn apply_nightly_window(&self) {
+        let hour = |t: &str, up: bool| {
+            let (h, m) = t.split_once(':').unwrap_or((t, "0"));
+            let h: i64 = h.parse().unwrap_or(0);
+            h + i64::from(up && m != "00")
+        };
+        let (start, end) = {
+            let m = &crate::lock(&self.settings).maintenance;
+            (hour(&m.window_start, false), hour(&m.window_end, true))
+        };
+        let native = self.deps.native.clone();
+        self.jobs.set_window(
+            start,
+            end % 24,
+            Arc::new(move |ms| i64::from(native.utc_offset_minutes(TimestampMs(ms)))),
+        );
+    }
+
     /// The one input the scheduler takes from capture: the session manager publishes whether a
     /// call is live and which call a live capture continues.
     pub fn capture_guard(&self) -> &watch::Sender<CaptureGuardState> {
@@ -136,11 +166,21 @@ impl Core {
         crate::knowledge::register(self);
         crate::evidence_job::register(self);
         crate::retrieval::register(self);
+        crate::retention::register(self);
         crate::maintenance::register(self);
         crate::performance::register(self);
         crate::updates::register(self);
         if let Err(e) = self.recover_archive_files() {
             self.log(object(json!({"level":"error", "module":"postcall", "code":"transcript_file", "message_len":e.message.len()})));
+        }
+        self.apply_nightly_window();
+        // The nightly jobs need their rows before the first tick, or nothing would start them.
+        for kind in NIGHTLY {
+            if let Err(e) = self.jobs.define(kind) {
+                self.log(object(json!({
+                    "level": "error", "module": "jobs", "message": e.message
+                })));
+            }
         }
         if let Err(e) = self.jobs.start() {
             self.log(object(json!({

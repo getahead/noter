@@ -346,11 +346,15 @@ impl Core {
         };
         let audio = matches!(section, SettingsSection::Audio(_));
         let copilot = matches!(section, SettingsSection::Copilot(_));
+        let maintenance = matches!(section, SettingsSection::Maintenance(_));
         let stamped = self.settings_written(&mut settings, section, rev);
         drop(settings);
         // The copilot status carries the card-key modifiers and dismiss keys: sent again whole.
         if copilot {
             self.copilot_privacy_changed();
+        }
+        if maintenance {
+            self.apply_nightly_window();
         }
         // The output route follows the headphones list (`audio_play` reads it from the environment).
         if audio {

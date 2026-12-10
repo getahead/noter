@@ -102,9 +102,8 @@ impl Core {
         self.remove_audio(ctx, ids)
     }
 
-    /// The one deletion path. A call whose files cannot all be removed stays "kept" and the
+    /// The command path. A call whose files cannot all be removed stays "kept" and the
     /// error is returned; calls before it are done, and a retry skips what is already gone.
-    // @cpt-state:cpt-noter-state-core-speakers-audio-availability:p1
     fn remove_audio(
         &self,
         ctx: &CommandCtx,
@@ -112,41 +111,8 @@ impl Core {
     ) -> Result<DeleteAudioResult, CoreError> {
         let (mut calls, mut bytes) = (0u32, 0u64);
         for id in ids {
-            let _archive = crate::lock(&self.archive_audio_guard);
-            let call_id = CallId::new(id.clone());
-            // @cpt-begin:cpt-noter-flow-core-speakers-audio-delete:p1:inst-delete-lock
-            self.stop_playback_of(&call_id);
-            // @cpt-end:cpt-noter-flow-core-speakers-audio-delete:p1:inst-delete-lock
-            // @cpt-begin:cpt-noter-flow-core-speakers-audio-delete:p1:inst-delete-files
-            // @cpt-begin:cpt-noter-flow-core-speakers-audio-delete:p1:inst-delete-failure
-            bytes += self.remove_audio_files(&call_id)?;
-            // @cpt-end:cpt-noter-flow-core-speakers-audio-delete:p1:inst-delete-failure
-            // @cpt-end:cpt-noter-flow-core-speakers-audio-delete:p1:inst-delete-files
-            // @cpt-begin:cpt-noter-flow-core-speakers-audio-delete:p1:inst-delete-log
-            // @cpt-begin:cpt-noter-state-core-speakers-audio-availability:p1:inst-st-delete
-            let mut meta =
-                self.change_meta(ctx, "Deleted the audio of a call".into(), "audio_delete");
-            meta.undoable = false;
-            self.store().write(
-                Mutation {
-                    entity_type: "call",
-                    table: "calls",
-                    id: id.clone(),
-                    base_rev: None,
-                    bump_rev: true,
-                    values: vec![
-                        ("audio_deleted", json!(true)),
-                        ("audio_deleted_at", json!(self.deps.clock.now().0)),
-                        ("audio_retention_until", json!(null)),
-                    ],
-                },
-                meta,
-            )?;
-            // @cpt-end:cpt-noter-state-core-speakers-audio-availability:p1:inst-st-delete
-            if let Some(call) = self.call_row(&id)? {
-                self.emit_entity_changed(&EntityChanged::Call { call });
-            }
-            // @cpt-end:cpt-noter-flow-core-speakers-audio-delete:p1:inst-delete-log
+            let meta = self.change_meta(ctx, "Deleted the audio of a call".into(), "audio_delete");
+            bytes += self.remove_audio_of(&id, meta)?;
             calls += 1;
         }
         // @cpt-begin:cpt-noter-flow-core-speakers-audio-delete:p1:inst-delete-return
@@ -155,6 +121,51 @@ impl Core {
             freed_mb: ((bytes + MIB / 2) / MIB) as u32,
         })
         // @cpt-end:cpt-noter-flow-core-speakers-audio-delete:p1:inst-delete-return
+    }
+
+    /// Deletes one call's audio and records the deletion as a change that cannot be undone;
+    /// returns the bytes freed. A failed removal leaves the call as it was. Nightly retention
+    /// calls this for each call, so a stuck file does not stop the others.
+    // @cpt-state:cpt-noter-state-core-speakers-audio-availability:p1
+    pub(crate) fn remove_audio_of(
+        &self,
+        id: &str,
+        mut meta: noter_db::ChangeMeta,
+    ) -> Result<u64, CoreError> {
+        let _archive = crate::lock(&self.archive_audio_guard);
+        let call_id = CallId::new(id.to_owned());
+        // @cpt-begin:cpt-noter-flow-core-speakers-audio-delete:p1:inst-delete-lock
+        self.stop_playback_of(&call_id);
+        // @cpt-end:cpt-noter-flow-core-speakers-audio-delete:p1:inst-delete-lock
+        // @cpt-begin:cpt-noter-flow-core-speakers-audio-delete:p1:inst-delete-files
+        // @cpt-begin:cpt-noter-flow-core-speakers-audio-delete:p1:inst-delete-failure
+        let bytes = self.remove_audio_files(&call_id)?;
+        // @cpt-end:cpt-noter-flow-core-speakers-audio-delete:p1:inst-delete-failure
+        // @cpt-end:cpt-noter-flow-core-speakers-audio-delete:p1:inst-delete-files
+        // @cpt-begin:cpt-noter-flow-core-speakers-audio-delete:p1:inst-delete-log
+        // @cpt-begin:cpt-noter-state-core-speakers-audio-availability:p1:inst-st-delete
+        meta.undoable = false;
+        self.store().write(
+            Mutation {
+                entity_type: "call",
+                table: "calls",
+                id: id.to_owned(),
+                base_rev: None,
+                bump_rev: true,
+                values: vec![
+                    ("audio_deleted", json!(true)),
+                    ("audio_deleted_at", json!(self.deps.clock.now().0)),
+                    ("audio_retention_until", json!(null)),
+                ],
+            },
+            meta,
+        )?;
+        // @cpt-end:cpt-noter-state-core-speakers-audio-availability:p1:inst-st-delete
+        if let Some(call) = self.call_row(id)? {
+            self.emit_entity_changed(&EntityChanged::Call { call });
+        }
+        // @cpt-end:cpt-noter-flow-core-speakers-audio-delete:p1:inst-delete-log
+        Ok(bytes)
     }
 
     /// Removes the audio files of one call and returns the bytes they held. A file already gone

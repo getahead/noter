@@ -154,6 +154,7 @@ struct Inner {
     open: Mutex<HashMap<JobRunId, Entry>>,
     /// Bumped whenever a guard, power or a cancellation may have changed what workers may do.
     epoch: watch::Sender<u64>,
+    window: Mutex<Window>,
 }
 
 #[derive(Clone)]
@@ -187,18 +188,36 @@ fn held(def: &Def, subject: &Option<String>, battery: bool, guard: &CaptureGuard
     // @cpt-end:cpt-noter-algo-core-jobs-scheduler-admit:p1:inst-admit-call
 }
 
-/// Whether `ms` falls in the "HH-HH" hour window (UTC; a window may wrap midnight).
-// shortcut: UTC hours, not the user's time zone; upgrade with the maintenance jobs (M5).
+/// Whether `hour` is in `a..b` (a window may wrap midnight).
+fn hour_in(hour: i64, a: i64, b: i64) -> bool {
+    if a <= b {
+        (a..b).contains(&hour)
+    } else {
+        hour >= a || hour < b
+    }
+}
+
+/// A job's own "HH-HH" window (UTC); one that is malformed or absent is always open.
 fn in_window(schedule: &Option<String>, ms: i64) -> bool {
     let hour = (ms / HOUR_MS).rem_euclid(24);
     let Some((a, b)) = schedule.as_deref().and_then(|s| s.split_once('-')) else {
         return true;
     };
     match (a.parse::<i64>(), b.parse::<i64>()) {
-        (Ok(a), Ok(b)) if a <= b => (a..b).contains(&hour),
-        (Ok(a), Ok(b)) => hour >= a || hour < b,
+        (Ok(a), Ok(b)) => hour_in(hour, a, b),
         _ => true,
     }
+}
+
+/// Minutes east of UTC at an instant: the user's civil time for the nightly window.
+pub type UtcOffset = Arc<dyn Fn(i64) -> i64 + Send + Sync>;
+
+/// The nightly window of jobs without a window of their own (Settings › Maintenance), in the
+/// user's civil hours.
+struct Window {
+    start: i64,
+    end: i64,
+    offset: UtcOffset,
 }
 
 impl Scheduler {
@@ -208,6 +227,11 @@ impl Scheduler {
             handlers: Mutex::new(HashMap::new()),
             open: Mutex::new(HashMap::new()),
             epoch: watch::channel(0).0,
+            window: Mutex::new(Window {
+                start: 2,
+                end: 5,
+                offset: Arc::new(|_| 0),
+            }),
         }))
     }
 
@@ -240,6 +264,12 @@ impl Scheduler {
         });
         self.0.apply();
         Ok(())
+    }
+
+    /// The nightly window for jobs with none of their own: `start..end` hours of the user's
+    /// civil time (default 02:00-05:00), read through `offset`.
+    pub fn set_window(&self, start: i64, end: i64, offset: UtcOffset) {
+        *lock(&self.0.window) = Window { start, end, offset };
     }
 
     // @cpt-flow:cpt-noter-flow-core-jobs-scheduler-run:p1
@@ -280,7 +310,7 @@ impl Scheduler {
         let now = self.0.deps.clock.now().0;
         let def = self.0.define(req.kind)?;
         let own = req.trigger == Trigger::OnDemand || def.trigger == req.trigger;
-        let on_time = req.trigger != Trigger::NightlyWindow || in_window(&def.schedule, now);
+        let on_time = req.trigger != Trigger::NightlyWindow || self.0.in_nightly(&def, now);
         if !def.enabled || !own || !on_time {
             return Ok(None);
         }
@@ -384,7 +414,28 @@ impl Scheduler {
     }
 }
 
+/// How long after a nightly run the same job is not due again: once a night, and the model
+/// check once a week.
+fn nightly_gap(kind: JobKind) -> i64 {
+    match kind {
+        JobKind::ModelUpdate => 6 * 24 * HOUR_MS + 20 * HOUR_MS,
+        _ => 20 * HOUR_MS,
+    }
+}
+
 impl Inner {
+    /// Whether a nightly job may start at `ms`: its own window, else the Maintenance one.
+    fn in_nightly(&self, def: &rows::Def, ms: i64) -> bool {
+        if def.schedule.is_some() {
+            return in_window(&def.schedule, ms);
+        }
+        let w = lock(&self.window);
+        let hour = (ms + (w.offset)(ms) * 60_000)
+            .div_euclid(HOUR_MS)
+            .rem_euclid(24);
+        hour_in(hour, w.start, w.end)
+    }
+
     /// The job's settings row, created with its defaults if it is missing.
     fn define(&self, kind: JobKind) -> Result<Def, CoreError> {
         if let Some(def) = rows::defs(&self.deps.store)?
@@ -526,7 +577,7 @@ impl Inner {
             let gap = match def.trigger {
                 Trigger::Hourly => HOUR_MS,
                 // At most once a night: the window is a few hours wide.
-                Trigger::NightlyWindow if in_window(&def.schedule, now) => 20 * HOUR_MS,
+                Trigger::NightlyWindow if self.in_nightly(&def, now) => nightly_gap(def.kind),
                 Trigger::NightlyWindow => continue,
                 _ => 0,
             };
