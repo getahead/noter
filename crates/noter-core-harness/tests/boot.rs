@@ -3794,3 +3794,61 @@ async fn the_failed_run_scenarios_leave_a_failed_last_run_on_the_job() {
     );
     r.finish().await;
 }
+
+// X-4: the seeded proposals are decidable on the real core: accepting replays their rows on real
+// lines and items, and the term can be saved as an always-rule.
+#[tokio::test]
+async fn the_seeded_proposals_can_be_accepted_and_the_term_saved_as_a_rule() {
+    let mut r = start().await;
+    r.ok(
+        "main",
+        "harness.scenario",
+        json!({ "name": "activity-proposals" }),
+    )
+    .await;
+    let page = r
+        .ok("main", "proposals_list", json!({ "kinds": [], "page": {} }))
+        .await;
+    let of = |kind: &str| {
+        let rows = page["rows"].as_array().unwrap();
+        rows.iter().find(|p| p["kind"] == kind).unwrap().clone()
+    };
+    let close = of("close_item");
+    let accepted = r
+        .ok(
+            "main",
+            "proposal_decide",
+            json!({ "proposal_id": close["id"], "rev": close["rev"], "decision": "accept" }),
+        )
+        .await;
+    assert_eq!(accepted["status"], "applied", "{accepted}");
+    let item = r
+        .ok(
+            "main",
+            "item_get",
+            json!({ "item_id": close["target"]["id"] }),
+        )
+        .await;
+    assert_eq!(item["item"]["status"], "closed_by_evidence", "{item}");
+    let term = of("apply_term");
+    let rule = r
+        .ok(
+            "main",
+            "proposal_always_for_term",
+            json!({ "proposal_id": term["id"], "always": true }),
+        )
+        .await;
+    assert_eq!(
+        (rule["term"].as_str(), rule["always_apply"].as_bool()),
+        (Some("ostor"), Some(true)),
+        "{rule}"
+    );
+    let after = r
+        .ok("main", "proposals_list", json!({ "kinds": [], "page": {} }))
+        .await;
+    assert_eq!(
+        after["total"], 1,
+        "the two decided proposals are gone: {after}"
+    );
+    r.finish().await;
+}

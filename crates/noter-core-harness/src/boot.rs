@@ -295,6 +295,27 @@ fn failed_run(
 /// Three waiting proposals: the “ostor” term over 14 transcripts, a close item with Bitbucket and
 /// Jira evidence, and a close item whose target the user edited after the proposal.
 fn waiting_proposals(w: &mut FakeWorld) {
+    // The term proposal's 13 spans are real lines that still say “o-store”, and the two items it
+    // would close are open: accepting replays each row on its entity.
+    if let Some(t) = (w.transcripts.iter_mut()).find(|t| !t.live && !t.segments.is_empty()) {
+        let template = t.segments[0].clone();
+        let call = t.call_id.clone();
+        for n in 1..14u32 {
+            let mut s = template.clone();
+            s.id = SegmentId(seed::term_span_id("ostor", n));
+            s.call_id = call.clone();
+            s.t0_ms = OffsetMs(1_200_000 + n * 10_000);
+            s.t1_ms = OffsetMs(1_200_000 + n * 10_000 + 8_000);
+            s.text = seed::term_span_before("ostor", n);
+            t.segments.push(s);
+        }
+    }
+    for item in w.items.iter_mut() {
+        if matches!(item.id.as_str(), "itm_virt" | "itm_token") {
+            item.status = ItemStatus::Open;
+            (item.handoff, item.closed_by, item.done_at) = (None, None, None);
+        }
+    }
     let at = |ms: i64| TimestampMs(w.now.0 + ms);
     let item = |id: &str, label: &str| EntityRef {
         kind: EntityKind::Item,
@@ -450,6 +471,11 @@ fn shaman_change(
 /// Puts the fixture world (a live call recording) in a state the native UI tests start from,
 /// with its times counted from `now`.
 pub fn scenario(name: &str, now: TimestampMs, w: &mut FakeWorld) -> Result<(), String> {
+    // The M5 story data is dated from the core's own clock (the wall clock unless a test fixes it),
+    // so its today scope finds it.
+    if name.starts_with("activity-") {
+        w.now = now;
+    }
     let idle = CaptureState {
         phase: CapturePhase::Idle,
         call_id: None,
@@ -1119,7 +1145,8 @@ impl Harness {
         let name = args["name"].as_str().unwrap_or_default();
         let mut w: FakeWorld =
             serde_json::from_value(self.world_get().await?).map_err(crate::internal)?;
-        scenario(name, w.now, &mut w).map_err(|e| CoreError::new(ErrorCode::InvalidInput, e))?;
+        scenario(name, self.clock.now(), &mut w)
+            .map_err(|e| CoreError::new(ErrorCode::InvalidInput, e))?;
         self.world_set(json!({ "world": w })).await
     }
 

@@ -733,6 +733,19 @@ pub(super) fn job_run_row(r: &Value) -> noter_db::Insert {
     }
 }
 
+/// The lines of a term proposal: each one still says “o-store” and would say the term.
+pub(super) fn term_span_id(term: &str, n: u32) -> String {
+    format!("seg_{term}_{n:02}")
+}
+
+pub(super) fn term_span_before(term: &str, n: u32) -> String {
+    format!("The {term} cluster restarted in span {n}, o-store said.")
+}
+
+pub(super) fn term_span_after(term: &str, n: u32) -> String {
+    format!("The {term} cluster restarted in span {n}, {term} said.")
+}
+
 /// A proposal of the world as the rows the core reads it from: `count` `proposed` change rows of
 /// one batch (the first carries the proposal's id and evidence), and the evidence rows.
 pub(super) fn proposal_rows(p: &Value) -> Vec<noter_db::Insert> {
@@ -761,12 +774,45 @@ pub(super) fn proposal_rows(p: &Value) -> Vec<noter_db::Insert> {
             ],
         });
     }
+    let label = p["target"]["label"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    let term = p["kind"] == "apply_term";
     for n in 0..count {
         let id = if n == 0 {
             p["id"].clone()
         } else {
             json!(format!("{}_{n}", p["id"].as_str().unwrap_or_default()))
         };
+        // What accepting replays: a term proposal is the term row (nothing to change) and one
+        // line per span, any other is the target's status.
+        let (entity_type, entity_id, field, before, after) = if !term {
+            (
+                p["target"]["kind"].clone(),
+                p["target"]["id"].clone(),
+                "status".to_string(),
+                "open".to_string(),
+                "closed_by_evidence".to_string(),
+            )
+        } else if n == 0 {
+            (
+                p["target"]["kind"].clone(),
+                p["target"]["id"].clone(),
+                "term".to_string(),
+                label.clone(),
+                label.clone(),
+            )
+        } else {
+            (
+                json!("segment"),
+                json!(term_span_id(&label, n as u32)),
+                "text".to_string(),
+                term_span_before(&label, n as u32),
+                term_span_after(&label, n as u32),
+            )
+        };
+
         let evidence = if n == 0 {
             json!(evidence_ids)
         } else {
@@ -778,8 +824,11 @@ pub(super) fn proposal_rows(p: &Value) -> Vec<noter_db::Insert> {
                 ("id", id),
                 ("ts", p["created_at"].clone()),
                 ("actor", json!("job:job_evidence")),
-                ("entity_type", p["target"]["kind"].clone()),
-                ("entity_id", p["target"]["id"].clone()),
+                ("entity_type", entity_type),
+                ("entity_id", entity_id),
+                ("field", json!(field)),
+                ("before", json!(before)),
+                ("after", json!(after)),
                 ("summary", p["title"].clone()),
                 ("reason", p["reason"].clone()),
                 ("evidence_ids", json!(evidence.to_string())),
