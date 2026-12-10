@@ -1,6 +1,6 @@
 // proposal-row (full variant, prototype C.proposalRow): a waiting proposal with its details, decisions and outcome.
 // Return opens it; A, R and T act on it while it has focus. The core owns the decision; the row only shows its state.
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { ProposalRow as Proposal } from "../../core/bindings";
 import { t } from "../../i18n/format";
 import { DiffView } from "../../ui/diff/DiffView";
@@ -34,11 +34,14 @@ export function ProposalRow(p: ProposalRowProps) {
   const [held, setHeld] = useState(false);
   const decided = state.phase === "ACCEPTED" || state.phase === "REJECTED";
   // @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-outcome
+  // the handler is a new function each render: a ref keeps a re-render from restarting the 10 s
+  const log = useRef(p.onLog);
+  log.current = p.onLog;
   useEffect(() => {
     if (!decided || held) return;
-    const id = setTimeout(p.onLog, OUTCOME_MS);
+    const id = setTimeout(() => log.current(), OUTCOME_MS);
     return () => clearTimeout(id);
-  }, [decided, held, p.onLog]);
+  }, [decided, held]);
   // @cpt-end:cpt-noter-flow-ui-activity-decide:p6:inst-outcome
 
   const onKey = (e: KeyboardEvent) => {
