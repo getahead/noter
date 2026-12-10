@@ -81,6 +81,12 @@ def diff_fingerprint(diff: str) -> str:
     return hashlib.sha256("\n".join(lines).encode()).hexdigest()
 
 
+def review_is_stale(reviewed: str, live: str) -> bool:
+    """True when the PR's changes moved since the review. With no live diff (GitHub serves none
+    over 300 files) only the head commit counts, the same rule evaluate() applies."""
+    return bool(live) and diff_fingerprint(reviewed) != diff_fingerprint(live)
+
+
 def marker(head: str, verdict: str, diff: str = "") -> str:
     fp = f"\n<!-- noter-self-review-diff {diff_fingerprint(diff)} -->" if diff else ""
     return f"<!-- noter-self-review head={head} verdict={verdict} -->{fp}"
@@ -209,7 +215,8 @@ def publish(pr_arg: str | None, auto_merge: bool) -> int:
             print(f"No review yet: run /cf-sdlc-pr-review {n} (it writes .prs/{n}/review.md).", file=sys.stderr)
             return 2
         reviewed = diff_path.read_text(encoding="utf-8")
-        if diff_fingerprint(reviewed) != diff_fingerprint(_run(["gh", "pr", "diff", str(n)])):
+        repo = _repo()
+        if review_is_stale(reviewed, _pr_diff(repo, n)):
             print(f"The review covers an older diff of PR #{n}. Review it again: /cf-sdlc-pr-review {n}.", file=sys.stderr)
             return 2
         if review_path.stat().st_mtime < diff_path.stat().st_mtime:
@@ -220,7 +227,6 @@ def publish(pr_arg: str | None, auto_merge: bool) -> int:
         if verdict is None:
             print(f".prs/{n}/review.md has no '## Verdict: APPROVE | REQUEST CHANGES | COMMENT' line (PR-CODE-REVIEW-TEMPLATE).", file=sys.stderr)
             return 2
-        repo = _repo()
         me = _gh_text("api", "user", "-q", ".login")
         body = json.dumps({"body": comment_body(review_md, head, verdict, reviewed)})
         mine = [c for c in _issue_comments(repo, n) if c["user"]["login"] == me and MARKER_RE.search(c.get("body") or "")]
