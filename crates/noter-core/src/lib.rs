@@ -84,7 +84,7 @@ pub use cards::{
     Admission, CardOutcomeRow, CardShownHook, DropReason, OutcomeScope, TickCandidate, TickInfo,
     USED_MATCH,
 };
-pub use evidence::{CloseOutcome, Completion, Fact, RunMeta, Skip};
+pub use evidence::{CloseOutcome, Completion, Fact, RunMeta, Skip, Utterance};
 pub use evidence_job::{CliTools, EvidenceTool, EvidenceTools, ToolError, ToolFuture, ToolInfo};
 pub use first_run::{
     detection, BoxFuture, BundleFile, BundleSpec, CalendarAttendee, CalendarEvent, ChunkSink,
