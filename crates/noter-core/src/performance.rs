@@ -453,6 +453,7 @@ fn observations(
     rows.collect()
 }
 
+// @cpt-dod:cpt-noter-dod-core-metrics-performance-read:p1
 impl Core {
     /// The calls a filter selects: Last Call is the latest matching call; 7 and 30 days count back
     /// from the injected clock.
