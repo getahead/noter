@@ -43,4 +43,8 @@ describe("searchWords (the toolbar field follows a search route)", () => {
     expect(searchWords({ section: "library", key: "root" })).toBeNull();
     expect(searchWords({ section: "ask", key: "search:x" })).toBeNull();
   });
+  it("a performance nav target with a call id lands on that call's page", () => {
+    expect(navRoute({ type: "performance", call_id: "c1" })).toEqual({ section: "performance", key: "call:c1" });
+    expect(navRoute({ type: "performance" })).toEqual({ section: "performance", key: "root" });
+  });
 });
