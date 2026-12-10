@@ -161,6 +161,19 @@ fn cause(stage: &str) -> BottleneckCause {
     }
 }
 
+/// The cause in the UI's words (`perf.cause.*` in `en.ts`), so the brief and the screen agree.
+fn cause_text(c: BottleneckCause) -> &'static str {
+    match c {
+        BottleneckCause::SlowSignals => "Signals above budget",
+        BottleneckCause::SlowRetrieval => "Retrieval above budget",
+        BottleneckCause::SlowFirstToken => "Claude first token after session reset",
+        BottleneckCause::SlowFullCard => "Full card streaming above budget",
+        BottleneckCause::SlowMerge => "Merge across agents above budget",
+        BottleneckCause::SlowConfirmedText => "Confirmed text above budget",
+        BottleneckCause::Other => "Cause not classified",
+    }
+}
+
 fn tile_of(stage: &str) -> &'static str {
     if stage == "confirmed_text" {
         "confirmed_lag"
@@ -925,6 +938,9 @@ fn brief_markdown(args: &BriefArgs, o: &PerfOverview) -> String {
                 b.near,
                 if calls.is_empty() { "none".into() } else { calls.join(", ") }
             ));
+            if let Some(c) = b.cause {
+                md.push_str(&format!("- Cause: {}\n", cause_text(c)));
+            }
             md.push_str(&format!(
                 "- Proposed change (not a measured result): reduce time in {} so the p95 reaches the target.\n",
                 b.stage
@@ -945,8 +961,11 @@ fn brief_markdown(args: &BriefArgs, o: &PerfOverview) -> String {
         .filter(|b| !b.metrics.iter().any(|m| judged.contains(&m.as_str())))
     {
         off = true;
+        let cause = b
+            .cause
+            .map_or(String::new(), |c| format!("- Cause: {}\n", cause_text(c)));
         md.push_str(&format!(
-            "## Stage {} ({})\n\n- Over budget {} time(s), near {}.\n- Proposed change (not a measured result): reduce time in {}.\n\n",
+            "## Stage {} ({})\n\n- Over budget {} time(s), near {}.\n{cause}- Proposed change (not a measured result): reduce time in {}.\n\n",
             b.stage, b.component, b.over, b.near, b.stage
         ));
     }
@@ -1004,3 +1023,13 @@ pub(crate) fn register(core: &Arc<Core>) {
 
 #[allow(dead_code)]
 fn _ctx(_: &CommandCtx) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unclassified_cause_says_so() {
+        assert_eq!(cause_text(BottleneckCause::Other), "Cause not classified");
+    }
+}

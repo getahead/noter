@@ -759,3 +759,77 @@ async fn the_brief_prints_seconds_with_one_decimal_as_the_tile_does() {
         .unwrap();
     assert!(md.contains("actual p95: 9.8 s"), "{md}");
 }
+
+#[tokio::test(start_paused = true)]
+async fn the_brief_names_the_cause_of_each_bottleneck_in_the_ui_words() {
+    let r = rig();
+    r.call("call_a", NOW - DAY);
+    r.metric(
+        "call_a",
+        NOW - DAY,
+        "tick_stage",
+        "first_token",
+        4_400.0,
+        Some("tick_1"),
+    );
+    r.metric(
+        "call_a",
+        NOW - DAY,
+        "tick_stage",
+        "signals",
+        900.0,
+        Some("tick_1"),
+    );
+    let args = BriefArgs {
+        period: PerfPeriod::Days7,
+        call_type: None,
+        action: BriefAction::Preview,
+    };
+    let md = r
+        .core
+        .perf_brief(&main_window(), args)
+        .await
+        .unwrap()
+        .markdown
+        .unwrap();
+    assert!(
+        md.contains("- Cause: Claude first token after session reset\n- Proposed change"),
+        "{md}"
+    );
+    assert!(
+        md.contains("- Cause: Signals above budget\n- Proposed change"),
+        "{md}"
+    );
+    // The other four measured stages read in the UI's words too.
+    let r = rig();
+    r.call("call_b", NOW - DAY);
+    for (stage, ms) in [
+        ("retrieval", 300.0),
+        ("validation", 2_000.0),
+        ("merge", 500.0),
+    ] {
+        r.metric("call_b", NOW - DAY, "tick_stage", stage, ms, Some("tick_1"));
+    }
+    // Confirmed text is a lag row, not a tick stage.
+    r.metric("call_b", NOW - DAY, "lag", "confirmed", 5_000.0, None);
+    let args = BriefArgs {
+        period: PerfPeriod::Days7,
+        call_type: None,
+        action: BriefAction::Preview,
+    };
+    let md = r
+        .core
+        .perf_brief(&main_window(), args)
+        .await
+        .unwrap()
+        .markdown
+        .unwrap();
+    for cause in [
+        "Retrieval above budget",
+        "Full card streaming above budget",
+        "Merge across agents above budget",
+        "Confirmed text above budget",
+    ] {
+        assert!(md.contains(&format!("- Cause: {cause}\n")), "{md}");
+    }
+}
