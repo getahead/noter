@@ -2522,7 +2522,9 @@ call_id?: CallId | null;
  *  Repositories opened from the brief sheet's **Add Mapping…**: the project key or component
  *  to prefill in the Add Mapping dialog (`HandoffPreview.unmapped_key`).
  */
-unmapped_key?: string | null } | { type: "first_run"; step?: SetupStep | null } | 
+unmapped_key?: string | null; 
+/**  Knowledge Sources opened from a failed sync row of Activity: the pane selects this source. */
+source_id?: SourceId | null } | { type: "first_run"; step?: SetupStep | null } | 
 /**  The **Delete Old Audio…** sheet over the main window's current page (D-17). */
 { type: "delete_old_audio" } | 
 /**

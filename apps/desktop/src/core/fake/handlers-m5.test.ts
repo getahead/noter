@@ -522,4 +522,14 @@ describe("fake core Settings navigation", () => {
 
     expect(heard).toEqual([{ type: "settings", pane: "repositories", unmapped_key: "Noter" }]);
   });
+
+  it("passes the failed source to select with the Settings target", async () => {
+    const fake = core();
+    const heard: unknown[] = [];
+    await fake.listen("nav:request", (p) => void heard.push(p));
+
+    await fake.invoke("window_navigate", { target: { type: "settings", pane: "knowledge_sources", source_id: "src_1" } });
+
+    expect(heard).toEqual([{ type: "settings", pane: "knowledge_sources", source_id: "src_1" }]);
+  });
 });

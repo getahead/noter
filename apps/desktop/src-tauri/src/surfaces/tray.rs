@@ -119,6 +119,7 @@ pub fn tray_command(
             pane: SettingsPane::General,
             call_id: None,
             unmapped_key: None,
+            source_id: None,
         })),
         // @cpt-end:cpt-noter-flow-ui-menu-bar-start:p1:inst-case-navigate
         TrayAction::QuitNoter => return None,
