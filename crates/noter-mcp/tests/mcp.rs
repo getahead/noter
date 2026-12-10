@@ -1167,12 +1167,47 @@ async fn a_staged_correction_is_listed_accepted_into_the_segment_and_undone() {
         (outcome.status, outcome.applied),
         (ChangeStatus::Applied, 1)
     );
+    // The keyword index's shadow follows the text, as a term fix keeps it.
     assert_eq!(
-        rig.sql("SELECT text FROM segments WHERE id = 'seg_1'"),
-        [json!({ "text": "We will ship the importer on Monday." })]
+        rig.sql("SELECT text, text_norm FROM segments WHERE id = 'seg_1'"),
+        [json!({ "text": "We will ship the importer on Monday.",
+                 "text_norm": "we will ship the importer on monday." })]
     );
     let waiting = rig.core.proposals_list(&ctx, list(vec![])).await.unwrap();
     assert_eq!(waiting.total, Some(0));
+    // History shows the applied correction with its inline before and after.
+    let history = rig
+        .core
+        .history_list(
+            &ctx,
+            HistoryListArgs {
+                target: HistoryTarget::All,
+                actor: ActorFilter::All,
+                job_id: None,
+                from: None,
+                to: None,
+                batch_id: None,
+                proposal_decisions: false,
+                page: PageRequest {
+                    cursor: None,
+                    limit: None,
+                },
+            },
+        )
+        .await
+        .unwrap();
+    let applied = history
+        .rows
+        .iter()
+        .find(|r| r.id.as_str() == reference)
+        .expect("the applied correction is in History");
+    assert_eq!(
+        (applied.before.as_deref(), applied.after.as_deref()),
+        (
+            Some("We will ship the importer."),
+            Some("We will ship the importer on Monday.")
+        )
+    );
 
     // Undoing the Accepted decision row reverts the segment.
     let decision = rig.sql(
@@ -1193,8 +1228,10 @@ async fn a_staged_correction_is_listed_accepted_into_the_segment_and_undone() {
         .unwrap();
     assert_eq!(undone.undone, 1);
     assert_eq!(
-        rig.sql("SELECT text FROM segments WHERE id = 'seg_1'"),
-        [json!({ "text": "We will ship the importer." })]
+        rig.sql("SELECT text, text_norm FROM segments WHERE id = 'seg_1'"),
+        [
+            json!({ "text": "We will ship the importer.", "text_norm": "we will ship the importer." })
+        ]
     );
 }
 

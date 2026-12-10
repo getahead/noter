@@ -805,12 +805,12 @@ impl Core {
             )
         };
         let (entity_id, before) = (a.entity_id.clone(), a.before.clone());
-        let logged = Logged {
+        let mut logged = Logged {
             entity_type: entity,
             entity_id: entity_id.clone(),
             field: Some(column.to_owned()),
             before: Some(before.clone()),
-            after: Some(after),
+            after: Some(after.clone()),
             delta: None,
         };
         // @cpt-begin:cpt-noter-algo-core-mcp-stage-write:p1:inst-staging-recheck
@@ -831,7 +831,24 @@ impl Core {
                 Some(now) if now.as_deref() != Some(before.as_str()) => {
                     Err(CoreError::new(ErrorCode::Conflict, "changed since"))
                 }
-                Some(_) => Ok(((), vec![logged])),
+                Some(_) => {
+                    // A segment's keyword shadow moves with its text, as a term fix moves it:
+                    // accepting replays both columns, undoing restores both.
+                    if table == "segments" {
+                        let norm: String = tx
+                            .query_row(
+                                "SELECT text_norm FROM segments WHERE id = ?1",
+                                [&entity_id],
+                                |r| r.get(0),
+                            )
+                            .map_err(internal)?;
+                        logged.delta = Some(json!({
+                            "text": [before, after],
+                            "text_norm": [norm, crate::transcript::shadow(&after)],
+                        }));
+                    }
+                    Ok(((), vec![logged]))
+                }
             }
         });
         // @cpt-end:cpt-noter-algo-core-mcp-stage-write:p1:inst-staging-commit
