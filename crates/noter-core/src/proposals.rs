@@ -624,12 +624,17 @@ impl Core {
                     if e.code != ErrorCode::Conflict || e.detail.is_some() {
                         return e;
                     }
-                    // A target that is gone is not a later edit: nothing can apply.
+                    // @cpt-begin:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-valid
+                    // A target that is gone is not a later edit: the change cannot be applied.
                     let target = row.target.clone();
                     match self.store().read(move |c| target_gone(c, &target)) {
-                        Ok(true) => CoreError::new(ErrorCode::NotFound, "the proposal's target"),
+                        Ok(true) => CoreError::new(
+                            ErrorCode::ProposalNotApplicable,
+                            "the proposal's target no longer exists",
+                        ),
                         _ => conflict(row.rev),
                     }
+                    // @cpt-end:cpt-noter-algo-core-evidence-proposals-apply:p1:inst-apply-valid
                 })?;
             if let Err(e) =
                 self.publish_reversed(&reversed.touched, &reversed.agent_skills, item_calls)

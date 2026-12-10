@@ -757,7 +757,8 @@ async fn a_correction_is_listed_and_counted_accepts_into_its_field_and_undoes() 
 }
 
 #[tokio::test]
-async fn a_correction_whose_field_moved_is_a_conflict_and_one_whose_target_is_gone_is_not_found() {
+async fn a_correction_whose_field_moved_is_a_conflict_and_one_whose_target_is_gone_is_not_applicable(
+) {
     let dir = tempfile::tempdir().unwrap();
     let (core, _) = open(dir.path());
     seed(&core);
@@ -786,7 +787,8 @@ async fn a_correction_whose_field_moved_is_a_conflict_and_one_whose_target_is_go
     let err = decide(&core, "chg_gone", rev.0, ProposalDecision::Accept)
         .await
         .unwrap_err();
-    assert_eq!(err.code, ErrorCode::NotFound);
+    // The change cannot be applied (`inst-apply-valid`).
+    assert_eq!(err.code, ErrorCode::ProposalNotApplicable);
     assert_eq!(status(&statuses(&core), "chg_gone"), "proposed");
 }
 
