@@ -115,6 +115,13 @@ export function ActivityPage({ filter, setFilter }: { filter: ActivityFilter; se
     void runUndo(bridge);
   };
   // @cpt-end:cpt-noter-flow-ui-activity-decide:p6:inst-undo
+  // @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-log-outcome
+  // after an outcome expires the log shows its decision once, as Accepted: … or Rejected: …
+  const leadOf = (row: Change) => {
+    const logged = row.batch_id ? Object.values(rows).find((r) => r.phase === "LOGGED" && r.batch_id === row.batch_id) : undefined;
+    return logged ? t(logged.op === "reject" ? "activity.rejected" : "activity.accepted") : undefined;
+  };
+  // @cpt-end:cpt-noter-flow-ui-activity-decide:p6:inst-log-outcome
   const renderProposal = (row: Proposal, tabIndex: number): ReactNode => {
     const state = rows[row.id] ?? INITIAL;
     return (
@@ -154,6 +161,7 @@ export function ActivityPage({ filter, setFilter }: { filter: ActivityFilter; se
       filter={filter}
       exported={exported}
       saved={saved}
+      lead={leadOf}
       renderProposal={renderProposal}
       busyTarget={strip?.phase === "WORKING" ? strip.target : null}
       onFilter={(f) => setFilter(f as ActivityFilter)}
@@ -175,6 +183,8 @@ export interface ActivityViewProps {
   exported: string | null;
   /** The term whose glossary rule was just saved. */
   saved?: string | null;
+  /** "Accepted" or "Rejected" for a log row the user just decided here. */
+  lead?: (row: Change) => string | undefined;
   renderProposal: (row: Proposal, tabIndex: number) => ReactNode;
   busyTarget: Parameters<typeof sameTarget>[0] | null;
   onFilter: (f: string) => void;
@@ -236,7 +246,7 @@ export function ActivityView(p: ActivityViewProps) {
               <h3 className="pc-hist__day">{g.day}</h3>
               <ul className="pc-hist__list">
                 {g.rows.map((r, i) => (
-                  <ChangeRow key={r.id} row={r} prefs={prefs} tabIndex={gi === 0 && i === 0 && !sections.failures.length && !sections.proposals.length ? 0 : -1} busy={p.busyTarget !== null && sameTarget(p.busyTarget, undoTarget(r))} onReverse={p.onReverse} />
+                  <ChangeRow key={r.id} row={r} prefs={prefs} tabIndex={gi === 0 && i === 0 && !sections.failures.length && !sections.proposals.length ? 0 : -1} busy={p.busyTarget !== null && sameTarget(p.busyTarget, undoTarget(r))} lead={p.lead?.(r)} onReverse={p.onReverse} />
                 ))}
               </ul>
             </div>

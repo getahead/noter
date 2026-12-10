@@ -16,10 +16,12 @@ export interface ChangeRowProps {
   busy: boolean;
   onReverse: (row: Change, mode: "undo" | "redo") => void;
   tabIndex?: number;
+  /** A decision made on this page: "Accepted" reads before the summary (Activity only). */
+  lead?: string;
 }
 
 // @cpt-component:cpt-noter-component-ui-change-row:p1
-export function ChangeRow({ row, prefs, busy, onReverse, tabIndex = -1 }: ChangeRowProps) {
+export function ChangeRow({ row, prefs, busy, onReverse, tabIndex = -1, lead }: ChangeRowProps) {
   // @cpt-begin:cpt-noter-flow-ui-history-undo-read:p1:inst-diff
   const [diff, setDiff] = useState(false);
   // @cpt-end:cpt-noter-flow-ui-history-undo-read:p1:inst-diff
@@ -49,7 +51,7 @@ export function ChangeRow({ row, prefs, busy, onReverse, tabIndex = -1 }: Change
       <div className="pc-chg__main">
         <div className="pc-chg__line">
           <span className="pc-chg__actor">{actorLabel(row)}</span>
-          <span className="pc-chg__what">{row.summary}</span>
+          <span className="pc-chg__what">{lead && !row.summary.startsWith(lead) ? `${lead}: ${row.summary}` : row.summary}</span>
           {/* @cpt-begin:cpt-noter-flow-ui-history-undo-read:p1:inst-batch */}
           {row.batch_size > 1 && <Badge text={t("history.batch", { count: row.batch_size })} kind="kind" tone="neutral" />}
           {/* @cpt-end:cpt-noter-flow-ui-history-undo-read:p1:inst-batch */}

@@ -42,6 +42,13 @@ describe("ActivityView (cpt-noter-flow-ui-activity-browse)", () => {
     expect(html({ saved: "ostor" })).toContain("Saved the glossary rule for “ostor”");
     expect(html({ state: "FILTERED_EMPTY", sections: { failures: [], proposals: [], changes: [] }, filter: "models" })).toContain("No model changes in this period.");
   });
+  it("a decision made here reads Accepted: or Rejected: in the log row, once and without doubling the core's own words", () => {
+    const decided = { ...change, batch_id: "bat_1", summary: "Apply term “ostor”" } as ChangeRow;
+    const lead = (r: ChangeRow) => (r.batch_id === "bat_1" ? "Accepted" : undefined);
+    expect(html({ sections: { failures: [], proposals: [], changes: [decided] }, lead })).toContain("Accepted: Apply term “ostor”");
+    expect(html({ sections: { failures: [], proposals: [], changes: [{ ...decided, summary: "Accepted 3 items" }] }, lead })).not.toContain("Accepted: Accepted");
+    expect(html({ sections: { failures: [], proposals: [], changes: [change] }, lead })).not.toContain("Accepted:");
+  });
   it("empty, filtered and loading states each have their own text", () => {
     const none = { failures: [], proposals: [], changes: [] };
     expect(html({ state: "EMPTY", sections: none })).toContain("Nothing has changed yet");
