@@ -4031,3 +4031,43 @@ async fn the_job_held_scenario_accepts_a_backup_run_that_waits_until_it_is_cance
     assert_eq!(backup["last_run"]["status"], "cancelled", "{backup}");
     r.finish().await;
 }
+
+// X-4: the item closed by mistake. `activity-batch-37-edited` also has the 10k-row item closed by
+// the evidence job (PR #448 merged on 14 Oct): the item reads closed, History lists the closure
+// under the job, and Reopen puts it back.
+#[tokio::test]
+async fn the_edited_batch_scenario_has_the_10k_row_item_closed_by_pr_448_and_it_reopens() {
+    let mut r = start().await;
+    r.ok(
+        "main",
+        "harness.scenario",
+        json!({ "name": "activity-batch-37-edited" }),
+    )
+    .await;
+    let detail = r
+        .ok("main", "item_get", json!({ "item_id": "itm_virt" }))
+        .await;
+    let item = &detail["item"];
+    assert_eq!(item["status"], "closed_by_evidence", "{item}");
+    // shortcut: the core does not fill `closed_by` yet (items.rs), so the closing evidence is
+    // seeded (evidence row and `closed_by_evidence_id`) but cannot be read back here.
+    let closure = detail["history"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["actor"]["type"] == "job" && c["after"] == "closed_by_evidence");
+    assert!(
+        closure.is_some(),
+        "the job's closure is in the item's history: {detail}"
+    );
+    let rev = item["rev"].clone();
+    let reopened = r
+        .ok(
+            "main",
+            "item_reopen",
+            json!({ "item_id": "itm_virt", "rev": rev }),
+        )
+        .await;
+    assert_eq!(reopened["item"]["status"], "open", "{reopened}");
+    r.finish().await;
+}
