@@ -3825,7 +3825,12 @@ async fn the_seeded_proposals_can_be_accepted_and_the_term_saved_as_a_rule() {
         let rows = page["rows"].as_array().unwrap();
         rows.iter().find(|p| p["kind"] == kind).unwrap().clone()
     };
-    let close = of("close_item");
+    let rows = page["rows"].as_array().unwrap();
+    let close = rows
+        .iter()
+        .find(|p| p["kind"] == "close_item" && p["target"]["id"] == "itm_virt")
+        .unwrap()
+        .clone();
     let accepted = r
         .ok(
             "main",
@@ -3842,6 +3847,8 @@ async fn the_seeded_proposals_can_be_accepted_and_the_term_saved_as_a_rule() {
         )
         .await;
     assert_eq!(item["item"]["status"], "closed_by_evidence", "{item}");
+    // The acceptance carries the evidence that closed it (the inspector's "Closed: …" line).
+    assert!(item["item"]["closed_by"]["summary"].is_string(), "{item}");
     let term = of("apply_term");
     let rule = r
         .ok(
@@ -4323,5 +4330,52 @@ async fn a_scripted_merge_is_what_the_next_evidence_run_closes_the_linked_item_o
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert_eq!(item["item"]["status"], "closed_by_evidence", "{item}");
+    r.finish().await;
+}
+
+// X-4: the replay item was marked done after its close proposal was staged: accepting the proposal
+// is a conflict, nothing is written, and dismissing keeps the item's later text.
+#[tokio::test]
+async fn the_stale_replay_proposal_conflicts_on_accept_and_dismiss_keeps_the_later_text() {
+    let mut r = start().await;
+    r.ok(
+        "main",
+        "harness.scenario",
+        json!({ "name": "activity-proposals" }),
+    )
+    .await;
+    let page = r
+        .ok("main", "proposals_list", json!({ "kinds": [], "page": {} }))
+        .await;
+    assert_eq!(page["total"], 3, "{page}");
+    let rows = page["rows"].as_array().unwrap();
+    let stale = rows
+        .iter()
+        .find(|p| p["target"]["id"] == "itm_replay")
+        .unwrap()
+        .clone();
+    let item = r
+        .ok("main", "item_get", json!({ "item_id": "itm_replay" }))
+        .await;
+    let later = item["item"]["text"].clone();
+    let (answer, _) = r
+        .call(
+            "main",
+            "proposal_decide",
+            json!({ "proposal_id": stale["id"], "rev": stale["rev"], "decision": "accept" }),
+        )
+        .await;
+    assert_eq!(answer["error"]["code"], "conflict", "{answer}");
+    r.ok(
+        "main",
+        "proposal_decide",
+        json!({ "proposal_id": stale["id"], "rev": stale["rev"], "decision": "dismiss" }),
+    )
+    .await;
+    let after = r
+        .ok("main", "item_get", json!({ "item_id": "itm_replay" }))
+        .await;
+    assert_eq!(after["item"]["text"], later);
+    assert_eq!(after["item"]["status"], item["item"]["status"]);
     r.finish().await;
 }
