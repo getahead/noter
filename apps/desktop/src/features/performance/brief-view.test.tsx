@@ -1,9 +1,12 @@
+import type { ReactNode } from "react";
 import { renderToString } from "react-dom/server";
+import { vi } from "vitest";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import type { Bridge } from "../../app/bridge/bridge";
 import { BridgeProvider } from "../../app/bridge/context";
 import * as brief from "./brief-actions";
+import { find } from "../../ui/testing";
 import { BriefSheet } from "./BriefSheet";
 
 const render = (patch: Partial<brief.BriefState>) => {
@@ -39,5 +42,32 @@ describe("Export Improvement Brief sheet (cpt-noter-flow-ui-performance-brief)",
     const html = render({ phase: "PREPARING" });
     expect(html).not.toContain("<pre");
     expect(html).toContain('aria-busy="true"');
+  });
+  it("its buttons run Cancel, Copy, Save, Open in and Add Mapping", async () => {
+    const perfBrief = vi.fn(async () => ({ status: "ok", data: { path: "", markdown: "# Brief" } }));
+    const bridge = { act: (_k: string, _c: string, run: () => unknown) => run(), core: { perfBrief, reposList: async () => ({ status: "ok", data: { mappings: [] } }) } } as unknown as Bridge;
+    const draw = (patch: Partial<brief.BriefState>, onAddMapping?: () => void) => {
+      brief.resetBrief();
+      Object.assign(brief.briefState(), { open: true, ...patch });
+      let content: ReactNode;
+      const closed = vi.fn();
+      const Probe = () => ((content = BriefSheet({ bridge, close: closed, onAddMapping })), null);
+      renderToString(<BridgeProvider value={bridge}><Probe /></BridgeProvider>);
+      return { content, closed };
+    };
+    const press = (content: ReactNode, label: string) => (find(content, (p) => p.label === label).props.onAction as () => void)();
+    const { content, closed } = draw(ready);
+    press(content, "Copy as Prompt"); // no clipboard in the test host: a failed copy, kept as FAILED
+    await vi.waitFor(() => expect(brief.briefState().failed).toBe("copy"));
+    press(content, "Save as Markdown…");
+    await vi.waitFor(() => expect(perfBrief).toHaveBeenCalledWith({ period: "days7", call_type: null, action: { type: "save_file" } }));
+    press(content, "Open in Codex");
+    await vi.waitFor(() => expect(perfBrief).toHaveBeenCalledWith({ period: "days7", call_type: null, action: { type: "open_in", target: "codex" } }));
+    press(draw(ready).content, "Cancel");
+    expect(brief.briefState().open).toBe(false);
+    const add = vi.fn();
+    press(draw({ ...ready, phase: "NO_MAPPING", mapped: false }, add).content, "Add Mapping…");
+    expect(add).toHaveBeenCalledOnce();
+    expect(closed).not.toHaveBeenCalled();
   });
 });

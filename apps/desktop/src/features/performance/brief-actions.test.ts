@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Bridge } from "../../app/bridge/bridge";
-import { briefState, closeBrief, copyBrief, endCopied, refreshMapping, openBrief, openIn, resetBrief, saveBrief } from "./brief-actions";
+import { briefState, closeBrief, copiedTimer, copyAndAnnounce, copyBrief, endCopied, exportBrief, mappingWatch, openMappingSettings, refreshMapping, openBrief, openIn, resetBrief, saveBrief } from "./brief-actions";
 
 const scope = { period: "days7" as const, callType: null };
 const ok = (data: unknown) => ({ status: "ok", data });
@@ -91,5 +91,64 @@ describe("improvement brief store (cpt-noter-state-ui-performance-brief)", () =>
     late.resolve(ok({ path: "", markdown: "# late" }));
     await p;
     expect(briefState()).toMatchObject({ open: false, markdown: null });
+  });
+  it("Copied lasts 2 s and the cleanup cancels it", async () => {
+    vi.useFakeTimers();
+    try {
+      await openBrief(bridgeOf(preview), scope);
+      await copyBrief(async () => {});
+      const stop = copiedTimer("COPIED")!;
+      vi.advanceTimersByTime(1999);
+      expect(briefState().phase).toBe("COPIED");
+      vi.advanceTimersByTime(1);
+      expect(briefState().phase).toBe("READY");
+      await copyBrief(async () => {});
+      copiedTimer("COPIED")!();
+      stop();
+      vi.advanceTimersByTime(5000);
+      expect(briefState().phase).toBe("COPIED");
+      expect(copiedTimer("READY")).toBeUndefined();
+    } finally { vi.useRealTimers(); }
+  });
+  it("rereads the mapping on focus, and every second only while waiting for one", async () => {
+    vi.useFakeTimers();
+    try {
+      const reposList = vi.fn(async () => ok({ mappings: [] }));
+      const bridge = { act: (_k: string, _c: string, run: () => unknown) => run(), core: { perfBrief: preview, reposList } } as unknown as Bridge;
+      const target = new EventTarget();
+      const stop = mappingWatch(bridge, "NO_MAPPING", target);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(reposList).toHaveBeenCalledTimes(2);
+      target.dispatchEvent(new Event("focus"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reposList).toHaveBeenCalledTimes(3);
+      stop();
+      await vi.advanceTimersByTimeAsync(3000);
+      target.dispatchEvent(new Event("focus"));
+      expect(reposList).toHaveBeenCalledTimes(3);
+      mappingWatch(bridge, "READY", target)();
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(reposList).toHaveBeenCalledTimes(3);
+    } finally { vi.useRealTimers(); }
+  });
+  it("announces only after the copy succeeded", async () => {
+    await openBrief(bridgeOf(preview), scope);
+    const said = vi.fn();
+    await copyAndAnnounce(async () => { throw new Error("denied"); }, said);
+    expect(said).not.toHaveBeenCalled();
+    await copyAndAnnounce(async () => {}, said);
+    expect(said).toHaveBeenCalledOnce();
+  });
+  it("Export opens the sheet for the page's scope, and Add Mapping opens Settings on Repositories with Noter", async () => {
+    const navigate = vi.fn(async () => ok({}));
+    const bridge = { act: (_k: string, _c: string, run: () => unknown) => run(), core: { perfBrief: preview, reposList: async () => ok({ mappings: [] }), windowNavigate: navigate } } as unknown as Bridge;
+    const opened: { id: string; props: Record<string, unknown> }[] = [];
+    exportBrief(bridge, { period: "days30", callType: "planning" }, { open: (id, props) => void opened.push({ id, props: props! }) });
+    expect(opened[0]!.id).toBe("performance-brief");
+    expect(preview).toHaveBeenCalledWith({ period: "days30", call_type: "planning", action: { type: "preview" } });
+    (opened[0]!.props.onAddMapping as () => void)();
+    expect(navigate).toHaveBeenCalledWith({ target: { type: "settings", pane: "repositories", unmapped_key: "Noter" } });
+    openMappingSettings(bridge);
+    expect(navigate).toHaveBeenCalledTimes(2);
   });
 });

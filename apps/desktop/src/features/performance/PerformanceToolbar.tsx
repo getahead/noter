@@ -11,7 +11,7 @@ import type { PageToolbarProps } from "../shell/pages";
 import { MainToolbar } from "../shell/toolbar";
 import { chooseScope, usePerformance } from "./actions";
 import { BriefSheet } from "./BriefSheet";
-import { openBrief } from "./brief-actions";
+import { exportBrief } from "./brief-actions";
 
 const ALL = "all";
 const PERIODS: [PerfPeriod, MsgKey][] = [["last_call", "perf.period.last_call"], ["days7", "perf.period.days7"], ["days30", "perf.period.days30"]];
@@ -28,21 +28,11 @@ export function PerformanceToolbar({ base, bridge }: PageToolbarProps) {
   const s = usePerformance();
   const sheets = useSheet();
   useEffect(() => void sheets.register("performance-brief", BriefSheet as never), [sheets]);
-  // @cpt-begin:cpt-noter-flow-ui-performance-brief:p6:inst-open
-  const exportBrief = () => {
-    void openBrief(bridge, { period: s.period, callType: s.callType });
-    sheets.open("performance-brief", {
-      bridge,
-      // Settings opens on Repositories with its Add Mapping dialog prefilled with Noter
-      onAddMapping: () => void bridge.act("window:navigate", "window_navigate", () => bridge.core.windowNavigate({ target: { type: "settings", pane: "repositories", unmapped_key: "Noter" } })),
-    });
-  };
-  // @cpt-end:cpt-noter-flow-ui-performance-brief:p6:inst-open
   const trailing = (
     <>
       <SegmentedControl label={t("perf.period")} items={PERIODS.map(([value, key]) => ({ value, label: t(key) }))} value={s.period} onAction={(v) => void chooseScope(bridge, { period: v as PerfPeriod })} />
       <PopupButton variant="toolbar" label={t("perf.call_type")} options={[{ value: ALL, label: t("perf.all_calls") }, ...s.types.map((x) => ({ value: x.id, label: x.label }))]} value={s.callType ?? ALL} onAction={(v: string) => void chooseScope(bridge, { callType: v === ALL ? null : (v as CallTypeId) })} />
-      <PushButton label={t("perf.brief.export")} onAction={exportBrief} />
+      <PushButton label={t("perf.brief.export")} onAction={() => exportBrief(bridge, { period: s.period, callType: s.callType }, sheets)} />
     </>
   );
   return <MainToolbar {...base} region="PF-R1" title={t("perf.title")} subtitle={subtitleOf(s.overview)} hasSearch={false} trailing={trailing} />;

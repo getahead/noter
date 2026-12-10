@@ -11,7 +11,7 @@ import { InlineBanner } from "../../ui/feedback/inline-banner";
 import { PushButton } from "../../ui/primitives/push-button";
 import { Sheet, SheetFooter } from "../../ui/primitives/sheet";
 import { openLabel, toolLabel } from "../handoff/controls";
-import { briefState, closeBrief, copyBrief, endCopied, openIn, refreshMapping, saveBrief, useBrief } from "./brief-actions";
+import { closeBrief, copiedTimer, copyAndAnnounce, mappingWatch, openIn, saveBrief, useBrief } from "./brief-actions";
 import { canOpen } from "./brief-model";
 
 const PERIOD: Record<string, MsgKey> = { last_call: "perf.period.last_call", days7: "perf.period.days7", days30: "perf.period.days30" };
@@ -24,31 +24,12 @@ export function BriefSheet({ close, bridge, onAddMapping }: Props) {
   const dismiss = () => (closeBrief(), close());
   // the sheet closes itself once the core confirmed a launch
   useEffect(() => void (!s.open && close()), [s.open, close]);
-  // @cpt-begin:cpt-noter-flow-ui-performance-brief:p6:inst-copy-end
-  useEffect(() => {
-    if (s.phase !== "COPIED") return;
-    const id = setTimeout(endCopied, 2000);
-    return () => clearTimeout(id);
-  }, [s.phase]);
-  // @cpt-end:cpt-noter-flow-ui-performance-brief:p6:inst-copy-end
-  // the mapping is added in the Settings window and repository commands have no change event: look again on focus,
-  // and every second while the sheet waits for a mapping
-  useEffect(() => {
-    const again = () => void refreshMapping(bridge);
-    window.addEventListener("focus", again);
-    const poll = s.phase === "NO_MAPPING" ? setInterval(again, 1000) : undefined;
-    return () => {
-      window.removeEventListener("focus", again);
-      clearInterval(poll);
-    };
-  }, [bridge, s.phase]);
+  useEffect(() => copiedTimer(s.phase), [s.phase]);
+  useEffect(() => mappingWatch(bridge, s.phase, window), [bridge, s.phase]);
 
   const busy = s.phase === "PREPARING" || s.phase === "SAVING" || s.phase === "OPENING";
   const open = canOpen({ phase: s.phase, mapped: s.mapped, previewScope: s.previewScope, scope: s.scope });
-  const copy = async () => {
-    await copyBrief((text) => navigator.clipboard.writeText(text));
-    if (briefState().phase === "COPIED") void announce({ kind: "confirmation", text: t("perf.brief.copied"), key: "perf-brief-copied" });
-  };
+  const copy = () => copyAndAnnounce((text) => navigator.clipboard.writeText(text), () => void announce({ kind: "confirmation", text: t("perf.brief.copied"), key: "perf-brief-copied" }));
   const tool = (target: HandoffTarget) => <PushButton key={target} label={openLabel(target)} disabled={!open} onAction={() => void openIn(bridge, target)} />;
   const failure = s.failed === "open" && s.tool ? t("perf.brief.open_failed", { tool: toolLabel(s.tool) }) : s.failed === "copy" ? t("perf.brief.copy_failed") : s.failed === "save" ? t("perf.brief.save_failed") : s.failed === "preview" ? t("perf.brief.preview_failed") : null;
 
@@ -62,7 +43,7 @@ export function BriefSheet({ close, bridge, onAddMapping }: Props) {
         {s.markdown !== null && <pre aria-label={t("perf.brief.preview")}>{s.markdown}</pre>}
         {s.phase === "NO_MAPPING" && (
           <p>
-            {t("perf.brief.no_mapping")} <PushButton label={t("perf.brief.add_mapping")} size="small" variant="quiet" onAction={() => onAddMapping?.()} />
+            {t("perf.brief.no_mapping")} <PushButton label={t("perf.brief.add_mapping")} size="small" variant="quiet" onAction={onAddMapping} />
           </p>
         )}
         {failure && <InlineBanner banner={{ id: "perf-brief-error", severity: "error", text: failure }} />}

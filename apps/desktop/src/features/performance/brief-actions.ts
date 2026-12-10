@@ -101,3 +101,39 @@ export async function copyBrief(write: (text: string) => Promise<void>): Promise
   if (mine === seq) set({ phase: "COPIED", failed: null });
 }
 // @cpt-end:cpt-noter-flow-ui-performance-brief:p6:inst-copy
+
+// @cpt-begin:cpt-noter-flow-ui-performance-brief:p6:inst-copy-end
+/** Copied lasts 2 s, then the sheet is back at its settled phase. Returns the cleanup. */
+export function copiedTimer(phase: BriefPhase): (() => void) | undefined {
+  if (phase !== "COPIED") return undefined;
+  const id = setTimeout(endCopied, 2000);
+  return () => clearTimeout(id);
+}
+// @cpt-end:cpt-noter-flow-ui-performance-brief:p6:inst-copy-end
+
+/** The mapping is added in the Settings window and repository commands have no change event: look again when the
+ *  window gets focus, and every second while the sheet waits for a mapping. Returns the cleanup. */
+export function mappingWatch(bridge: Bridge, phase: BriefPhase, target: EventTarget): () => void {
+  const again = () => void refreshMapping(bridge);
+  target.addEventListener("focus", again);
+  const poll = phase === "NO_MAPPING" ? setInterval(again, 1000) : undefined;
+  return () => (target.removeEventListener("focus", again), clearInterval(poll));
+}
+
+/** Copy, and tell VoiceOver politely only after the write succeeded. */
+export async function copyAndAnnounce(write: (text: string) => Promise<void>, announce: () => void): Promise<void> {
+  await copyBrief(write);
+  if (briefState().phase === "COPIED") announce();
+}
+
+/** Settings on Repositories, with the Add Mapping dialog prefilled with Noter. */
+export const openMappingSettings = (bridge: Bridge) =>
+  void bridge.act("window:navigate", "window_navigate", () => bridge.core.windowNavigate({ target: { type: "settings", pane: "repositories", unmapped_key: "Noter" } }));
+
+// @cpt-begin:cpt-noter-flow-ui-performance-brief:p6:inst-open
+/** Export Improvement Brief…: read the brief for the page's scope and open the sheet. */
+export function exportBrief(bridge: Bridge, scope: BriefScope, sheets: { open: (id: string, props?: Record<string, unknown>) => unknown }): void {
+  void openBrief(bridge, scope);
+  sheets.open("performance-brief", { bridge, onAddMapping: () => openMappingSettings(bridge) });
+}
+// @cpt-end:cpt-noter-flow-ui-performance-brief:p6:inst-open
