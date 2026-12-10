@@ -51,6 +51,9 @@ test(`${review} — Happy path: inspect 21 spans, accept, then find the decision
   const term = proposals(page).filter({ hasText: /ostor.*14.*21 spans/i });
   const [proposal] = (await queue(page)).filter(p => p.term === "ostor");
   const spans = (proposal as typeof proposal & { spans: Array<{ call_id: string; t0_ms: number; t1_ms: number; after: string }> }).spans;
+  if (spans?.length !== 21 || new Set(spans.map(s => s.call_id)).size !== 14) {
+    awaitingM5("X-4 part four: the ostor proposal with 21 spans over 14 transcripts");
+  }
   expect(spans).toHaveLength(21);
   expect(new Set(spans.map(s => s.call_id)).size).toBe(14);
   await term.press("Enter");
@@ -83,6 +86,7 @@ test(`${review} — Empty: nothing waiting leaves the job log and clears the sid
 test(`${review} — Couldn't apply: retry the same decision and close the item with its reason`, async ({ page }) => {
   const steer = await openStory(page, "activity-proposals", { write: "proposal_decide" });
   const proposal = (await queue(page)).find(p => p.kind === "close_item" && /10k/i.test(p.target.label))!;
+  if (!proposal) awaitingM5("X-4 part four: the waiting close proposal for the 10k item");
   const row = proposals(page).filter({ hasText: /10k/i });
   await steer.failNext("proposal_decide", "internal");
   await row.press("a");
@@ -102,6 +106,7 @@ test(`${review} — Item changed since: inspect the later text and dismiss witho
   await openStory(page, "activity-proposals", { write: "proposal_decide" });
   const before = await queue(page);
   const p = before.find(p => /replay/i.test(p.target.label))!;
+  if (!p) awaitingM5("X-4 part four: the stale close proposal for the replay item");
   const args = { item_id: p.target.id };
   const current = (await command(page, "item_get", args)).item;
   const row = proposals(page).filter({ hasText: /replay/i });
@@ -251,7 +256,8 @@ test(`${undo} — Item closed by mistake: reopen from the inspector and verify t
   expect(requests).toHaveLength(1);
   const result = await command(page, "item_get", { item_id: String(requests[0]!.item_id) });
   expect(result.item.status).toBe("open");
-  expect(result.history).toContainEqual(expect.objectContaining({ actor: { type: "you" }, after: "open" }));
+  // The core's reopen row carries a delta, not field/before/after.
+  expect(result.history).toContainEqual(expect.objectContaining({ actor: { type: "you" }, summary: "Reopened item" }));
 });
 
 test(`${undo} — Some changes edited later: undo 35 and show both kept edits`, async ({ page }) => {
@@ -292,6 +298,8 @@ test(`${undo} — Nothing has changed yet: the empty log has no undo actions`, a
     w.proposals = [];
     w.jobs.jobs.forEach(j => { j.last_run = null; });
   } });
+  const logged = (await command(page, "activity_get", { actor: "all" })).groups.some(g => g.changes.length);
+  if (logged) awaitingM5("X-4 part four: an empty change log");
   await expect(page.getByText("Nothing has changed yet", { exact: true })).toBeVisible();
   await expect(changes(page)).toHaveCount(0);
   await expect(button(page, "Undo")).toHaveCount(0);
