@@ -116,6 +116,7 @@ impl Core {
         let settings = lock(&self.settings).evidence.clone();
         let wanted: Vec<EvidenceTool> = [
             settings.jira.then_some(EvidenceTool::Acli),
+            settings.bitbucket.then_some(EvidenceTool::Bkt),
             settings.github.then_some(EvidenceTool::Gh),
         ]
         .into_iter()

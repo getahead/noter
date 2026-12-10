@@ -19,6 +19,7 @@ use noter_core::{
     Completion, Core, CoreDeps, EvidenceTool, EvidenceTools, Fact, ToolError, ToolFuture,
 };
 use noter_jobs::{Request, Trigger};
+use noter_protocol::ipc::{Caller, CommandCtx, CoreApi};
 use noter_protocol::model::*;
 use noter_protocol::*;
 use serde_json::json;
@@ -178,7 +179,7 @@ fn status_of(core: &Core, id: &str) -> String {
 async fn a_linked_done_issue_closes_the_item_and_an_audit_row_precedes_each_lookup() {
     let rig = open(
         &["VSTOR-1", "VSTOR-2", ""],
-        &[EvidenceTool::Acli, EvidenceTool::Gh],
+        &[EvidenceTool::Acli, EvidenceTool::Bkt, EvidenceTool::Gh],
     )
     .await;
     rig.fake
@@ -230,7 +231,7 @@ async fn a_missing_tool_fails_the_run_without_inventing_evidence() {
 async fn an_unreachable_tracker_fails_the_run_and_keeps_the_earlier_closure() {
     let rig = open(
         &["VSTOR-1", "VSTOR-2"],
-        &[EvidenceTool::Acli, EvidenceTool::Gh],
+        &[EvidenceTool::Acli, EvidenceTool::Bkt, EvidenceTool::Gh],
     )
     .await;
     {
@@ -247,7 +248,11 @@ async fn an_unreachable_tracker_fails_the_run_and_keeps_the_earlier_closure() {
 
 #[tokio::test]
 async fn a_second_run_finds_nothing_new_and_makes_no_duplicates() {
-    let rig = open(&["VSTOR-1"], &[EvidenceTool::Acli, EvidenceTool::Gh]).await;
+    let rig = open(
+        &["VSTOR-1"],
+        &[EvidenceTool::Acli, EvidenceTool::Bkt, EvidenceTool::Gh],
+    )
+    .await;
     rig.fake
         .answers
         .lock()
@@ -262,4 +267,65 @@ async fn a_second_run_finds_nothing_new_and_makes_no_duplicates() {
         .read(|c| c.query_row("SELECT count(*) FROM evidence", [], |r| r.get(0)))
         .unwrap();
     assert_eq!(n, 1);
+}
+
+fn settings_ctx() -> CommandCtx {
+    CommandCtx {
+        caller: Caller::Window {
+            label: WindowLabel::Settings,
+        },
+    }
+}
+
+#[tokio::test]
+async fn bitbucket_is_asked_too_when_it_is_enabled() {
+    let rig = open(
+        &["VSTOR-1"],
+        &[EvidenceTool::Acli, EvidenceTool::Gh, EvidenceTool::Bkt],
+    )
+    .await;
+    let run = collect(&rig.core).await;
+    assert_eq!(run.status, JobRunStatus::Succeeded, "{:?}", run.error);
+    let asked: Vec<_> = rig.fake.calls.lock().unwrap().iter().map(|c| c.0).collect();
+    assert!(asked.contains(&EvidenceTool::Bkt), "{asked:?}");
+}
+
+#[tokio::test]
+async fn a_missing_bkt_fails_the_run_while_bitbucket_is_enabled() {
+    let rig = open(&["VSTOR-1"], &[EvidenceTool::Acli, EvidenceTool::Gh]).await;
+    let run = collect(&rig.core).await;
+    assert_eq!(run.status, JobRunStatus::Failed);
+    assert_eq!(run.error, Some(ErrorCode::EvidenceToolMissing));
+    assert!(rig.fake.calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn bkt_is_left_alone_when_bitbucket_is_switched_off() {
+    let rig = open(&["VSTOR-1"], &[EvidenceTool::Acli, EvidenceTool::Gh]).await;
+    let mut evidence = noter_core::default_settings().evidence;
+    evidence.bitbucket = false;
+    let current = rig
+        .core
+        .settings_get(&settings_ctx(), NoArgs {})
+        .await
+        .unwrap();
+    rig.core
+        .settings_update(
+            &settings_ctx(),
+            SettingsUpdateArgs {
+                rev: current.rev,
+                section: SettingsSection::Evidence(evidence),
+            },
+        )
+        .await
+        .unwrap();
+    let run = collect(&rig.core).await;
+    assert_eq!(run.status, JobRunStatus::Succeeded, "{:?}", run.error);
+    assert!(rig
+        .fake
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|c| c.0 != EvidenceTool::Bkt));
 }
