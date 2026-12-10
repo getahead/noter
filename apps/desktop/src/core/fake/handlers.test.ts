@@ -613,6 +613,7 @@ describe("fake core council modes", () => {
   it("creates an agent switched off, on no call type, as the core does", async () => {
     const { agent } = (await core("main").invoke("agent_create", { template: "qa", name: null })) as AgentMutation;
     expect(agent).toMatchObject({ enabled: false, tools: [], call_types: [], budget_share: 0, status: { type: "disabled" } });
+    expect(agent.reasons?.[0]).toEqual({ type: "disabled" });
   });
 
   it("turns a self-switched-off agent back on when its call type is ticked again", async () => {

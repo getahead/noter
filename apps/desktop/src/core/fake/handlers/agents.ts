@@ -44,7 +44,8 @@ export function agentsHandlers(fake: Core.FakeCore): Core.Handlers {
     const names = { security_reviewer: "Security reviewer", qa: "QA", customer: "Customer", finance: "Finance", blank: "New agent" } as const;
     const name = a.name?.trim() || names[a.template];
     const base = world.agents.agents[0];
-    const ag: Bindings.AgentView = { ...base, runtime: fake.handlerState.newAgentRuntime ?? base.runtime, id: newId("agt"), rev: 1, name, badge: "person.crop.circle", builtin: false, enabled: false, order: world.agents.agents.length + 1, tools: [], call_types: [], budget_share: 0, status: { type: "disabled" }, reasons: [{ type: "disabled" }], skill_path: `skills/roles/${name.toLowerCase().replace(/\W+/g, "-")}/SKILL.md`, stats: { cards_7d: 0, useful_share: null } };
+    const ag: Bindings.AgentView = { ...base, runtime: fake.handlerState.newAgentRuntime ?? base.runtime, id: newId("agt"), rev: 1, name, badge: "person.crop.circle", builtin: false, enabled: false, order: world.agents.agents.length + 1, tools: [], call_types: [], budget_share: 0, status: { type: "disabled" }, reasons: [], skill_path: `skills/roles/${name.toLowerCase().replace(/\W+/g, "-")}/SKILL.md`, stats: { cards_7d: 0, useful_share: null } };
+    shared.settleAgent(world, ag);
     world.agents.agents.push(ag);
     emit("entity:changed", { type: "agent", agent: ag });
     return { agent: ag, change_id: shared.logChange(fake, world, { entity: { kind: "agent", id: ag.id, label: ag.name }, summary: `Added agent ${ag.name}` }) };
