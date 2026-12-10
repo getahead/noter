@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { CoreError } from "../../src/core/bindings";
-import { exercised } from "../support/core";
+import { exercised, isFake } from "../support/core";
 import { ok, pending, refused } from "../support/results";
 import { openScenario, type Scenario } from "../support/scenario";
 
@@ -131,6 +131,21 @@ describe("Maintenance jobs (M-8)", () => {
     expect(after.allow_on_battery).toBe(before.allow_on_battery);
     expect(code(refused(await settings.jobUpdate({ job_id: "job_missing" })))).toBe("not_found");
     expect(code(refused(await settings.jobRunNow({ job_id: "job_missing" })))).toBe("not_found");
+  });
+
+  // The fake world lists only some job kinds; this one is the real core's check.
+  it.skipIf(isFake)("lists the nightly jobs of recovery, retention and updates and refuses to run one that is switched off", async () => {
+    const settings = s.core("settings");
+    const jobs = ok(await settings.jobsList({})).jobs;
+    for (const kind of ["app_update", "model_update", "integrity_check", "backup", "retention"]) {
+      expect(jobs.map((j) => j.kind)).toContain(kind);
+    }
+    const retention = jobs.find((j) => j.kind === "retention")!;
+    const off = ok(await settings.jobUpdate({ job_id: retention.id, enabled: false })).jobs.find((j) => j.id === retention.id)!;
+    expect(off.enabled).toBe(false);
+    expect(code(refused(await settings.jobRunNow({ job_id: retention.id })))).toBe("job_blocked");
+    // Nothing was queued by the refusal.
+    expect(ok(await settings.jobsList({})).jobs.find((j) => j.id === retention.id)!.running).toBe(false);
   });
 });
 
