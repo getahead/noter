@@ -28,8 +28,8 @@ use noter_protocol::ipc::{dispatch_json, Caller, CommandCtx};
 use noter_protocol::model::*;
 use noter_protocol::{
     AudioChannel, BatchId, CallId, ChangeId, ConfidenceLevel, CoreError, DetectionId, DurationMs,
-    EffectiveMode, ErrorCode, JobId, OffsetMs, PermissionKind, PermissionState, SegmentId,
-    TimestampMs,
+    EffectiveMode, ErrorCode, EvidenceId, JobId, JobRunId, OffsetMs, PermissionKind,
+    PermissionState, Rev, SegmentId, TimestampMs,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -258,6 +258,185 @@ fn shaman_batch(w: &mut FakeWorld, edited: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// The job's last run, an hour ago, failed with `error`; the job row is made when the world has
+/// none under the scheduler's id.
+fn failed_run(
+    w: &mut FakeWorld,
+    (id, kind, name): (&str, JobKind, &str),
+    error: ErrorCode,
+) -> Result<(), String> {
+    let run = JobRunRow {
+        call_id: None,
+        source_id: None,
+        id: JobRunId(format!("run_failed_{id}")),
+        job_id: JobId(id.into()),
+        kind,
+        name: name.into(),
+        started_at: TimestampMs(w.now.0 - 3_600_000),
+        finished_at: Some(TimestampMs(w.now.0 - 3_540_000)),
+        status: JobRunStatus::Failed,
+        counts: vec![],
+        error: Some(error),
+        progress: None,
+    };
+    if let Some(job) = w.jobs.jobs.iter_mut().find(|j| j.id.as_str() == id) {
+        job.last_run = Some(run);
+        return Ok(());
+    }
+    let mut job =
+        (w.jobs.jobs.first().cloned()).ok_or("failed run scenario: the world has no jobs")?;
+    (job.id, job.kind, job.name) = (JobId(id.into()), kind, name.into());
+    job.last_run = Some(run);
+    job.running = false;
+    w.jobs.jobs.push(job);
+    Ok(())
+}
+
+/// Three waiting proposals: the “ostor” term over 14 transcripts, a close item with Bitbucket and
+/// Jira evidence, and a close item whose target the user edited after the proposal.
+fn waiting_proposals(w: &mut FakeWorld) {
+    // The term proposal's 13 spans are real lines that still say “o-store”, and the two items it
+    // would close are open: accepting replays each row on its entity.
+    if let Some(t) = (w.transcripts.iter_mut()).find(|t| !t.live && !t.segments.is_empty()) {
+        let template = t.segments[0].clone();
+        let call = t.call_id.clone();
+        for n in 1..14u32 {
+            let mut s = template.clone();
+            s.id = SegmentId(seed::term_span_id("ostor", n));
+            s.call_id = call.clone();
+            s.t0_ms = OffsetMs(1_200_000 + n * 10_000);
+            s.t1_ms = OffsetMs(1_200_000 + n * 10_000 + 8_000);
+            s.text = seed::term_span_before("ostor", n);
+            t.segments.push(s);
+        }
+    }
+    for item in w.items.iter_mut() {
+        if matches!(item.id.as_str(), "itm_virt" | "itm_token") {
+            item.status = ItemStatus::Open;
+            (item.handoff, item.closed_by, item.done_at) = (None, None, None);
+        }
+    }
+    let at = |ms: i64| TimestampMs(w.now.0 + ms);
+    let item = |id: &str, label: &str| EntityRef {
+        kind: EntityKind::Item,
+        id: id.into(),
+        label: label.into(),
+    };
+    let evidence =
+        |id: &str, source, reference: &str, summary: &str, dated: TimestampMs| EvidenceView {
+            id: EvidenceId(id.into()),
+            source,
+            reference: reference.into(),
+            url: None,
+            span: None,
+            summary: summary.into(),
+            confidence: ConfidenceLevel::High,
+            dated_at: dated,
+            collected_at: at(-3_600_000),
+            closed_item: false,
+        };
+    let row =
+        |id: &str, kind, title: &str, reason: &str, target: EntityRef, count, ms| ProposalRow {
+            id: ChangeId(id.into()),
+            rev: Rev(1),
+            batch_id: (count > 1).then(|| BatchId(format!("bat_{id}"))),
+            kind,
+            title: title.into(),
+            reason: reason.into(),
+            target,
+            confidence: ConfidenceLevel::High,
+            count,
+            evidence: vec![],
+            created_at: at(ms),
+            term: None,
+            actor: None,
+            editor: None,
+            spans: vec![],
+            spans_total: 0,
+        };
+    let mut ostor = row(
+        "chg_prop_ostor",
+        ProposalKind::ApplyTerm,
+        "Apply term “ostor” to 14 transcripts",
+        "You corrected “o-store” to “ostor” 3 times",
+        EntityRef {
+            kind: EntityKind::Glossary,
+            id: "gls_ostor".into(),
+            label: "ostor".into(),
+        },
+        14,
+        -6 * 3_600_000,
+    );
+    ostor.evidence = vec![evidence(
+        "evd_ostor",
+        EvidenceSource::Call,
+        "call_backend",
+        "Corrected in Backend sync",
+        at(-7 * 3_600_000),
+    )];
+    let mut virt = row(
+        "chg_prop_virt",
+        ProposalKind::CloseItem,
+        "Close “Virtualise the 10k-row table…”",
+        "PR #448 merged with VSTOR-1234 on 14 Oct",
+        item("itm_virt", "Virtualise the 10k-row table…"),
+        1,
+        -3_600_000,
+    );
+    virt.evidence = vec![
+        evidence(
+            "evd_virt_pr",
+            EvidenceSource::Bitbucket,
+            "PR #448",
+            "Merged on 14 Oct",
+            at(-2 * 86_400_000),
+        ),
+        evidence(
+            "evd_virt_jira",
+            EvidenceSource::Jira,
+            "VSTOR-1234",
+            "Moved to Done",
+            at(-86_400_000),
+        ),
+    ];
+    let mut token = row(
+        "chg_prop_token",
+        ProposalKind::CloseItem,
+        "Close “Rotate the staging Jira token”",
+        "VSTOR-9790 moved to Done",
+        item("itm_token", "Rotate the staging Jira token"),
+        1,
+        -2 * 3_600_000,
+    );
+    token.evidence = vec![evidence(
+        "evd_token",
+        EvidenceSource::Jira,
+        "VSTOR-9790",
+        "Moved to Done",
+        at(-86_400_000),
+    )];
+    w.proposals = vec![virt, token, ostor];
+    // The user edited the token item after it was proposed: the proposal is stale.
+    w.changes.push(ChangeRow {
+        id: ChangeId("chg_prop_token_edit".into()),
+        batch_id: None,
+        batch_size: 1,
+        at: at(-1_800_000),
+        actor: Actor::You,
+        entity: item("itm_token", "Rotate the staging Jira token"),
+        field: Some("text".into()),
+        before: Some("Rotate the staging Jira token".into()),
+        after: Some("Rotate the staging Jira token before Friday".into()),
+        summary: "Edited the item".into(),
+        reason: None,
+        evidence: vec![],
+        confidence: None,
+        status: ChangeStatus::Applied,
+        undoable: true,
+        redoable: false,
+    });
+}
+
 fn shaman_change(
     id: &str,
     segment: &str,
@@ -292,6 +471,11 @@ fn shaman_change(
 /// Puts the fixture world (a live call recording) in a state the native UI tests start from,
 /// with its times counted from `now`.
 pub fn scenario(name: &str, now: TimestampMs, w: &mut FakeWorld) -> Result<(), String> {
+    // The M5 story data is dated from the core's own clock (the wall clock unless a test fixes it),
+    // so its today scope finds it.
+    if name.starts_with("activity-") {
+        w.now = now;
+    }
     let idle = CaptureState {
         phase: CapturePhase::Idle,
         call_id: None,
@@ -464,9 +648,29 @@ pub fn scenario(name: &str, now: TimestampMs, w: &mut FakeWorld) -> Result<(), S
         // changes on 37 transcript spans; the variant has two spans the user edited later.
         "activity-batch-37" => shaman_batch(w, false)?,
         "activity-batch-37-edited" => shaman_batch(w, true)?,
+        "activity-proposals" => waiting_proposals(w),
+        // X-4: the failed runs Activity lists as needing attention, on the real scheduler's jobs.
+        "activity-failed-evidence" => failed_run(
+            w,
+            (
+                "job_evidence_collection",
+                JobKind::EvidenceCollection,
+                "Evidence collection",
+            ),
+            ErrorCode::EvidenceToolMissing,
+        )?,
+        "activity-failed-rollup" => failed_run(
+            w,
+            (
+                "job_metrics_roll_up",
+                JobKind::MetricsRollUp,
+                "Metrics roll-up",
+            ),
+            ErrorCode::Internal,
+        )?,
         _ => {
             return Err(format!(
-                "unknown scenario {name}; known: idle, paused-5-min, handoff, menu-review, low-disk, detected, new-meeting, call-seems-ended, switched-to-local, first-call, activity-batch-37, activity-batch-37-edited"
+                "unknown scenario {name}; known: idle, paused-5-min, handoff, menu-review, low-disk, detected, new-meeting, call-seems-ended, switched-to-local, first-call, activity-batch-37, activity-batch-37-edited, activity-proposals, activity-failed-evidence, activity-failed-rollup"
             ));
         }
     }
@@ -941,7 +1145,8 @@ impl Harness {
         let name = args["name"].as_str().unwrap_or_default();
         let mut w: FakeWorld =
             serde_json::from_value(self.world_get().await?).map_err(crate::internal)?;
-        scenario(name, w.now, &mut w).map_err(|e| CoreError::new(ErrorCode::InvalidInput, e))?;
+        scenario(name, self.clock.now(), &mut w)
+            .map_err(|e| CoreError::new(ErrorCode::InvalidInput, e))?;
         self.world_set(json!({ "world": w })).await
     }
 
@@ -994,6 +1199,8 @@ impl Harness {
                         | "outputs"
                         | "today"
                         | "changes"
+                        | "proposals"
+                        | "jobs"
                         | "topics"
                         | "agents"
                         | "cards"
@@ -1123,6 +1330,67 @@ impl Harness {
             .collect();
         if !added.is_empty() {
             self.core.store().insert_batch(added)?;
+        }
+        // A proposal the world adds is `count` proposed rows of one batch, with its evidence.
+        let known_proposals: Vec<&Value> = (accepted["proposals"].as_array().into_iter().flatten())
+            .map(|p| &p["id"])
+            .collect();
+        let mut proposed = vec![];
+        for p in (wanted["proposals"].as_array().into_iter().flatten())
+            .filter(|p| !known_proposals.contains(&&p["id"]))
+        {
+            // A term already in the glossary keeps its id: the proposal points at that row.
+            let mut p = p.clone();
+            if p["target"]["kind"] == "glossary" {
+                let term = p["target"]["label"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string();
+                let found = self.core.store().read(move |c| {
+                    c.query_row(
+                        "SELECT id FROM glossary WHERE lower(term) = lower(?)",
+                        [term],
+                        |r| r.get::<_, String>(0),
+                    )
+                    .ok()
+                    .map_or(Ok(None), |id| Ok(Some(id)))
+                })?;
+                if let Some(id) = found {
+                    p["target"]["id"] = json!(id);
+                    p["glossary_known"] = json!(true);
+                }
+            }
+            proposed.extend(seed::proposal_rows(&p));
+        }
+        // A last run the world adds is a `job_runs` row of a job the scheduler knows.
+        let known_runs: Vec<&Value> = (accepted["jobs"]["jobs"].as_array().into_iter().flatten())
+            .map(|j| &j["last_run"]["id"])
+            .collect();
+        let mut runs: Vec<noter_db::Insert> = vec![];
+        for job in (wanted["jobs"]["jobs"].as_array().into_iter().flatten())
+            .filter(|j| j["last_run"].is_object() && !known_runs.contains(&&j["last_run"]["id"]))
+        {
+            // The scheduler creates a job's row when it first defines the job.
+            let id = job["id"].as_str().unwrap_or_default().to_string();
+            let exists = self.core.store().read(move |c| {
+                c.query_row("SELECT COUNT(*) FROM jobs WHERE id = ?", [id], |r| {
+                    r.get::<_, i64>(0)
+                })
+            })?;
+            if exists == 0 {
+                runs.push(seed::job_row(job));
+            }
+            runs.push(seed::job_run_row(&job["last_run"]));
+        }
+        let changed_counts = !proposed.is_empty() || !runs.is_empty();
+        if !runs.is_empty() {
+            self.core.store().insert_batch(runs)?;
+        }
+        if !proposed.is_empty() {
+            self.core.store().insert_batch(proposed)?;
+        }
+        if changed_counts {
+            self.core.proposals_changed();
         }
         // Today's cards are the core's own over the calendar: only the events are the world's.
         if accepted["today"] != wanted["today"] {
