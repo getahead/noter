@@ -1,6 +1,6 @@
 // The pure part of Activity (⌘6): which sections a filter shows and the page's read state.
 import type { ActivityView, ActorFilter, ChangeRow, JobRunRow, ProposalRow } from "../../core/bindings";
-import type { JobKind, SettingsPane } from "../../core/bindings";
+import type { JobKind, NavTarget, SettingsPane } from "../../core/bindings";
 import type { MsgKey } from "../../i18n/en";
 
 export type ActivityFilter = "all" | "proposals" | "jobs" | "models" | "you";
@@ -83,3 +83,13 @@ export function focusAfter(ids: string[], gone: string): string | null {
 /** A failed source sync opens Knowledge Sources; the other jobs open their Maintenance row. */
 export const settingsPaneFor = (kind: JobKind): SettingsPane => (kind === "source_sync" ? "knowledge_sources" : "maintenance");
 // @cpt-end:cpt-noter-flow-ui-activity-maintenance:p6:inst-enter
+
+// @cpt-begin:cpt-noter-flow-ui-activity-undo-batch:p6:inst-inspector
+/** Where **Open** on a log row goes: an item to the Item inspector, a call to its page, a person to theirs; null for any other record. */
+export function openOf(row: ChangeRow): "inspector" | NavTarget | null {
+  const { kind, id } = row.entity;
+  if (kind === "item") return "inspector";
+  if (kind === "call") return { type: "call_page", call_id: id, tab: "summary" };
+  return kind === "person" ? { type: "person", person_id: id } : null;
+}
+// @cpt-end:cpt-noter-flow-ui-activity-undo-batch:p6:inst-inspector

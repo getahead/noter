@@ -93,6 +93,10 @@ describe("ActivityPage view handlers", () => {
     itemSlots.inspect = vi.fn();
     view.onOpen!(row);
     expect(itemSlots.inspect).toHaveBeenCalledWith(bridge, "itm_1");
+    view.onOpen!({ ...row, entity: { id: "call_1", kind: "call", label: "c" } } as ChangeRow);
+    view.onOpen!({ ...row, entity: { id: "seg_1", kind: "segment", label: "s" } } as ChangeRow);
+    await settled();
+    expect(bridge.store.getState().commands["window:navigate"]).toBeDefined();
     view.onCloseKept!();
     view.onRetryJob!({ id: "r", job_id: Object.keys(fake.world.jobs.jobs)[0] ? fake.world.jobs.jobs[0]!.id : "j" } as never);
     view.onOpenSettings!({ id: "r", job_id: "j", kind: "source_sync" } as never);

@@ -240,7 +240,6 @@ test(`${undo} — Item closed by mistake: reopen from the inspector and verify t
     awaitingM5("#1480: the seeded evidence closure of the 10k item and ItemView.closed_by");
   }
   await expect(row).toBeVisible();
-  if (!await button(row, "Open").count() && await button(row, "Undo").count()) awaitingM5("A-3 open evidence closure");
   await button(row, "Open").click();
   const inspector = page.locator('[data-component="cpt-noter-component-ui-item-inspector"]');
   await expect(inspector).toContainText(/closed.*PR #448 merged on 14 Oct/i);

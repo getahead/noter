@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActivityView, ChangeRow, JobRunRow, ProposalRow } from "../../core/bindings";
-import { activityState, actorOf, failureReason, focusAfter, mergeRows, oldestBefore, proposalOf, runningJobs, sectionsOf, settingsPaneFor, WINDOW } from "./activity";
+import { activityState, actorOf, failureReason, focusAfter, mergeRows, oldestBefore, openOf, proposalOf, runningJobs, sectionsOf, settingsPaneFor, WINDOW } from "./activity";
 import { createBridge } from "../../app/bridge/bridge";
 import { FakeCore } from "../../core/fake/fake-core";
 import { decide, loadActivity, readCurrent, readEarlier, readTerm, saveRule } from "./actions";
@@ -142,6 +142,14 @@ describe("A-5 helpers", () => {
     expect(focusAfter(["a", "b", "c"], "c")).toBe("b");
     expect(focusAfter(["a"], "a")).toBeNull();
     expect(focusAfter(["a", "b"], "z")).toBeNull();
+  });
+  it("Open routes an item to the inspector, a call to its page and a person to theirs; other records have none", () => {
+    const row = (kind: string, id: string) => ({ entity: { kind, id } }) as ChangeRow;
+    expect(openOf(row("item", "itm_1"))).toBe("inspector");
+    expect(openOf(row("call", "call_1"))).toEqual({ type: "call_page", call_id: "call_1", tab: "summary" });
+    expect(openOf(row("person", "per_1"))).toEqual({ type: "person", person_id: "per_1" });
+    expect(openOf(row("segment", "seg_1"))).toBeNull();
+    expect(openOf(row("glossary", "gls_1"))).toBeNull();
   });
   it("a failed sync opens Knowledge Sources, any other failed job Maintenance", () => {
     expect(settingsPaneFor("source_sync")).toBe("knowledge_sources");

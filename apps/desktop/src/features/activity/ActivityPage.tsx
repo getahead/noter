@@ -20,7 +20,7 @@ import { slots as itemSlots } from "../items/slots";
 import { groupByDay, sameTarget, undoTarget } from "../history/history";
 import { holdUndo, runUndo, undoWorking, useUndo } from "../history/undo";
 import "../history/history.css";
-import { activityState, failureReason, focusAfter, mergeRows, oldestBefore, remembered, runningJobs, sectionsOf, settingsPaneFor, WINDOW, type ActivityFilter, type ActivityState } from "./activity";
+import { activityState, failureReason, focusAfter, mergeRows, oldestBefore, openOf, remembered, runningJobs, sectionsOf, settingsPaneFor, WINDOW, type ActivityFilter, type ActivityState } from "./activity";
 import { decide, loadActivity, readCurrent, readDecisions, readEarlier, readTerm, saveRule } from "./actions";
 import { INITIAL, ruleVariants, shownProposals, step, type Ev, type Op, type RowState } from "./proposal";
 import { BatchRow } from "./BatchRow";
@@ -163,7 +163,11 @@ export function ActivityPage({ filter, setFilter, focusId = null }: { filter: Ac
   // @cpt-begin:cpt-noter-flow-ui-activity-maintenance:p6:inst-enter
   const openSettings = (run: JobRunRow) => void bridge.act("window:navigate", "window_navigate", () => bridge.core.windowNavigate({ target: { type: "settings", pane: settingsPaneFor(run.kind) } }));
   // @cpt-end:cpt-noter-flow-ui-activity-maintenance:p6:inst-enter
-  const openItem = (row: Change) => itemSlots.inspect?.(bridge, row.entity.id);
+  const openRow = (row: Change) => {
+    const to = openOf(row);
+    if (to === "inspector") itemSlots.inspect?.(bridge, row.entity.id);
+    else if (to) void bridge.act("window:navigate", "window_navigate", () => bridge.core.windowNavigate({ target: to }));
+  };
   // @cpt-end:cpt-noter-flow-ui-activity-undo-batch:p6:inst-inspector
   // @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-if-decision
   const run = async (row: Proposal, op: Op, retry = false) => {
@@ -251,7 +255,7 @@ export function ActivityPage({ filter, setFilter, focusId = null }: { filter: Ac
       lead={leadOf}
       kept={kept}
       onCloseKept={() => setKept(null)}
-      onOpen={openItem}
+      onOpen={openRow}
       running={running}
       hasMore={hasMore}
       moreFailed={moreFailed === filter}
@@ -285,7 +289,7 @@ export interface ActivityViewProps {
   /** The user's later edits a partial undo kept, while the panel is open. */
   kept?: Change[] | null;
   onCloseKept?: () => void;
-  /** Open on an evidence closure: the Item inspector. */
+  /** Open on a row whose record has a page: an item, a call or a person. */
   onOpen?: (row: Change) => void;
   /** Jobs with a run in progress: their failed row shows it instead of Try Again. */
   running?: ReadonlySet<string>;
@@ -381,7 +385,7 @@ export function ActivityView(p: ActivityViewProps) {
                   const stop = gi === 0 && i === 0 && !sections.failures.length && !sections.proposals.length ? 0 : -1;
                   const busy = p.busyTarget !== null && sameTarget(p.busyTarget, undoTarget(r));
                   const note = r.status === "undone" ? t("activity.undone_by_you") : undefined;
-                  const open = r.entity.kind === "item" && r.evidence.some((e) => e.closed_item) && p.onOpen ? <PushButton label={t("activity.open")} size="small" variant="quiet" onAction={() => p.onOpen!(r)} /> : undefined;
+                  const open = openOf(r) !== null && p.onOpen ? <PushButton label={t("activity.open")} size="small" variant="quiet" onAction={() => p.onOpen!(r)} /> : undefined;
                   return r.batch_size > 1 && r.batch_id && p.bridge ? (
                     <BatchRow key={r.id} bridge={p.bridge} row={r} prefs={prefs} busy={busy} tabIndex={stop} note={note} lead={p.lead?.(r)} onReverse={p.onReverse} actionsExtra={open} />
                   ) : (

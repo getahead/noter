@@ -58,9 +58,11 @@ describe("ActivityView (cpt-noter-flow-ui-activity-browse)", () => {
     expect(html()).not.toContain("Kept because");
     const undone = { ...change, status: "undone", redoable: true } as ChangeRow;
     expect(html({ sections: { failures: [], proposals: [], changes: [undone] } })).toContain("Undone by you");
-    const closure = { ...change, entity: { id: "i1", kind: "item", label: "10k" }, evidence: [{ closed_item: true }] } as unknown as ChangeRow;
+    const closure = { ...change, entity: { id: "i1", kind: "item", label: "10k" }, evidence: [] } as unknown as ChangeRow;
     expect(html({ sections: { failures: [], proposals: [], changes: [closure] }, onOpen: vi.fn() })).toContain("Open");
     expect(html({ sections: { failures: [], proposals: [], changes: [closure] } })).not.toContain(">Open<");
+    const segment = { ...closure, entity: { id: "s1", kind: "segment", label: "span" } } as ChangeRow;
+    expect(html({ sections: { failures: [], proposals: [], changes: [segment] }, onOpen: vi.fn() })).not.toContain(">Open<");
   });
   it("a batch row offers Show N changes", () => {
     const batch = { ...change, batch_id: "bat_1", batch_size: 37 } as ChangeRow;
