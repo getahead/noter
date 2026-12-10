@@ -74,6 +74,7 @@ impl Core {
         };
         let now = self.deps.clock.now().0;
         let mut totals = Totals::default();
+        // @cpt-begin:cpt-noter-algo-core-maintenance-retention:p1:inst-retention-batch
         // @cpt-begin:cpt-noter-algo-core-maintenance-retention:p1:inst-retention-select
         // @cpt-begin:cpt-noter-algo-core-maintenance-retention:p1:inst-retention-audio
         if let Some(days) = audio_days {
@@ -176,6 +177,7 @@ impl Core {
             ctx.commit_batch(vec![], totals.counts(), None).await?;
         }
         // @cpt-end:cpt-noter-algo-core-maintenance-retention:p1:inst-retention-metrics
+        // @cpt-end:cpt-noter-algo-core-maintenance-retention:p1:inst-retention-batch
         // @cpt-begin:cpt-noter-algo-core-maintenance-retention:p1:inst-retention-files
         // Nothing above touches `transcript.jsonl`, `items.json` or `summary.md`: only audio
         // extensions are removed (`remove_audio_files`), and archive rows are never deleted.

@@ -197,5 +197,12 @@ async fn after_a_restore_search_is_keyword_only_while_the_indexes_rebuild() {
         "keyword-only search is published while the rebuild runs: {sets:?}"
     );
     let runs = core.scheduler().runs().unwrap();
-    assert!(runs.iter().any(|r| r.kind == JobKind::IndexRebuild));
+    // The scripted engine cannot embed, so the rebuild fails: search stays keyword-only (the
+    // last published set still names it) and the failed run is the retryable record.
+    let rebuild = runs
+        .iter()
+        .find(|r| r.kind == JobKind::IndexRebuild)
+        .expect("rebuild ran");
+    assert_eq!(rebuild.status, JobRunStatus::Failed);
+    assert!(sets.last().unwrap().to_string().contains("keyword_only"));
 }

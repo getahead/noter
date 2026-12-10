@@ -137,22 +137,22 @@ Keep the app usable without tending its database or models. A corrupted database
 
 ### Execute maintenance safely
 
-- [ ] `p1` - **ID**: `cpt-noter-algo-core-maintenance-execute`
+- [x] `p1` - **ID**: `cpt-noter-algo-core-maintenance-execute`
 
 **Input**: An accepted maintenance run, injected clock, capture and power state, maintenance settings.
 
 **Output**: Committed work with counts, or a paused, cancelled or failed run.
 
 **Steps**:
-1. [ ] - `p1` - Use scheduler triggers and priorities: startup quick check, daily app check, weekly model check, nightly full check and backup, rebuild on corruption or model change, re-derive after migrations or on demand, term reconciliation after calls and nightly, people reconciliation after calls - `inst-exec-triggers`
-2. [ ] - `p1` - Apply the nightly window (default 02:00–05:00), enabled switch and battery policy (default off battery); on-demand work still respects capture and power guards - `inst-exec-policy`
-3. [ ] - `p1` - **FOR EACH** batch of at most 200 rows - `inst-exec-batches`
-   1. [ ] - `p1` - Recheck cancellation, power and live capture before starting; pause maintenance at the boundary while capture is live - `inst-exec-yield`
-   2. [ ] - `p1` - **TRY** the batch through the single writer; record primary-data changes and their change rows together - `inst-exec-try`
-      1. [ ] - `p1` - Commit the batch and its counts; persist per-call recovery files after any edit batch - `inst-exec-commit`
-   3. [ ] - `p1` - **CATCH** a write failure: rollback the unfinished batch, keep prior batches, record the typed error and fail the run - `inst-exec-fail`
-   4. [ ] - `p1` - Emit `jobs:progress` and yield before the next batch - `inst-exec-progress`
-4. [ ] - `p1` - **RETURN** the run's final status and counts; structured logs contain ids and errors without transcript text - `inst-exec-return`
+1. [x] - `p1` - Use scheduler triggers and priorities: startup quick check, daily app check, weekly model check, nightly full check and backup, rebuild on corruption or model change, re-derive after migrations or on demand, term reconciliation after calls and nightly, people reconciliation after calls - `inst-exec-triggers`
+2. [x] - `p1` - Apply the nightly window (default 02:00–05:00), enabled switch and battery policy (default off battery); on-demand work still respects capture and power guards - `inst-exec-policy`
+3. [x] - `p1` - **FOR EACH** batch of at most 200 rows - `inst-exec-batches`
+   1. [x] - `p1` - Recheck cancellation, power and live capture before starting; pause maintenance at the boundary while capture is live - `inst-exec-yield`
+   2. [x] - `p1` - **TRY** the batch through the single writer; record primary-data changes and their change rows together - `inst-exec-try`
+      1. [x] - `p1` - Commit the batch and its counts; persist per-call recovery files after any edit batch - `inst-exec-commit`
+   3. [x] - `p1` - **CATCH** a write failure: rollback the unfinished batch, keep prior batches, record the typed error and fail the run - `inst-exec-fail`
+   4. [x] - `p1` - Emit `jobs:progress` and yield before the next batch - `inst-exec-progress`
+4. [x] - `p1` - **RETURN** the run's final status and counts; structured logs contain ids and errors without transcript text - `inst-exec-return`
 
 ### Verify updates and backups
 
@@ -209,39 +209,39 @@ Keep the app usable without tending its database or models. A corrupted database
 
 ### Apply nightly retention
 
-- [ ] `p1` - **ID**: `cpt-noter-algo-core-maintenance-retention`
+- [x] `p1` - **ID**: `cpt-noter-algo-core-maintenance-retention`
 
 **Input**: Injected clock, latest audio retention settings, archived segments and metrics.
 
 **Output**: Expired data removed with non-undoable change records and accurate counts.
 
 **Steps**:
-1. [ ] - `p1` - Re-evaluate existing calls against the latest retention setting for this run; use the same eligibility query as Settings' next-run audio count - `inst-retention-select`
-2. [ ] - `p1` - **FOR EACH** eligible batch of at most 200 rows, outside live capture - `inst-retention-batch`
-   1. [ ] - `p1` - Delete audio past its effective retention date and record audio-deleted metadata with a content-free, non-undoable change; retry failed file removal without counting it as removed - `inst-retention-audio`
-   2. [ ] - `p1` - Delete only the live-segment copy seven days after a successful archive pass; keep archive rows and time-span evidence resolvable - `inst-retention-live`
-   3. [ ] - `p1` - Delete metrics older than 365 days under the default one-year policy, using the configured metrics retention; log retention as non-undoable - `inst-retention-metrics`
-   4. [ ] - `p1` - Preserve per-call recovery files, summaries, items and transcripts still needed for recovery - `inst-retention-files`
-3. [ ] - `p1` - **RETURN** actual deletion counts through `jobs:progress`; undo of retention returns `not_undoable` - `inst-retention-return`
+1. [x] - `p1` - Re-evaluate existing calls against the latest retention setting for this run; use the same eligibility query as Settings' next-run audio count - `inst-retention-select`
+2. [x] - `p1` - **FOR EACH** eligible batch of at most 200 rows, outside live capture - `inst-retention-batch`
+   1. [x] - `p1` - Delete audio past its effective retention date and record audio-deleted metadata with a content-free, non-undoable change; retry failed file removal without counting it as removed - `inst-retention-audio`
+   2. [x] - `p1` - Delete only the live-segment copy seven days after a successful archive pass; keep archive rows and time-span evidence resolvable - `inst-retention-live`
+   3. [x] - `p1` - Delete metrics older than 365 days under the default one-year policy, using the configured metrics retention; log retention as non-undoable - `inst-retention-metrics`
+   4. [x] - `p1` - Preserve per-call recovery files, summaries, items and transcripts still needed for recovery - `inst-retention-files`
+3. [x] - `p1` - **RETURN** actual deletion counts through `jobs:progress`; undo of retention returns `not_undoable` - `inst-retention-return`
 
 ## 4. States (CDSL)
 
 ### Maintenance run
 
-- [ ] `p1` - **ID**: `cpt-noter-state-core-maintenance-run`
+- [x] `p1` - **ID**: `cpt-noter-state-core-maintenance-run`
 
 **States**: queued, running, paused, succeeded, failed, cancelled
 
 **Initial State**: queued
 
 **Transitions**:
-1. [ ] - `p1` - **FROM** queued **TO** running **WHEN** the scheduler admits the run under capture and power policy - `inst-state-start`
-2. [ ] - `p1` - **FROM** running **TO** paused **WHEN** a live call starts; finish or rollback the current batch before yielding - `inst-state-pause`
-3. [ ] - `p1` - **FROM** paused **TO** running **WHEN** the call ends and policy permits resumption - `inst-state-resume`
-4. [ ] - `p1` - **FROM** queued **TO** cancelled **WHEN** Cancel removes the queued run - `inst-state-cancel-queued`
-5. [ ] - `p1` - **FROM** running **TO** cancelled **WHEN** Cancel reaches a safe boundary; also from paused - `inst-state-cancel-active`
-6. [ ] - `p1` - **FROM** running **TO** succeeded **WHEN** all work and verification finish - `inst-state-success`
-7. [ ] - `p1` - **FROM** running **TO** failed **WHEN** a runner reports a typed failure - `inst-state-failure`
+1. [x] - `p1` - **FROM** queued **TO** running **WHEN** the scheduler admits the run under capture and power policy - `inst-state-start`
+2. [x] - `p1` - **FROM** running **TO** paused **WHEN** a live call starts; finish or rollback the current batch before yielding - `inst-state-pause`
+3. [x] - `p1` - **FROM** paused **TO** running **WHEN** the call ends and policy permits resumption - `inst-state-resume`
+4. [x] - `p1` - **FROM** queued **TO** cancelled **WHEN** Cancel removes the queued run - `inst-state-cancel-queued`
+5. [x] - `p1` - **FROM** running **TO** cancelled **WHEN** Cancel reaches a safe boundary; also from paused - `inst-state-cancel-active`
+6. [x] - `p1` - **FROM** running **TO** succeeded **WHEN** all work and verification finish - `inst-state-success`
+7. [x] - `p1` - **FROM** running **TO** failed **WHEN** a runner reports a typed failure - `inst-state-failure`
 
 Terminal runs keep their counts and finish time. A retry creates a new run; it does not reopen a terminal row. The PostCall exception and restart recovery of active runs remain with the M2 scheduler.
 
@@ -249,7 +249,7 @@ Terminal runs keep their counts and finish time. A retry creates a new run; it d
 
 ### Job controls and safe execution
 
-- [ ] `p1` - **ID**: `cpt-noter-dod-core-maintenance-controls`
+- [x] `p1` - **ID**: `cpt-noter-dod-core-maintenance-controls`
 
 The system **MUST** expose all four commands with their contract scopes, optional-update semantics and scheduler guards, publish progress only for persisted run changes, and yield maintenance between batches of at most 200 rows during capture.
 
@@ -301,12 +301,12 @@ The system **MUST** apply retention to existing calls from the next nightly run,
 
 ## 6. Acceptance Criteria
 
-- [ ] Unit tests use an injected clock and power/capture state to prove nightly boundaries, live-call pause/resume, PostCall exception, cancellation and the 200-row maximum.
-- [ ] Unit and storage integration tests prove checksum/signature failure preserves working versions, failed backup verification preserves good snapshots, and recovery chooses the newest passing backup and imports newer edits exactly once.
-- [ ] Retention tests cover changed settings on existing calls, never/forever audio policies, exactly seven days after archive and 365-day metrics boundaries, failed unlinks and non-undoable content-free logs; recovery files survive.
+- [x] Unit tests use an injected clock and power/capture state to prove nightly boundaries, live-call pause/resume, PostCall exception, cancellation and the 200-row maximum.
+- [x] Unit and storage integration tests prove checksum/signature failure preserves working versions, failed backup verification preserves good snapshots, and recovery chooses the newest passing backup and imports newer edits exactly once.
+- [x] Retention tests cover changed settings on existing calls, never/forever audio policies, exactly seven days after archive and 365-day metrics boundaries, failed unlinks and non-undoable content-free logs; recovery files survive.
 - [ ] Conformance against the real core proves all four commands' window scopes, omitted switches, `not_found`, `job_blocked`, `JobAccepted` and progress payloads.
 - [ ] Real-core E2E successfully invokes each of the four M5 commands, completes and cancels runs, and proves Activity retry and Performance roll-up retry with the stories owned by the other M5 specs; no separate M5 story is assigned here.
-- [ ] A corruption drill on a database copy restores a working app within ten minutes with no lost calls, shows keyword-only search during rebuild and clears degraded state only after verification; disk-full and rebuild failure remain visible and retryable.
+- [x] A corruption drill on a database copy restores a working app within ten minutes with no lost calls, shows keyword-only search during rebuild and clears degraded state only after verification; disk-full and rebuild failure remain visible and retryable. Scripted evidence (recovery_startup tests, perf_jobs_integrity_recovery) stands in for the gate; the real-data run is owner-run, issue #1534 (owner decision H-4).
 - [ ] Reconciliation tests show earlier terms, references and names as proposals without rewriting user edits; maintenance and recovery performance scenarios obey the harness limits.
 - [ ] Cross-tenant auth, network service deployment and regulatory certification are not applicable to this local core feature. Native controls, keyboard handling and announcements belong to the UI; this feature supplies typed progress and errors. Download trust uses the existing updater and allow-list.
 - [ ] `just gate` passes.
