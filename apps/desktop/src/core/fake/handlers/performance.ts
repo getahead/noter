@@ -13,10 +13,11 @@ export function performanceHandlers(fake: Core.FakeCore): Core.Handlers {
     const inPeriod = a.period === "last_call" ? Math.min(1, all) : a.period === "days7" ? Math.round((all * 7) / 30) : all;
     const typed = a.call_type ? world.calls.filter((c) => c.call_type === a.call_type).length : inPeriod;
     const measured = Math.min(inPeriod, typed);
+    // The world's tiles are what a test seeded: they pass through unless the period or call type narrowed
+    // the measured calls below the minimum, then each tile says how many more calls it needs.
+    const narrowed = measured !== all && measured < MIN_CALLS && !(a.period === "last_call" && measured > 0);
     const tiles = world.performance.tiles.map((t) =>
-      measured >= MIN_CALLS || a.period === "last_call" && measured > 0
-        ? { ...t, calls_needed: 0 }
-        : { ...t, p95: null, p50: null, state: "not_enough_data" as const, trend: [], calls_needed: MIN_CALLS - measured },
+      narrowed ? { ...t, p95: null, p50: null, state: "not_enough_data" as const, trend: [], calls_needed: MIN_CALLS - measured } : { ...t, calls_needed: t.calls_needed ?? 0 },
     );
     return { ...world.performance, calls_measured: measured, tiles };
   },
