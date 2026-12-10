@@ -851,3 +851,80 @@ async fn splitting_suggests_a_matching_profile_without_naming_the_speaker() {
         (None, None)
     );
 }
+
+async fn name_proposals(core: &Core) -> Vec<ProposalRow> {
+    core.proposals_list(
+        &ctx(),
+        ProposalsListArgs {
+            kinds: vec![ProposalKind::NameSpeaker],
+            page: PageRequest::default(),
+        },
+    )
+    .await
+    .unwrap()
+    .rows
+}
+
+// @cpt-algo:cpt-noter-algo-core-maintenance-reconcile:p1
+#[tokio::test]
+async fn reconcile_proposes_naming_a_past_voice_that_matches_a_profile_and_names_no_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let Rig { core, .. } = open(dir.path());
+    world(
+        dir.path(),
+        &core,
+        &voice(3, 0.2),
+        &voice(40, 0.1),
+        &voice(3, 0.25),
+        &voice(90, 0.0),
+    );
+    enable(&core, "per_anna", "old_anna").await;
+    assert_eq!(testing::reconcile_people(&core).unwrap(), 1);
+    assert_eq!(
+        named(&core, "new_a", dir.path()).await,
+        (None, None),
+        "nothing is applied"
+    );
+    let found = name_proposals(&core).await;
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].target.id, "new_a");
+    // The same voice is not proposed twice.
+    assert_eq!(testing::reconcile_people(&core).unwrap(), 0);
+    assert_eq!(name_proposals(&core).await.len(), 1);
+    // Accepting names the speaker the way a voice match does.
+    core.proposal_decide(
+        &ctx(),
+        ProposalDecideArgs {
+            proposal_id: found[0].id.clone(),
+            rev: found[0].rev,
+            decision: ProposalDecision::Accept,
+        },
+    )
+    .await
+    .unwrap();
+    let (who, by) = named(&core, "new_a", dir.path()).await;
+    assert_eq!(who.as_deref(), Some("per_anna"));
+    assert_eq!(by.as_deref(), Some("voice_profile"));
+}
+
+#[tokio::test]
+async fn reconcile_never_proposes_over_a_name_the_user_gave() {
+    let dir = tempfile::tempdir().unwrap();
+    let Rig { core, .. } = open(dir.path());
+    world(
+        dir.path(),
+        &core,
+        &voice(3, 0.2),
+        &voice(40, 0.1),
+        &voice(3, 0.25),
+        &voice(90, 0.0),
+    );
+    enable(&core, "per_anna", "old_anna").await;
+    exec(
+        dir.path(),
+        "UPDATE speakers SET person_id = 'per_boris', named_by = 'you' WHERE id = 'new_a'",
+    )
+    .unwrap();
+    assert_eq!(testing::reconcile_people(&core).unwrap(), 0);
+    assert!(name_proposals(&core).await.is_empty());
+}
