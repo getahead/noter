@@ -1,0 +1,7 @@
+/* Aggregate stage timeline (PF-R3). Status never relies on colour alone: an over-budget fill is hatched. */
+.e-stl__row { display: grid; grid-template-columns: 11rem 1fr 4rem 4rem 7rem; align-items: center; gap: 8px; width: 100%; padding: 4px 0; text-align: left; background: none; border: 0; font: inherit; color: inherit; cursor: pointer; }
+.e-stl__row[aria-pressed="true"] { font-weight: 600; }
+.e-stl__track { display: block; height: 8px; border-radius: 4px; background: var(--ink-08); overflow: hidden; }
+.e-stl__fill { display: block; height: 100%; background: var(--accent-fill); }
+.e-stl__row[data-state="near"] .e-stl__fill { background-image: linear-gradient(90deg, var(--accent-fill), var(--accent-fill)); opacity: .7; }
+.e-stl__row[data-state="over"] .e-stl__fill { background-image: repeating-linear-gradient(45deg, var(--accent-fill) 0 4px, transparent 4px 8px); }

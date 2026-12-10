@@ -8,7 +8,8 @@ import { locale, t } from "../../i18n/format";
 import { InlineBanner } from "../../ui/feedback/inline-banner";
 import { PushButton } from "../../ui/primitives/push-button";
 import { clearStage, loadOverview, performanceState, pickMetric, pickStage, usePerformance } from "./actions";
-import { rateText, scopeStatus, tileStatus, visibleBottlenecks } from "./model";
+import { StageTimeline } from "./StageTimeline";
+import { rateText, stageLabelKey, scopeStatus, tileStatus, visibleBottlenecks } from "./model";
 
 const STATE: Record<BudgetLevelState, MsgKey> = { ok: "perf.state.ok", near: "perf.state.near", over: "perf.state.over", not_enough_data: "perf.state.not_enough_data" };
 
@@ -21,7 +22,6 @@ const QUALITY: Record<string, MsgKey> = {
   corrections: "perf.quality.corrections", reopened: "perf.quality.reopened", proposals_accepted: "perf.quality.proposals_accepted",
   citations_accepted: "perf.quality.citations_accepted", prompt_use: "perf.quality.prompt_use",
 };
-const ms = (v: number | null | undefined) => (v == null ? t("perf.no_ms") : String(Math.round(v)));
 
 // @cpt-component:cpt-noter-component-screen-performance:p6
 export function PerformancePage() {
@@ -47,12 +47,17 @@ export function PerformancePage() {
   return (
     <div data-component="cpt-noter-component-screen-performance" data-state={status.toLowerCase()}>
       <h2>{t("perf.targets")}</h2>
+      {s.metric && (
+        <p>
+          {t("perf.filtered_to", { stage: view.tiles.find((x) => x.metric === s.metric)?.label ?? s.metric })} <PushButton label={t("perf.clear")} size="small" variant="quiet" onAction={clearStage} />
+        </p>
+      )}
       <ul aria-label={t("perf.targets")}>
         {view.tiles.map((tile) => {
           const { word, value, p50, trend, needed } = tileStatus(tile, s.period);
           return (
-            <li key={tile.metric} data-component="cpt-noter-component-ui-metric-tile" data-state={word} data-selected={s.metric === tile.metric || undefined}>
-              <button type="button" aria-pressed={s.metric === tile.metric} aria-label={t("perf.filter_metric", { metric: tile.label })} onClick={() => pickMetric(tile.metric)}>{tile.label}</button>{" "}
+            <li key={tile.metric} data-component="cpt-noter-component-ui-metric-tile" data-state={word} data-selected={s.metric === tile.metric || undefined} onClick={() => pickMetric(tile.metric)}>
+              <button type="button" aria-pressed={s.metric === tile.metric} aria-label={t("perf.filter_metric", { metric: tile.label })}>{tile.label}</button>{" "}
               <strong>{value === null ? "–" : t("perf.value", { value, unit: tile.unit })}</strong> <span>{t(STATE[word])}</span>{" "}
               {tile.target !== null && <span>{t("perf.target", { target: tile.target, unit: tile.unit })}</span>}
               {p50 !== null && <span>{t("perf.median", { value: p50, unit: tile.unit })}</span>}
@@ -71,8 +76,9 @@ export function PerformancePage() {
         <ul>
           {rows.map((b) => (
             <li key={`${b.stage}:${b.component}:${b.agent?.id ?? ""}`} data-component="cpt-noter-component-ui-bottleneck-row">
-              <button type="button" aria-pressed={s.stage === b.stage} onClick={() => pickStage(b.stage)}>{t("perf.bottleneck_line", { component: b.component, stage: b.stage, over: b.over, near: b.near })}</button>
-              {b.cause && <span> {t(CAUSE[b.cause])}</span>}
+              <span>{t(b.over > 0 ? "perf.state.over" : "perf.state.near")}</span>{" "}
+              <span>{b.cause ? t(CAUSE[b.cause]) : b.component}</span>
+              <button type="button" aria-pressed={s.stage === b.stage} onClick={() => pickStage(b.stage)}>{t("perf.bottleneck_line", { component: b.component, stage: stageLabelKey(b.stage) ? t(stageLabelKey(b.stage)!) : b.stage, over: b.over, near: b.near })}</button>
             </li>
           ))}
         </ul>
@@ -80,11 +86,7 @@ export function PerformancePage() {
       {view.stages && view.stages.length > 0 && (
         <>
           <h2>{t("perf.stages")}</h2>
-          <ul>
-            {view.stages.map((st) => (
-              <li key={st.stage} data-state={st.state}>{t("perf.stage_line", { stage: st.stage, p50: ms(st.p50_ms), p95: ms(st.p95_ms), budget: ms(st.budget_ms) })} <span>{t(STATE[st.state])}</span></li>
-            ))}
-          </ul>
+          <StageTimeline stages={view.stages} selected={s.stage} onPick={pickStage} />
         </>
       )}
       {view.quality && view.quality.length > 0 && (
