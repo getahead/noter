@@ -168,6 +168,9 @@ pub enum ProposalKind {
     NameSpeaker,
     MergeTopics,
     MergePeople,
+    /// A correction a model staged through noter-mcp's `propose_correction`: one field of a
+    /// segment, item, speaker or glossary term, `before` to `after`, applied only when accepted.
+    Correction,
 }
 
 /// A proposal is a change with status `proposed` (PRD › Data model, `changes`).

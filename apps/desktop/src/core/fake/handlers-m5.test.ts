@@ -276,6 +276,58 @@ describe("fake core accepted term proposals", () => {
   });
 });
 
+// #1441: noter-mcp's `propose_correction` stages a proposal of kind `correction`; Activity and Today list it
+// and the user decides it like any other proposal.
+describe("fake core correction proposals", () => {
+  const staged = (fake: FakeCore) => {
+    const transcript = fake.world.transcripts.find((t) => t.segments.some((s) => s.pass === "live"))!;
+    const segment = transcript.segments.find((s) => s.pass === "live")!;
+    const before = segment.text.split(" ")[0]!;
+    const proposal: ProposalRow = {
+      ...fake.world.proposals[0]!,
+      id: "chg_correction",
+      batch_id: null,
+      kind: "correction",
+      title: "Proposed a correction to a segment text",
+      reason: "Anna said Monday",
+      target: { kind: "segment", id: segment.id, label: segment.text },
+      count: 1,
+      evidence: [],
+      term: null,
+      spans: [{ call_id: transcript.call_id, t0_ms: segment.t0_ms, t1_ms: segment.t1_ms, before, after: "Monday" }],
+      spans_total: 1,
+    };
+    fake.world.proposals.unshift(proposal);
+    fake.world.app.proposals.waiting = fake.world.proposals.length;
+    return { proposal, segment };
+  };
+
+  it("lists a correction and filters by its kind", async () => {
+    const fake = core();
+    const { proposal } = staged(fake);
+    const only = (await fake.invoke("proposals_list", { kinds: ["correction"], page })) as { rows: ProposalRow[] };
+    expect(only.rows.map((p) => p.id)).toEqual([proposal.id]);
+    const others = (await fake.invoke("proposals_list", { kinds: ["close_item"], page })) as { rows: ProposalRow[] };
+    expect(others.rows.map((p) => p.id)).not.toContain(proposal.id);
+  });
+
+  it("applies an accepted correction to its span and logs the decision; a rejection changes nothing", async () => {
+    const fake = core();
+    const { proposal, segment } = staged(fake);
+    const accepted = (await fake.invoke("proposal_decide", { proposal_id: proposal.id, rev: proposal.rev, decision: "accept" })) as { status: string; applied: number };
+    expect(accepted).toMatchObject({ status: "applied", applied: 1 });
+    expect(segment.text).toContain("Monday");
+    expect(fake.world.proposals.map((p) => p.id)).not.toContain(proposal.id);
+
+    const again = core();
+    const second = staged(again);
+    const text = second.segment.text;
+    const rejected = (await again.invoke("proposal_decide", { proposal_id: second.proposal.id, rev: second.proposal.rev, decision: "reject" })) as { status: string };
+    expect(rejected.status).toBe("rejected");
+    expect(second.segment.text).toBe(text);
+  });
+});
+
 // #1476: decision rows are undoable while applied; undoing a rejection puts the proposal back, undoing an
 // acceptance undoes its batch, a second undo says already_undone and a decision cannot be redone.
 describe("fake core undo of decision rows", () => {

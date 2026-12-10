@@ -2383,7 +2383,7 @@
       ]
     }
   ],
-  "contract_version": "2.45",
+  "contract_version": "2.46",
   "default_retryable": [
     "not_ready",
     "internal",

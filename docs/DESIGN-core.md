@@ -3028,6 +3028,7 @@ Items of the DESIGN checklist that do not apply, with the reason; everything els
 
 ## Change Log
 
+- 2026-12-10: Contract 2.46. `ProposalKind` gains `correction` (#1441, owner-delegated decision): noter-mcp's `propose_correction` stages one, and Activity and Today list it for the user to decide. The bump also covers the additive M5 asks that shipped without one (C-1..C-11 and C-14 in #1453, `HistoryListArgs.proposal_decisions` in #1470).
 - 2026-11-29: Skill output `role-reviews-fused` (`FusedRoleReviewsOutput`) for the fused post-call council (owner decision).
 - 2026-11-28: `NavTarget` gains `call_ask` (owner decision): Ask About This Call from the menu bar and its hotkey open the call screen with the Ask field focused, carried on `nav:request` instead of a new event.
 - 2026-11-29: `role_review_rate` and `RoleReview.rating` (owner decision): the Call page's **Useful** and **Not useful** on an agent's review, stored on the review's `summaries` row and counted in `AgentStats.useful_share` with card ratings.
