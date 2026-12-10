@@ -56,7 +56,7 @@ describe("Performance page (cpt-noter-component-screen-performance)", () => {
       cost_usd: 0.31,
       machine: { chip: "M4", memory_gb: 16, os_version: "15.1" },
     });
-    for (const text of ["Median 4.2 s", "Getting worse", "3 more calls needed", "Claude’s first token is slow.", "signals · p50 180 ms · p95 – ms · budget 250 ms", "Corrections · 26% · 9 calls", "Reopened · – · 0 calls", "$0.31", "Measured on M4, 16 GB, 15.1"])
+    for (const text of ["Median 4.2 s", "Trend: worsening", "Needs 3 more calls", "Claude’s first token is slow.", "signals · p50 180 ms · p95 – ms · budget 250 ms", "Corrections · 26% · 9 calls", "Reopened · – · 0 calls", "$0.31", "Measured on M4, 16 GB, 15.1"])
       expect(html.replace(/&#x27;|&#39;/g, "’")).toContain(text);
     expect(render(ov())).not.toContain("Stages");
   });

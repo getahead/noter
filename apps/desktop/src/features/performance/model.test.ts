@@ -63,6 +63,8 @@ describe("metric filter and tile detail", () => {
     expect(tileStatus(tile({ p50: 4.2, trend_word: "worse" }))).toMatchObject({ p50: 4.2, trend: "worse", needed: 0 });
     expect(tileStatus(tile({ state: "not_enough_data", p95: null, p50: 1, calls_needed: 3 }))).toMatchObject({ value: null, p50: null, needed: 3 });
     expect(tileStatus(tile())).toMatchObject({ p50: null, trend: null });
+    expect(tileStatus(tile({ trend_word: "worse" }), "last_call").trend).toBeNull();
+    expect(tileStatus(tile({ trend_word: "worse" }), "days7").trend).toBe("worse");
   });
   it("a rate is a whole percent, and absent stays absent", () => {
     expect(rateText(0.256)).toBe("26");

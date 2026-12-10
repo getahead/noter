@@ -51,11 +51,11 @@ export const toggleStage = (current: string | null, picked: string): string | nu
 export const toggleMetric = (current: string | null, picked: string): string | null => toggleStage(current, picked);
 
 // @cpt-algo:cpt-noter-algo-ui-performance-metric-presentation:p6
-/** The core's state word, p95, median, trend word and calls still needed; an absent value stays absent, never zero. */
-export function tileStatus(tile: MetricTile): { word: BudgetLevelState; value: number | null; p50: number | null; trend: TrendWord | null; needed: number } {
+/** The core's state word, p95, median, trend word (none for Last Call: one call has no trend) and calls still needed; an absent value stays absent, never zero. */
+export function tileStatus(tile: MetricTile, period: PerfPeriod | null = null): { word: BudgetLevelState; value: number | null; p50: number | null; trend: TrendWord | null; needed: number } {
   // @cpt-begin:cpt-noter-algo-ui-performance-metric-presentation:p6:inst-no-data
   const none = tile.state === "not_enough_data";
-  return { word: tile.state, value: none ? null : tile.p95, p50: none ? null : (tile.p50 ?? null), trend: none ? null : (tile.trend_word ?? null), needed: tile.calls_needed ?? 0 };
+  return { word: tile.state, value: none ? null : tile.p95, p50: none ? null : (tile.p50 ?? null), trend: none || period === "last_call" ? null : (tile.trend_word ?? null), needed: tile.calls_needed ?? 0 };
   // @cpt-end:cpt-noter-algo-ui-performance-metric-presentation:p6:inst-no-data
 }
 

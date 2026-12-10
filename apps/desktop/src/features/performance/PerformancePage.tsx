@@ -49,7 +49,7 @@ export function PerformancePage() {
       <h2>{t("perf.targets")}</h2>
       <ul aria-label={t("perf.targets")}>
         {view.tiles.map((tile) => {
-          const { word, value, p50, trend, needed } = tileStatus(tile);
+          const { word, value, p50, trend, needed } = tileStatus(tile, s.period);
           return (
             <li key={tile.metric} data-component="cpt-noter-component-ui-metric-tile" data-state={word} data-selected={s.metric === tile.metric || undefined}>
               <button type="button" aria-pressed={s.metric === tile.metric} aria-label={t("perf.filter_metric", { metric: tile.label })} onClick={() => pickMetric(tile.metric)}>{tile.label}</button>{" "}
