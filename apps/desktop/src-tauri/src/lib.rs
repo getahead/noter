@@ -6,6 +6,7 @@
 
 mod alert_keys;
 pub mod e2e_log;
+mod footprint;
 mod keychain;
 mod machine;
 mod native;
@@ -370,6 +371,7 @@ fn boot<R: Runtime>(
         account_cli: Arc::new(accounts),
         mcp_source: Arc::new(HttpMcp::new(browser(surfaces.clone()))),
         machine: machine::read(),
+        footprint: Arc::new(footprint::MacFootprint::new()),
         ..CoreDeps::new(Arc::new(SystemClock), events)
     };
     match Core::open(&dir, deps) {

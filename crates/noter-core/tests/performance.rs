@@ -889,3 +889,127 @@ async fn the_brief_carries_the_trend_of_an_over_budget_tile_with_or_without_a_di
         "{md}"
     );
 }
+
+// ---- Closing pass: the roll-up and trend criteria the earlier tests did not name ----
+
+impl Rig {
+    fn call_of(&self, id: &str, started_at: i64, call_type: &str) {
+        let row = Mutation {
+            entity_type: "call",
+            table: "calls",
+            id: id.into(),
+            base_rev: None,
+            bump_rev: true,
+            values: vec![
+                ("started_at", json!(started_at)),
+                ("ended_at", json!(started_at + 3_600_000)),
+                ("title", json!(format!("Call {id}"))),
+                ("call_type", json!(call_type)),
+                ("status", json!("ready")),
+                ("mode_used", json!("cloud_redacted")),
+            ],
+        };
+        self.core.store().write(row, meta()).unwrap();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_rollup_transaction_keeps_the_last_valid_rows() {
+    let r = rig();
+    r.call("call_a", NOW - DAY);
+    r.metric(
+        "call_a",
+        NOW - DAY,
+        "tick_stage",
+        "signals",
+        200.0,
+        Some("t1"),
+    );
+    testing::roll_up(&r.core).unwrap();
+    let read = |r: &Rig| -> Vec<(String, f64)> {
+        r.core
+            .store()
+            .read(|c| {
+                let mut q = c.prepare("SELECT day, p95 FROM metric_rollups ORDER BY day")?;
+                let rows = q.query_map([], |x| Ok((x.get(0)?, x.get(1)?)))?;
+                rows.collect()
+            })
+            .unwrap()
+    };
+    let before = read(&r);
+    assert_eq!(before.len(), 1);
+    // The delete of the day and a bad insert are one transaction: the bad row undoes both.
+    let bad = Insert {
+        table: "metric_rollups",
+        values: vec![("no_such_column", json!(1))],
+    };
+    let days = vec![before[0].0.clone()];
+    assert!(r.core.store().replace_rollups(days, vec![bad]).is_err());
+    assert_eq!(read(&r), before, "the last valid roll-up survives");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_call_type_filter_isolates_its_calls_from_the_tiles() {
+    let r = rig();
+    r.call_of("slow", NOW - DAY, "planning");
+    r.call_of("fast", NOW - DAY / 2, "one_on_one");
+    r.metric("slow", NOW - DAY, "lag", "hypothesis", 3_000.0, None);
+    r.metric("fast", NOW - DAY / 2, "lag", "hypothesis", 500.0, None);
+    let args = PerfOverviewArgs {
+        period: PerfPeriod::Days7,
+        call_type: Some(CallTypeId("one_on_one".into())),
+    };
+    let o = r.core.perf_overview(&main_window(), args).await.unwrap();
+    assert_eq!(o.calls_measured, 1);
+    assert!((tile(&o, "hypothesis_lag").p95.unwrap() - 0.5).abs() < 1e-3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_trend_holds_the_last_twenty_measured_calls_oldest_first() {
+    let r = rig();
+    for i in 0..25i64 {
+        let id = format!("c{i:02}");
+        let at = NOW - (26 - i) * DAY / 2;
+        r.call(&id, at);
+        r.metric(&id, at, "lag", "hypothesis", (i + 1) as f64 * 100.0, None);
+    }
+    let o = r.overview(PerfPeriod::Days30).await;
+    let trend = &tile(&o, "hypothesis_lag").trend;
+    assert_eq!(trend.len(), 20);
+    assert!(
+        (trend[0] - 0.6).abs() < 1e-3 && (trend[19] - 2.5).abs() < 1e-3,
+        "{trend:?}"
+    );
+    assert!(
+        trend.windows(2).all(|w| w[0] < w[1]),
+        "oldest first: {trend:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn no_talk_time_is_ever_derived_from_calls_recorded_without_behaviour_metrics() {
+    let r = rig();
+    r.call("call_a", NOW - DAY);
+    r.metric(
+        "call_a",
+        NOW - DAY,
+        "tick_stage",
+        "signals",
+        100.0,
+        Some("t1"),
+    );
+    testing::roll_up(&r.core).unwrap();
+    let talk: i64 = r
+        .core
+        .store()
+        .read(|c| {
+            c.query_row(
+                "SELECT (SELECT COUNT(*) FROM metrics WHERE name LIKE '%talk%') + \
+                        (SELECT COUNT(*) FROM metric_rollups WHERE name LIKE '%talk%')",
+                [],
+                |x| x.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(talk, 0);
+}
