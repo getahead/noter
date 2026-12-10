@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActivityView, ChangeRow, JobRunRow, ProposalRow } from "../../core/bindings";
-import { activityState, actorOf, failureReason, focusAfter, mergeRows, oldestBefore, openOf, proposalOf, runningJobs, sectionsOf, settingsPaneFor, WINDOW } from "./activity";
+import { activityState, actorOf, failureReason, focusAfter, mergeRows, oldestBefore, openOf, proposalOf, runningJobs, sectionsOf, settingsTargetFor, WINDOW } from "./activity";
 import { createBridge } from "../../app/bridge/bridge";
 import { FakeCore } from "../../core/fake/fake-core";
 import { decide, loadActivity, readCurrent, readEarlier, readTerm, saveRule } from "./actions";
@@ -152,7 +152,9 @@ describe("A-5 helpers", () => {
     expect(openOf(row("glossary", "gls_1"))).toBeNull();
   });
   it("a failed sync opens Knowledge Sources, any other failed job Maintenance", () => {
-    expect(settingsPaneFor("source_sync")).toBe("knowledge_sources");
-    expect(settingsPaneFor("evidence_collection")).toBe("maintenance");
+    const run = (kind: string, source_id?: string | null) => ({ kind, source_id }) as JobRunRow;
+    expect(settingsTargetFor(run("source_sync", "src_9"))).toEqual({ type: "settings", pane: "knowledge_sources", source_id: "src_9" });
+    expect(settingsTargetFor(run("source_sync"))).toEqual({ type: "settings", pane: "knowledge_sources", source_id: null });
+    expect(settingsTargetFor(run("evidence_collection", "src_9"))).toEqual({ type: "settings", pane: "maintenance" });
   });
 });

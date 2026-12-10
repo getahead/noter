@@ -80,8 +80,9 @@ export function focusAfter(ids: string[], gone: string): string | null {
 // @cpt-end:cpt-noter-algo-ui-activity-sections:p6:inst-focus
 
 // @cpt-begin:cpt-noter-flow-ui-activity-maintenance:p6:inst-enter
-/** A failed source sync opens Knowledge Sources; the other jobs open their Maintenance row. */
-export const settingsPaneFor = (kind: JobKind): SettingsPane => (kind === "source_sync" ? "knowledge_sources" : "maintenance");
+/** A failed source sync opens Knowledge Sources with its source selected; the other jobs open their Maintenance row. */
+export const settingsTargetFor = (run: JobRunRow): NavTarget =>
+  run.kind === "source_sync" ? { type: "settings", pane: "knowledge_sources", source_id: run.source_id ?? null } : { type: "settings", pane: "maintenance" };
 // @cpt-end:cpt-noter-flow-ui-activity-maintenance:p6:inst-enter
 
 // @cpt-begin:cpt-noter-flow-ui-activity-undo-batch:p6:inst-inspector

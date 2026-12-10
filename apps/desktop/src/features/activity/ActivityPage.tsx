@@ -20,7 +20,7 @@ import { slots as itemSlots } from "../items/slots";
 import { groupByDay, sameTarget, undoTarget } from "../history/history";
 import { holdUndo, runUndo, undoWorking, useUndo } from "../history/undo";
 import "../history/history.css";
-import { activityState, failureReason, focusAfter, mergeRows, oldestBefore, openOf, remembered, runningJobs, sectionsOf, settingsPaneFor, WINDOW, type ActivityFilter, type ActivityState } from "./activity";
+import { activityState, failureReason, focusAfter, mergeRows, oldestBefore, openOf, remembered, runningJobs, sectionsOf, settingsTargetFor, WINDOW, type ActivityFilter, type ActivityState } from "./activity";
 import { decide, loadActivity, readCurrent, readDecisions, readEarlier, readTerm, saveRule } from "./actions";
 import { INITIAL, ruleVariants, shownProposals, step, type Ev, type Op, type RowState } from "./proposal";
 import { BatchRow } from "./BatchRow";
@@ -161,7 +161,7 @@ export function ActivityPage({ filter, setFilter, focusId = null }: { filter: Ac
   };
   // @cpt-end:cpt-noter-flow-ui-activity-maintenance:p6:inst-run
   // @cpt-begin:cpt-noter-flow-ui-activity-maintenance:p6:inst-enter
-  const openSettings = (run: JobRunRow) => void bridge.act("window:navigate", "window_navigate", () => bridge.core.windowNavigate({ target: { type: "settings", pane: settingsPaneFor(run.kind) } }));
+  const openSettings = (run: JobRunRow) => void bridge.act("window:navigate", "window_navigate", () => bridge.core.windowNavigate({ target: settingsTargetFor(run) }));
   // @cpt-end:cpt-noter-flow-ui-activity-maintenance:p6:inst-enter
   const openRow = (row: Change) => {
     const to = openOf(row);
