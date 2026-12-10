@@ -101,6 +101,67 @@ fn copy(store: &Store, to: &Path) -> Result<(), CoreError> {
         .map_err(internal)
 }
 
+/// What recovery restored.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Recovered {
+    /// The snapshot's file name in the backups folder.
+    pub restored_from: String,
+}
+
+/// Replaces the corrupt database at `db` with the newest snapshot in `dir` that passes
+/// `verify`. The corrupt file (and its WAL) is kept beside it as `<db>.corrupt-<stamp>` and
+/// every snapshot stays, so recovery never destroys its own sources. With no passing snapshot
+/// nothing is touched and the error says so.
+pub fn recover(db: &Path, dir: &Path, stamp: i64) -> Result<Recovered, CoreError> {
+    // @cpt-begin:cpt-noter-algo-core-maintenance-recover:p1:inst-recover-select
+    let chosen = snapshots(dir)
+        .unwrap_or_default()
+        .into_iter()
+        .rev()
+        .find(|s| verify(s).is_ok());
+    // @cpt-end:cpt-noter-algo-core-maintenance-recover:p1:inst-recover-select
+    // @cpt-begin:cpt-noter-algo-core-maintenance-recover:p1:inst-recover-no-backup
+    let Some(chosen) = chosen else {
+        return Err(internal(
+            "no backup passes its check; the database was left as it is",
+        ));
+    };
+    // @cpt-end:cpt-noter-algo-core-maintenance-recover:p1:inst-recover-no-backup
+    // @cpt-begin:cpt-noter-algo-core-maintenance-recover:p1:inst-recover-restore
+    let side = |suffix: &str| {
+        let mut name = db.as_os_str().to_owned();
+        name.push(suffix);
+        PathBuf::from(name)
+    };
+    let mut moved = vec![];
+    for ext in ["", "-wal", "-shm"] {
+        let from = side(ext);
+        if from.exists() {
+            let to = side(&format!(".corrupt-{stamp:016}{ext}"));
+            std::fs::rename(&from, &to).map_err(io)?;
+            moved.push((from, to));
+        }
+    }
+    let staged = side(".restore");
+    let restored = std::fs::copy(&chosen, &staged)
+        .and_then(|_| std::fs::rename(&staged, db))
+        .map_err(io);
+    if let Err(e) = restored {
+        let _ = std::fs::remove_file(&staged);
+        for (from, to) in moved {
+            let _ = std::fs::rename(to, from);
+        }
+        return Err(e);
+    }
+    // @cpt-end:cpt-noter-algo-core-maintenance-recover:p1:inst-recover-restore
+    Ok(Recovered {
+        restored_from: chosen
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+    })
+}
+
 impl Store {
     /// `PRAGMA integrity_check` on the live database: `Ok`, or an error naming the first problem
     /// the check reports (page numbers, never record text).
