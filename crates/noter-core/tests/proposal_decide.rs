@@ -404,3 +404,91 @@ async fn always_for_this_term_accepts_the_batch_and_saves_the_rule_together() {
     assert_eq!(err.code, ErrorCode::InvalidInput);
     assert_eq!(status(&statuses(&core), "chg_s1"), "proposed");
 }
+
+async fn history(core: &Core, decisions: bool, batch: Option<&str>) -> Vec<ChangeRow> {
+    core.history_list(
+        &main_window(),
+        HistoryListArgs {
+            target: HistoryTarget::All,
+            actor: ActorFilter::All,
+            job_id: None,
+            from: None,
+            to: None,
+            batch_id: batch.map(BatchId::new),
+            proposal_decisions: decisions,
+            page: PageRequest {
+                cursor: None,
+                limit: None,
+            },
+        },
+    )
+    .await
+    .unwrap()
+    .rows
+}
+
+#[tokio::test]
+async fn a_rejection_and_a_dismissal_each_log_one_decision_row_at_decision_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, _) = open(dir.path());
+    seed(&core);
+    let rev = rev_of(&core, "chg_t1").await;
+    decide(&core, "chg_t1", rev.0, ProposalDecision::Reject)
+        .await
+        .unwrap();
+    decide(&core, "chg_s1", 99, ProposalDecision::Dismiss)
+        .await
+        .unwrap();
+
+    let decisions = history(&core, true, None).await;
+    // One row per decision (not one per proposed row), written by the user, nothing to undo.
+    assert_eq!(decisions.len(), 2);
+    for row in &decisions {
+        assert_eq!(row.actor, Actor::You);
+        assert_eq!(row.status, ChangeStatus::Applied);
+        assert!(!row.undoable);
+        assert!(row.summary.starts_with("Rejected: "), "{}", row.summary);
+    }
+    // The proposal's own rows are `rejected` and stay out of the decision view.
+    let all = history(&core, false, None).await;
+    assert_eq!(all.len(), 4 + 2);
+    assert!(decisions.iter().all(|d| d.at.0 > NOW - 10_000 + 4));
+}
+
+#[tokio::test]
+async fn accepted_rows_are_decisions_and_proposals_never_are() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, _) = open(dir.path());
+    seed(&core);
+    assert!(
+        history(&core, true, None).await.is_empty(),
+        "waiting rows are no decision"
+    );
+    let rev = rev_of(&core, "chg_t1").await;
+    decide(&core, "chg_t1", rev.0, ProposalDecision::Accept)
+        .await
+        .unwrap();
+    let mut ids: Vec<_> = history(&core, true, None)
+        .await
+        .iter()
+        .map(|r| r.id.as_str().to_string())
+        .collect();
+    ids.sort();
+    assert_eq!(ids, ["chg_t1", "chg_t2", "chg_t3"]);
+}
+
+#[tokio::test]
+async fn history_honours_the_batch_filter_alone_and_with_the_decision_filter() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, _) = open(dir.path());
+    seed(&core);
+    assert_eq!(history(&core, false, Some("bat_term")).await.len(), 3);
+    assert!(history(&core, false, Some("bat_none")).await.is_empty());
+    assert!(history(&core, true, Some("bat_term")).await.is_empty());
+    let rev = rev_of(&core, "chg_t1").await;
+    decide(&core, "chg_t1", rev.0, ProposalDecision::Accept)
+        .await
+        .unwrap();
+    assert_eq!(history(&core, true, Some("bat_term")).await.len(), 3);
+    assert!(history(&core, true, Some("bat_single")).await.is_empty());
+}
