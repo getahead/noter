@@ -31,7 +31,10 @@ pub struct MetricTile {
     pub metric: String,
     pub label: String,
     pub unit: String,
+    /// The p95 in `unit` for a latency; for a rate tile (`higher_is_better`) a fraction from 0 to 1
+    /// (the UI shows whole percents).
     pub p95: Option<f32>,
+    /// In the same unit as `p95`: seconds or minutes for a latency, a fraction from 0 to 1 for a rate.
     pub target: f32,
     /// Release blocker metric.
     pub blocker: bool,
@@ -139,7 +142,8 @@ pub struct StageStat {
 pub struct QualityRate {
     /// "corrections", "reopened", "proposals_accepted", "citations_accepted", "prompt_use".
     pub metric: String,
-    /// `None` while there is nothing to divide by.
+    /// A fraction from 0 to 1 (the UI shows whole percents); `None` while there is nothing to
+    /// divide by.
     pub rate: Option<f32>,
     pub calls: u32,
 }

@@ -2407,7 +2407,12 @@ export type MetricTile = {
 	metric: string,
 	label: string,
 	unit: string,
+	/**
+	 *  The p95 in `unit` for a latency; for a rate tile (`higher_is_better`) a fraction from 0 to 1
+	 *  (the UI shows whole percents).
+	 */
 	p95: number | null,
+	/**  In the same unit as `p95`: seconds or minutes for a latency, a fraction from 0 to 1 for a rate. */
 	target: number | null,
 	/**  Release blocker metric. */
 	blocker: boolean,
@@ -2960,7 +2965,10 @@ export type Provenance = { type: "this_call"; span: TimeSpan } | { type: "past_c
 export type QualityRate = {
 	/**  "corrections", "reopened", "proposals_accepted", "citations_accepted", "prompt_use". */
 	metric: string,
-	/**  `None` while there is nothing to divide by. */
+	/**
+	 *  A fraction from 0 to 1 (the UI shows whole percents); `None` while there is nothing to
+	 *  divide by.
+	 */
 	rate: number | null,
 	calls: number,
 };
