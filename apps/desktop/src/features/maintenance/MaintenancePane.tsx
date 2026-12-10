@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { useWindow } from "../../app/use-window";
-import type { JobList, JobRow, JobRunRow, MaintenanceSettings } from "../../core/bindings";
+import type { JobList, JobRow, JobRunRow, MaintenanceSettings, UiPrefs } from "../../core/bindings";
 import { t } from "../../i18n/format";
 import { InlineBanner } from "../../ui/feedback/inline-banner";
 import { Checkbox } from "../../ui/primitives/checkbox";
@@ -13,7 +13,7 @@ import { TextField } from "../../ui/primitives/text-field";
 import { saveSection, useRowErrors } from "../settings/actions";
 import { Group, Row } from "../settings/form";
 import type { PaneProps } from "../settings/pane-props";
-import { backupsValid, jobState, latestRun, timeValid, type JobState } from "./maintenance";
+import { backupsValid, jobState, latestRun, runDetail, timeValid, type JobState } from "./maintenance";
 
 const STATE_KEY = { IDLE: "maintenance.state.IDLE", OFF: "maintenance.state.OFF", WAITING: "maintenance.state.WAITING", RUNNING: "maintenance.state.RUNNING", PAUSED: "maintenance.state.PAUSED", SUCCEEDED: "maintenance.state.SUCCEEDED", FAILED: "maintenance.state.FAILED", CANCELLED: "maintenance.state.CANCELLED" } as const;
 const EVIDENCE = [["jira", "maintenance.jira", "acli"], ["bitbucket", "maintenance.bitbucket", "bkt"], ["github", "maintenance.github", "gh"], ["later_calls", "maintenance.later_calls", null]] as const;
@@ -23,6 +23,7 @@ export function MaintenancePane({ bridge, settings }: PaneProps) {
   const [failed, setFailed] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const runs = useWindow(bridge, (s) => s.jobs);
+  const prefs = useWindow(bridge, (s) => s.app?.prefs);
   const rowError = useRowErrors(bridge);
 
   // @cpt-begin:cpt-noter-flow-ui-activity-maintenance:p6:inst-read
@@ -65,6 +66,7 @@ export function MaintenancePane({ bridge, settings }: PaneProps) {
       failed={failed}
       refused={refused}
       runs={runs}
+      prefs={prefs}
       rowError={(path) => rowError("maintenance", path)}
       onSave={(edits) => void saveSection(bridge, "maintenance", edits)}
       onEvidence={(key, on) => void saveSection(bridge, "evidence", { [key]: on })}
@@ -84,6 +86,7 @@ export interface MaintenanceViewProps {
   failed: boolean;
   refused: string | null;
   runs: Record<string, JobRunRow>;
+  prefs?: UiPrefs;
   rowError: (path: string) => string | null;
   onSave: (edits: Partial<MaintenanceSettings>) => void;
   onEvidence: (key: (typeof EVIDENCE)[number][0], on: boolean) => void;
@@ -135,7 +138,7 @@ export function MaintenanceView(p: MaintenanceViewProps) {
           const state: JobState = jobState(j, run);
           const active = state === "RUNNING" || state === "PAUSED" || state === "WAITING";
           return (
-            <Row key={j.id} label={j.name} note={[t(STATE_KEY[state]), j.trigger, j.blocked_by_call && t("maintenance.call_block")].filter(Boolean).join(" · ")}>
+            <Row key={j.id} label={j.name} note={[t(STATE_KEY[state]), ...runDetail(run, p.prefs), j.trigger, j.blocked_by_call && t("maintenance.call_block")].filter(Boolean).join(" · ")}>
               <Checkbox ariaLabel={j.name} checked={j.enabled} onAction={(on) => p.onEnable(j, on)} />
               {active ? (
                 <PushButton label={t("maintenance.cancel")} size="small" onAction={() => p.onCancel(j)} />

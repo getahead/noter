@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ChangeRow, UiPrefs } from "../../core/bindings";
-import { actorLabel, coalesce, fieldLabel, groupByDay, historyKey, historyState, jobsOf, readHistoryPages, sameTarget, undoTarget } from "./history";
+import { actorLabel, coalesce, entityLabel, fieldLabel, groupByDay, historyKey, historyState, jobsOf, readHistoryPages, sameTarget, undoTarget } from "./history";
 
 const prefs: UiPrefs = { time_format: "h24", first_weekday: 1, time_zone: "UTC" };
 const NOW = Date.UTC(2026, 10, 5, 12);
@@ -68,6 +68,10 @@ describe("history (cpt-noter-flow-ui-history-undo-read)", () => {
     expect(fieldLabel("review_state")).toBe("Review");
     expect(fieldLabel("current_version_id")).toBe("Version");
     expect(fieldLabel("cleanup_progress")).toBeUndefined();
+    // a settings section in words, never its snake_case key
+    expect(fieldLabel("call_screen")).toBe("Call screen");
+    expect(fieldLabel("menu_bar")).toBe("Menu bar");
+    expect(fieldLabel("setup")).toBe("Setup");
     expect(fieldLabel(null)).toBeUndefined();
   });
 });
@@ -112,5 +116,9 @@ describe("coalesce (History rereads once per burst of call changes)", () => {
     reread();
     reread();
     await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+describe("entityLabel", () => {
+  it("names a setting row Settings, and any other record by its own label", () => {
+    expect(entityLabel({ kind: "setting", id: "settings", label: "settings" })).toBe("Settings");
+    expect(entityLabel({ kind: "call", id: "c", label: "Backend sync" })).toBe("Backend sync");
   });
 });
