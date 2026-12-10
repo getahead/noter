@@ -3,13 +3,47 @@
 //! pull request dated strictly after the item; anything weaker is a proposal. The evidence row, the
 //! item and its change row commit in one transaction.
 
-use noter_db::rusqlite::{params, OptionalExtension, Transaction};
+use noter_db::rusqlite::{params, OptionalExtension, Row, Transaction};
 use noter_db::{apply_mutation, ChangeMeta, Insert, Logged, Mutation};
 use noter_protocol::model::*;
 use noter_protocol::*;
 use serde_json::json;
 
 use crate::Core;
+
+/// The evidence columns `evidence_view` reads, in its order, over `e` (evidence).
+pub(crate) const EVIDENCE_COLUMNS: &str =
+    "e.id, e.source, e.ref, e.summary, e.confidence, e.dated_at, e.collected_at, e.closed_item";
+
+/// An evidence row as the views show it; a pull request's reference is its URL.
+pub(crate) fn evidence_view(r: &Row<'_>) -> noter_db::rusqlite::Result<EvidenceView> {
+    let source: String = r.get(1)?;
+    let reference: String = r.get(2)?;
+    let confidence: String = r.get(4)?;
+    Ok(EvidenceView {
+        id: EvidenceId::new(r.get::<_, String>(0)?),
+        source: match source.as_str() {
+            "jira" => EvidenceSource::Jira,
+            "bitbucket" => EvidenceSource::Bitbucket,
+            "github" => EvidenceSource::Github,
+            _ => EvidenceSource::Call,
+        },
+        url: reference.starts_with("http").then(|| reference.clone()),
+        reference,
+        // shortcut: a call span is not stored on the evidence row yet; E-2 writes it with the
+        // first evidence from a later call and fills this in.
+        span: None,
+        summary: r.get(3)?,
+        confidence: match confidence.as_str() {
+            "high" => ConfidenceLevel::High,
+            "medium" => ConfidenceLevel::Medium,
+            _ => ConfidenceLevel::Low,
+        },
+        dated_at: TimestampMs(r.get(5)?),
+        collected_at: TimestampMs(r.get(6)?),
+        closed_item: r.get(7)?,
+    })
+}
 
 /// What a tool or an analysis found, and how strong it is.
 #[derive(Debug, Clone, PartialEq)]

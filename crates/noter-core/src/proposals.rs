@@ -13,6 +13,7 @@ use noter_protocol::model::*;
 use noter_protocol::*;
 
 use crate::app::WholeState;
+use crate::evidence::{evidence_view, EVIDENCE_COLUMNS};
 use crate::history::{change_row, raw_rows, select_sql, LISTED};
 use crate::settings::invalid;
 use crate::Core;
@@ -99,41 +100,14 @@ fn rev_of(c: &Connection, entity: &EntityRef) -> Db<Rev> {
 }
 
 fn evidence_of(c: &Connection, group: &str) -> Db<Vec<EvidenceView>> {
-    let mut stmt = c.prepare(
-        "SELECT e.id, e.source, e.ref, e.summary, e.confidence, e.dated_at, e.collected_at, e.closed_item
+    let mut stmt = c.prepare(&format!(
+        "SELECT {EVIDENCE_COLUMNS}
          FROM evidence e
          WHERE e.id IN (SELECT j.value FROM changes p, json_each(p.evidence_ids) j
                         WHERE p.status = 'proposed' AND COALESCE(p.batch_id, p.id) = ?)
-         ORDER BY e.dated_at, e.id",
-    )?;
-    let rows = stmt.query_map(params![group], |r| {
-        let source: String = r.get(1)?;
-        let reference: String = r.get(2)?;
-        let confidence: String = r.get(4)?;
-        Ok(EvidenceView {
-            id: EvidenceId::new(r.get::<_, String>(0)?),
-            source: match source.as_str() {
-                "jira" => EvidenceSource::Jira,
-                "bitbucket" => EvidenceSource::Bitbucket,
-                "github" => EvidenceSource::Github,
-                _ => EvidenceSource::Call,
-            },
-            url: reference.starts_with("http").then(|| reference.clone()),
-            reference,
-            // shortcut: a call span is not stored on the evidence row yet; E-2 writes it with the
-            // first evidence from a later call and fills this in.
-            span: None,
-            summary: r.get(3)?,
-            confidence: match confidence.as_str() {
-                "high" => ConfidenceLevel::High,
-                "medium" => ConfidenceLevel::Medium,
-                _ => ConfidenceLevel::Low,
-            },
-            dated_at: TimestampMs(r.get(5)?),
-            collected_at: TimestampMs(r.get(6)?),
-            closed_item: r.get(7)?,
-        })
-    })?;
+         ORDER BY e.dated_at, e.id"
+    ))?;
+    let rows = stmt.query_map(params![group], evidence_view)?;
     rows.collect()
 }
 
