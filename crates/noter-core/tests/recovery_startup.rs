@@ -171,3 +171,31 @@ async fn a_call_newer_than_the_backup_comes_back_from_its_files_once() {
     let core = open(dir.path(), 9_500).expect("recovers again");
     assert_eq!(list(core).await.len(), 1);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn after_a_restore_search_is_keyword_only_while_the_indexes_rebuild() {
+    let dir = tempfile::tempdir().unwrap();
+    backed_up_with_three_kept(dir.path()).await;
+    let call = dir.path().join("audio/call_lost2");
+    std::fs::create_dir_all(&call).unwrap();
+    std::fs::write(
+        call.join("items.json"),
+        r#"[{"id":"itm_2","rev":1,"call":{"id":"call_lost2","title":"Planning","started_at":1000,"call_type":"general"},"kind":"decision","text":"Ship Friday","lang":"en","status":"open","review":"accepted","created_by":"llm","is_engineering":false,"spans":[]}]"#,
+    )
+    .unwrap();
+    corrupt(dir.path()).await;
+    let events = Arc::new(Events::default());
+    let deps = CoreDeps::new(Arc::new(FixedClock::at(9_000)), events.clone());
+    let core = Core::open(dir.path(), deps)
+        .map(Arc::new)
+        .expect("recovers");
+    core.start_first_run();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let sets = events.named("degraded:changed");
+    assert!(
+        sets.iter().any(|s| s.to_string().contains("keyword_only")),
+        "keyword-only search is published while the rebuild runs: {sets:?}"
+    );
+    let runs = core.scheduler().runs().unwrap();
+    assert!(runs.iter().any(|r| r.kind == JobKind::IndexRebuild));
+}
