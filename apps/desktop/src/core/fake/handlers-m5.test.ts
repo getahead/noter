@@ -205,3 +205,39 @@ describe("fake core close proposals", () => {
     expect(glossary.terms.find((t) => t.term === "ostor")?.variants_latin).toEqual(["o-store", "o store"]);
   });
 });
+
+// A-2/A-3 asks: a batch is one collapsed row in Activity, and the counts follow a job retry.
+describe("fake core Activity rows and counts", () => {
+  it("shows a batch as one row that says how many changes it holds", async () => {
+    const fake = core();
+    const base = fake.world.changes[0]!;
+    const row = (id: string) => ({ ...base, id, batch_id: "bat_collapse", batch_size: 1, actor: { type: "you" } }) as unknown as ChangeRow;
+    fake.world.changes.unshift(row("chg_b1"), row("chg_b2"), row("chg_b3"));
+    const day = dayOf(base.at, fake.world.app.prefs);
+
+    const activity = (await fake.invoke("activity_get", { day, actor: "all" })) as Activity;
+
+    const rows = activity.groups.flatMap((g) => g.changes).filter((c) => c.batch_id === "bat_collapse");
+    expect(rows.length).toBe(1);
+    expect(rows[0]!.batch_size).toBe(3);
+  });
+
+  it("updates the needs-attention count and publishes it when a failed job is retried", async () => {
+    vi.useFakeTimers();
+    const fake = core();
+    fake.world.app.capture.phase = "idle" as never;
+    const job = fake.world.jobs.jobs.find((j) => j.kind !== "post_call")!;
+    job.last_run = { ...(job.last_run ?? ({ id: "run_failed", job_id: job.id, kind: job.kind, name: job.name, started_at: 1, counts: [], progress: null } as never)), status: "failed", error: "internal", finished_at: 2 } as never;
+    const counts: { needs_attention: number }[] = [];
+    await fake.listen("proposals:counts", (p) => void counts.push(p as never));
+    fake.world.app.proposals.needs_attention = fake.world.jobs.jobs.filter((j) => j.last_run?.status === "failed").length;
+    const before = fake.world.app.proposals.needs_attention;
+
+    await fake.invoke("job_run_now", { job_id: job.id });
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(before).toBeGreaterThan(0);
+    expect(fake.world.app.proposals.needs_attention).toBe(before - 1);
+    expect(counts.at(-1)?.needs_attention).toBe(before - 1);
+  });
+});

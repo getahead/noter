@@ -142,7 +142,13 @@ export function historyHandlers(fake: Core.FakeCore): Core.Handlers {
       if (group) group.changes.push(c);
       else groups.push({ run: jobId ? (world.jobs.jobs.find((j) => j.id === jobId)?.last_run ?? null) : null, changes: [c], total: 0 });
     }
-    groups.forEach((g) => (g.total = g.changes.length));
+    // A batch is one collapsed row that says how many changes it holds ("Show 43 changes").
+    groups.forEach((g) => {
+      g.total = g.changes.length;
+      const seen = new Map<string, number>();
+      g.changes.forEach((c) => c.batch_id && seen.set(c.batch_id, (seen.get(c.batch_id) ?? 0) + 1));
+      g.changes = g.changes.filter((c, i) => !c.batch_id || g.changes.findIndex((o) => o.batch_id === c.batch_id) === i).map((c) => (c.batch_id ? { ...c, batch_size: Math.max(c.batch_size, seen.get(c.batch_id)!) } : c));
+    });
     return {
       day,
       needs_attention: world.jobs.jobs.flatMap((j) => (j.last_run?.status === "failed" ? [{ ...j.last_run, source_id: j.kind === "source_sync" ? (world.sources.sources[0]?.id ?? null) : null }] : [])),
