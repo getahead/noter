@@ -19,8 +19,6 @@ import type { CallRow, CallTypeInfo, CallPageTab } from "../../core/bindings";
 import { archiveRerunKey, menuActs, readCall, saveTitle } from "./actions";
 import { review, reviewAll } from "../items/actions";
 import { focusNext } from "../items/ActionItemRow";
-import { callRoute } from "../performance/call-model";
-import { navigate } from "../shell/navigate";
 import { useExtras } from "./cache";
 import { useExport } from "./ExportSheet";
 import { deleteAudio, revealExport } from "./share-actions";
@@ -202,7 +200,7 @@ export function CallToolbar({ route, bridge, base, inspectorOpen, onToggleInspec
           {menu && call && (
             <Popover variant="item-menu" anchor={menu} align="end" label={t("callpage.more")} onClose={() => setMenu(null)}>
               <Menu
-                items={moreItems(call, types, { ...menuActs(bridge, call, () => setRenaming(true)), performance: () => navigate(callRoute(call.id)), regenerate: () => openRegenerate(["summary", "decisions", "action_items", "open_questions"]), deleteAudio: audioKept ? () => void deleteAudio(bridge, at.callId) : null, rerun })}
+                items={moreItems(call, types, { ...menuActs(bridge, call, () => setRenaming(true)), regenerate: () => openRegenerate(["summary", "decisions", "action_items", "open_questions"]), deleteAudio: audioKept ? () => void deleteAudio(bridge, at.callId) : null, rerun })}
                 onClose={() => setMenu(null)}
               />
             </Popover>

@@ -4,6 +4,7 @@ import { renderToString } from "react-dom/server";
 
 import { createBridge, type Bridge } from "../../app/bridge/bridge";
 import { FakeCore } from "../../core/fake/fake-core";
+import { navigateEffect } from "../shell/navigate";
 import { deleteCall, loadCall, loadTypes, menuActs, pageKey, openCallPage, openPrivacySettings, readCall, rename, reportView, requestNotifications, revealFolder, saveTitle, setCallType, setSensitive } from "./actions";
 import { holdExtras, resetCache, useDeleteError, useExtras } from "./cache";
 import { slots } from "./slots";
@@ -175,6 +176,11 @@ describe("opening the page and its controls", () => {
     expect(seen.map((s) => s[0])).toEqual(["call_update", "capture_set_sensitive", "open_external"]);
     expect(seen[1]![1]).toEqual({ call_id: id, sensitive: true });
     expect(acts.remove).toBeNull();
+    const pushed: unknown[] = [];
+    const release = navigateEffect((e) => void pushed.push(e));
+    acts.performance();
+    release();
+    expect(pushed).toEqual([{ type: "move", move: { type: "push", route: { section: "performance", key: `call:${id}` } } }]);
     const asked: string[] = [];
     slots.deleteCall = async (_b, callId) => (asked.push(callId), { outcome: "cancelled" });
     menuActs(bridge, call, () => {}).remove?.();
