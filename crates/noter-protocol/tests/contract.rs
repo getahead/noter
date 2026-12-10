@@ -693,6 +693,8 @@ fn the_m5_asks_are_additive_on_the_wire() {
     }))
     .unwrap();
     assert_eq!(list.batch_id, None);
+    // The Proposals filter of Activity (a later addition): absent on the wire means every row.
+    assert!(!list.proposal_decisions);
     let overview: PerfOverview = serde_json::from_value(json!({
         "tiles": [], "bottlenecks": [], "calls_measured": 0, "roll_up_failed": false
     }))

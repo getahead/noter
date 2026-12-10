@@ -888,6 +888,7 @@ async fn an_edit_is_in_the_history_of_everything_and_of_its_call_with_the_items(
                     actor: ActorFilter::All,
                     job_id: None,
                     batch_id: None,
+                    proposal_decisions: false,
                     from: None,
                     to: None,
                     page: PageRequest {

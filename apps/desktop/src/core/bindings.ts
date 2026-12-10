@@ -1969,6 +1969,11 @@ export type HistoryListArgs = {
 	to?: TimestampMs | null,
 	/**  Only the changes of this batch ("Show 43 changes" in Activity). */
 	batch_id?: BatchId | null,
+	/**
+	 *  Only the rows that record a proposal decision (accepted or rejected), for Activity's
+	 *  **Proposals** filter; the core marks them from the change record, never from the summary.
+	 */
+	proposal_decisions?: boolean,
 	page: PageRequest,
 };
 

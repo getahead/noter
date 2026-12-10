@@ -113,6 +113,11 @@ pub struct HistoryListArgs {
     #[serde(default)]
     #[specta(optional)]
     pub batch_id: Option<BatchId>,
+    /// Only the rows that record a proposal decision (accepted or rejected), for Activity's
+    /// **Proposals** filter; the core marks them from the change record, never from the summary.
+    #[serde(default)]
+    #[specta(optional)]
+    pub proposal_decisions: bool,
     pub page: PageRequest,
 }
 

@@ -101,6 +101,7 @@ fn list_args(target: HistoryTarget) -> HistoryListArgs {
         actor: ActorFilter::All,
         job_id: None,
         batch_id: None,
+        proposal_decisions: false,
         from: None,
         to: None,
         page: PageRequest {

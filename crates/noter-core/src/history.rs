@@ -614,6 +614,7 @@ impl Core {
             actor: ActorFilter::All,
             job_id: None,
             batch_id: None,
+            proposal_decisions: false,
             from: selection.from.map(TimestampMs),
             to: selection.to.map(TimestampMs),
             page: PageRequest {

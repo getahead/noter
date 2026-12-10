@@ -552,6 +552,7 @@ impl Core {
                 actor: ActorFilter::All,
                 job_id: None,
                 batch_id: None,
+                proposal_decisions: false,
                 from: None,
                 to: None,
                 page: PageRequest {
