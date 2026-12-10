@@ -118,7 +118,7 @@ It implements `cpt-noter-component-screen-today` and `cpt-noter-component-ui-upc
 
 **Error Scenarios**:
 - Handed-off item expands Did the handoff land?; Yes, Landed completes, Done Another Way records that outcome, Keep Open or Esc preserves it.
-- First use: **Nothing open yet · Items from your calls appear here. Noter offers to record when a call starts.**
+- First use: **Nothing open yet · Items from your calls appear here. Noter offers to record when a call starts.** It shows only while every section is empty: an item due this week, done today or on a call card, a proposal or anything to review is open, so it hides the line (#1506).
 
 **Steps**:
 1. [x] - `p1` - User moves between compact rows with ↑/↓; Space delegates to the Items completion flow with item id and current rev - `inst-tick`

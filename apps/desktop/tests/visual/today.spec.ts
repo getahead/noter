@@ -121,7 +121,9 @@ test("Today Done list remains available with Reopen for earlier completions", as
 for (const state of ["first-use", "calendar-failed", "self-test", "model-missing", "engine-stopped", "quit-recording", "nothing-to-review"] as const) {
   test(`Today ${state}`, async ({ page }) => {
     await open(page, day((w) => {
-      if (state === "first-use") Object.assign(w.today, { first_use: true, today: [], this_week: [], proposals: [], proposals_total: 0 });
+      // a first-use library is truly empty (#1506): no calls and no items, so nothing is due this week either
+      if (state === "first-use") Object.assign(w, { items: [], calls: [], call_details: [], transcripts: [] });
+      if (state === "first-use") Object.assign(w.today, { first_use: true, today: [], this_week: [], proposals: [], proposals_total: 0, due_without_call: [] });
       if (state === "calendar-failed") w.today.calendar = "read_failed";
       if (state === "self-test") W.selfTestSkipped(w);
       if (state === "model-missing") W.speechModel(w)!.state = "pending";
