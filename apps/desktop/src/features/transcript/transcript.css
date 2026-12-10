@@ -16,19 +16,19 @@
 .cw-seg { display: grid; grid-template-columns: 64px 128px minmax(0, 1fr) auto; gap: 0 12px; align-items: baseline; padding: 5px 6px; border-radius: var(--r-control); font: 400 15px/22px var(--font); }
 .cw-seg:hover { background: var(--sel-unemph); }
 .cw-tv--post-call .cw-seg { font: 400 13px/19px var(--font); grid-template-columns: 64px 120px minmax(0, 1fr) auto; }
-.cw-seg__time { font: 400 12px/22px var(--font); color: var(--label-3); font-variant-numeric: tabular-nums; }
+.cw-seg__time { font: 400 12px/22px var(--font); color: var(--label-2); font-variant-numeric: tabular-nums; }
 .cw-seg[data-variant="crosstalk"] .cw-seg__spk .np-spk { white-space: normal; }
 .cw-seg__spk { min-width: 0; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
 .cw-seg__text { min-width: 0; overflow-wrap: anywhere; hyphens: auto; }
 .cw-seg__text.is-lowconf { text-decoration: underline dotted var(--label-3); text-underline-offset: 3px; }
-.cw-seg__trans { display: block; font-size: 12px; color: var(--label-3); }
+.cw-seg__trans { display: block; font-size: 12px; color: var(--label-2); }
 .cw-seg__end { display: inline-flex; align-items: center; gap: 6px; align-self: center; }
 .cw-seg__acts { display: inline-flex; gap: 2px; align-items: center; visibility: hidden; }
 .cw-seg:hover .cw-seg__acts, .cw-seg:focus-within .cw-seg__acts, .cw-seg.is-playing .cw-seg__acts { visibility: visible; }
 .cw-seg--hyp { color: var(--label-2); }
 .cw-seg--mark { color: var(--accent-text); font-size: 13px; }
 .cw-seg__marktext { grid-column: 2 / -1; display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
-.cw-seg--gap .cw-seg__gaptext { grid-column: 2 / -1; font-size: 12px; color: var(--label-3); border-top: 1px dashed var(--sep); border-bottom: 1px dashed var(--sep); padding: 2px 0; }
+.cw-seg--gap .cw-seg__gaptext { grid-column: 2 / -1; font-size: 12px; color: var(--label-2); border-top: 1px dashed var(--sep); border-bottom: 1px dashed var(--sep); padding: 2px 0; }
 .cw-seg--tail { grid-template-columns: 52px 72px minmax(0, 1fr) auto; font: 400 12px/17px var(--font); padding: 2px 0; }
 .cw-seg--tail .cw-seg__time { font-size: 11px; line-height: 17px; }
 .cw-seg--tail .cw-seg__text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

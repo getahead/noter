@@ -156,6 +156,9 @@ inert = [
 # Each area is a set of paths some job reads; a job runs when a changed file is in one of its areas
 # (HARNESS.md › What a pull request runs has the table of what each job reads).
 rust = ["crates/**", "Cargo.toml", "Cargo.lock", "perf/**", "scripts/models/**"]   # noter-llm compiles in scripts/models/manifest.json
+# The crates that talk to macOS itself (AppKit, EventKit, Keychain, the Swift engine). Only these switch macos on for a
+# pull request; the rest of the core is covered there by e2e-core, and every push to main runs macos in full.
+rust-native = ["crates/noter-native/**", "crates/noter-engine-client/**", "Cargo.toml", "Cargo.lock"]
 protocol = [
   "crates/noter-protocol/**", "contracts/**", "apps/desktop/src/core/**", "apps/desktop/package.json", "Cargo.lock", "pnpm-lock.yaml",
 ]
@@ -289,8 +292,9 @@ e2e-report = ["rust", "ui", "protocol", "e2e-suites", "stories"]   # posts e2e-c
 # reaches them only through the regenerated contracts/** and bindings.ts, which `contract` enforces.
 visual = ["ui", "visual", "contracts"]
 docs = ["code", "docs"]
-# The XCUITests drive the built app: the UI they can see, the Tauri host (it embeds src/i18n/en.ts) and the core.
-macos = ["rust", "ui-native", "tauri", "native", "engine"]
+# The XCUITests drive the built app: the UI they can see, the Tauri host (it embeds src/i18n/en.ts) and the native
+# crates. A core-only change takes main's XCUITest results (owner, 10 Dec 2026: macOS runner capacity).
+macos = ["rust-native", "ui-native", "tauri", "native", "engine"]
 flaky-register = []   # main and the nightly only (its own `if`); never selected for a pull request
 
 [ci.jobs.hygiene]

@@ -4,7 +4,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { checkContrast, contrastRatio, NON_TEXT_PAIRS, RECDOT_PAIR, resolveTokens, rootBlocks, TEXT_PAIRS } from "./tokens";
+import { checkContrast, compositeColor, contrastRatio, NON_TEXT_PAIRS, RECDOT_PAIR, resolveTokens, rootBlocks, TEXT_PAIRS, type Tokens } from "./tokens";
 
 const css = readFileSync(fileURLToPath(new URL("./tokens.css", import.meta.url)), "utf8");
 
@@ -163,6 +163,72 @@ describe("tokens.css", () => {
     expect(body).toMatch(/animation-duration:\s*0s !important/);
     expect(body).toMatch(/:not\(\.np-spin\)/);
     expect(body).toMatch(/:not\(\.np-meter \*\)/);
+  });
+});
+
+// #1377: secondary text is drawn on more than the content background (window, sidebar, selected and tinted rows,
+// glass popovers); in default light it meets AA 4.5:1 on each, composited the way the app stacks them.
+describe("secondary text (--label-2)", () => {
+  /** Lay each surface over the one before it, bottom first: the opaque colour the text is drawn on. */
+  const stack = (t: Tokens, ...layers: string[]) => layers.slice(1).reduce((base, l) => compositeColor(value(t, l), base), value(t, layers[0]));
+  // Reduce transparency points the glass at another token: var(--card-bg)
+  const value = (t: Tokens, name: string): string => t[name].replace(/^var\((--[\w-]+)\)$/, (_, ref: string) => value(t, ref));
+  const TINTS = ["--sel-unemph", "--sel-accent", "--match", "--evidence", "--diff-ins", "--diff-del", "--error-tint", "--warning-tint", "--success-tint", "--info-tint"];
+  const surfaces = (t: Tokens): [string, string][] => [
+    ...["--content-bg", "--card-bg", "--win-bg"].map((s): [string, string] => [s, value(t, s)]),
+    ["--side-bg over --win-bg", stack(t, "--win-bg", "--side-bg")],
+    ["--glass-bg over --win-bg", stack(t, "--win-bg", "--glass-bg")],
+    ["--glass-bg-strong over --win-bg", stack(t, "--win-bg", "--glass-bg-strong")],
+    // a selected or hovered sidebar row carries its count badge in --label-2
+    ["--sel-unemph over --side-bg", stack(t, "--win-bg", "--side-bg", "--sel-unemph")],
+    ["--sel-accent over --side-bg", stack(t, "--win-bg", "--side-bg", "--sel-accent")],
+    ...TINTS.flatMap((tint) => ["--content-bg", "--win-bg"].map((s): [string, string] => [`${tint} over ${s}`, stack(t, s, tint)])),
+  ];
+  const failures = (t: Tokens) =>
+    surfaces(t).flatMap(([name, bg]) => {
+      const ratio = contrastRatio(t["--label-2"], bg);
+      return ratio < 4.5 ? [`--label-2 on ${name}: ${ratio.toFixed(2)} < 4.5`] : [];
+    });
+  const APPEARANCES = ["LIGHT", "DARK", "LIGHT_CONTRAST", "DARK_CONTRAST"] as const;
+
+  it.each([false, true])("meets AA 4.5:1 on every surface in default light (Reduce transparency %s)", (opaque) => {
+    expect(failures(resolveTokens(css, "LIGHT", opaque))).toEqual([]);
+  });
+
+  it("is the lightest black that passes: .55 misses on the selected sidebar row, .50 everywhere", () => {
+    const light = resolveTokens(css, "LIGHT");
+    expect(light["--label-2"]).toBe("rgba(0,0,0,.56)");
+    // the value before #1377: 3.98 on white
+    expect(failures({ ...light, "--label-2": "rgba(0,0,0,.50)" })).toContain("--label-2 on --content-bg: 3.98 < 4.5");
+    expect(failures({ ...light, "--label-2": "rgba(0,0,0,.55)" })).toContain("--label-2 on --sel-unemph over --side-bg: 4.48 < 4.5");
+  });
+
+  // text moved from --label-3 to --label-2 gains contrast on every surface in every appearance, so no appearance gets worse
+  it.each(APPEARANCES)("reads at least as well as --label-3 on every surface (%s)", (appearance) => {
+    const t = resolveTokens(css, appearance);
+    for (const [name, bg] of surfaces(t)) expect(contrastRatio(t["--label-2"], bg), name).toBeGreaterThanOrEqual(contrastRatio(t["--label-3"], bg));
+  });
+
+  it("leaves dark and Increase Contrast secondary text as it was", () => {
+    expect(APPEARANCES.slice(1).map((a) => resolveTokens(css, a)["--label-2"])).toEqual(["rgba(255,255,255,.55)", "#616161", "#AAAAAA"]);
+  });
+
+  it("keeps --label-3 off text: component sheets use it only for icons, rules, fills and disabled controls", () => {
+    const src = fileURLToPath(new URL("..", import.meta.url));
+    const sheets = (readdirSync(src, { recursive: true }) as string[]).filter((f) => f.endsWith(".css") && !/(^|\/)tokens\.css$/.test(f));
+    // non-text uses (WCAG 1.4.11 icons and graphics, decoration) and inactive controls, which 1.4.3 exempts
+    const allowed = new Set([
+      ".rp-countdown span", ".cw-seg__text.is-lowconf", ".e-agrow__grip", ".fr-perm__icon", ".e-status--off .e-status__icon",
+      ".np-search__icon", ".np-prov--chip .np-ic", ".np-empty__glyph", ".lb-audiodel",
+      ".np-prov:disabled", ".np-prov.is-disabled", ".ak-ref:disabled",
+    ]);
+    const offenders: string[] = [];
+    for (const f of sheets) {
+      const text = readFileSync(`${src}/${f}`, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+      for (const [, selectors, body] of text.matchAll(/([^{}]+)\{([^{}]*)\}/g))
+        if (/var\(--label-3\)/.test(body)) for (const s of selectors.split(",")) if (!allowed.has(s.trim())) offenders.push(`${f}: ${s.trim()}`);
+    }
+    expect(offenders).toEqual([]);
   });
 });
 

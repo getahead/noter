@@ -78,6 +78,7 @@ impl Store {
     /// Undo or redo a change or a batch in one transaction on the writer; `now` stamps redo rows.
     // @cpt-algo:cpt-noter-algo-core-history-undo-replay:p1
     // @cpt-state:cpt-noter-state-core-history-undo-change:p1
+    // @cpt-state:cpt-noter-state-core-evidence-proposals-change:p1
     pub fn reverse(&self, dir: Direction, handle: Handle, now: i64) -> Result<Reversed, CoreError> {
         self.reverse_with(dir, handle, now, |_, _| Ok(()))
     }
@@ -98,6 +99,7 @@ impl Store {
                 Handle::Change(id) => ("id = ?1", id.as_str().to_string()),
                 Handle::Batch(id) => ("batch_id = ?1", id.as_str().to_string()),
             };
+            // @cpt-begin:cpt-noter-state-core-evidence-proposals-change:p1:inst-state-reject
             let moved = tx
                 .execute(
                     &format!(
@@ -107,6 +109,7 @@ impl Store {
                     [id],
                 )
                 .map_err(internal)? as u32;
+            // @cpt-end:cpt-noter-state-core-evidence-proposals-change:p1:inst-state-reject
             if let Some((meta, logged)) = log {
                 crate::change::log_change(&tx, &meta, &logged)?;
             }
@@ -404,6 +407,7 @@ fn reverse_tx(
         }
         match dir {
             Direction::Undo => {
+                // @cpt-begin:cpt-noter-state-core-evidence-proposals-change:p1:inst-state-undo
                 // @cpt-begin:cpt-noter-state-core-history-undo-change:p1:inst-st-undo
                 tx.execute(
                     "UPDATE changes SET status = 'undone' WHERE id = ?1",
@@ -411,18 +415,23 @@ fn reverse_tx(
                 )
                 .map_err(internal)?;
                 // @cpt-end:cpt-noter-state-core-history-undo-change:p1:inst-st-undo
+                // @cpt-end:cpt-noter-state-core-evidence-proposals-change:p1:inst-state-undo
             }
             Direction::Accept => {
+                // @cpt-begin:cpt-noter-state-core-evidence-proposals-change:p1:inst-state-accept
                 tx.execute(
                     "UPDATE changes SET status = 'applied' WHERE id = ?1",
                     [&latest.id],
                 )
                 .map_err(internal)?;
+                // @cpt-end:cpt-noter-state-core-evidence-proposals-change:p1:inst-state-accept
             }
             Direction::Redo => {
+                // @cpt-begin:cpt-noter-state-core-evidence-proposals-change:p1:inst-state-redo
                 // @cpt-begin:cpt-noter-state-core-history-undo-change:p1:inst-st-redo
                 append_redo(tx, latest, now)?
                 // @cpt-end:cpt-noter-state-core-history-undo-change:p1:inst-st-redo
+                // @cpt-end:cpt-noter-state-core-evidence-proposals-change:p1:inst-state-redo
             }
         }
         // @cpt-end:cpt-noter-algo-core-history-undo-replay:p1:inst-replay-after

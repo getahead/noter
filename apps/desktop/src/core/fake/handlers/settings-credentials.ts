@@ -10,7 +10,32 @@ function recount(world: Core.World, publish: (event: "proposals:counts") => void
   publish("proposals:counts");
 }
 
+// The jobs the core lists on the Maintenance page (noter-jobs controls LISTED, rows default_def): kind, name, trigger, battery.
+const LISTED_JOBS: [Bindings.JobKind, string, string, boolean][] = [
+  ["app_update", "App update", "Startup, then daily", false],
+  ["model_update", "Model update", "Weekly", false],
+  ["integrity_check", "Integrity check", "Startup, nightly", false],
+  ["index_rebuild", "Index rebuild", "On demand", false],
+  ["re_derive", "Re-derive", "On demand", false],
+  ["reconcile_terms", "Reconcile terms and references", "After each call, nightly", false],
+  ["reconcile_people", "Reconcile people", "After each call", false],
+  ["evidence_collection", "Evidence collection", "Hourly, after each call", false],
+  ["source_sync", "Source sync", "Per source schedule", false],
+  ["metrics_roll_up", "Metrics roll-up", "Nightly", false],
+  ["backup", "Backup", "Nightly", false],
+  ["retention", "Retention", "Nightly", false],
+  ["post_call", "Post-call analysis", "After each call", true],
+];
+
+// A job the seeded world does not hold is added with the core's defaults, so every kind the core lists is listed.
+export function ensureJobs(world: Core.World) {
+  for (const [kind, name, trigger, allow_on_battery] of LISTED_JOBS) {
+    if (!world.jobs.jobs.some((j) => j.kind === kind)) world.jobs.jobs.push({ id: `job_${kind}`, kind, name, enabled: true, trigger, allow_on_battery, last_run: null, running: false, blocked_by_call: false });
+  }
+}
+
 function jobList(world: Core.World) {
+  ensureJobs(world);
   const live = shared.live(world.app.capture);
   return { ...world.jobs, jobs: world.jobs.jobs.map((j) => ({ ...j, blocked_by_call: j.kind !== "post_call" && live })) };
 }
@@ -348,7 +373,9 @@ export function settingsHandlers(fake: Core.FakeCore): Core.Handlers {
   jobs_list: (_a, { world }) => jobList(world),
   // D2: only post-call analysis runs while a call is live.
   job_run_now: (a, { world, fake, emit, publish }) => {
+    ensureJobs(world);
     const j = shared.job(world, a.job_id);
+    if (!j.enabled) throw coreError("job_blocked", "the job is switched off");
     if (j.kind !== "post_call" && shared.live(world.app.capture)) throw coreError("job_blocked", "a call is live");
     if (j.running) return { job_run_id: j.last_run?.id ?? newId("run") };
     const run = { id: newId("run"), job_id: j.id, kind: j.kind, name: j.name, started_at: shared.now(), finished_at: null, status: "running" as const, counts: [], error: null, progress: 0 };
@@ -386,6 +413,7 @@ export function settingsHandlers(fake: Core.FakeCore): Core.Handlers {
     return jobList(world);
   },
   job_update: (a, { world }) => {
+    ensureJobs(world);
     const j = shared.job(world, a.job_id);
     if (a.enabled != null) j.enabled = a.enabled;
     if (a.allow_on_battery != null) j.allow_on_battery = a.allow_on_battery;

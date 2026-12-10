@@ -696,6 +696,132 @@ pub(super) fn system_audio(rows: &[PermissionRow]) -> PermissionState {
 }
 
 /// A world's `ChangeRow` as the `changes` row the core would have written for it.
+/// What the scripted Mac has of one evidence tool.
+#[derive(Clone)]
+struct ToolState {
+    installed: bool,
+    path: Option<String>,
+    version: Option<String>,
+}
+
+/// The user's evidence tools as a scripted Mac has them: Jira (`acli`) and GitHub (`gh`) signed
+/// in, Bitbucket (`bkt`) missing until a world or a control installs it, and what each finds for a
+/// key until a merge is scripted: nothing. A run waits a moment on the sign-in check, so a page
+/// can show it running; detection (read on every `jobs_list`) is instant.
+pub(super) struct ScriptedEvidenceTools {
+    tools: std::sync::Mutex<Vec<(noter_core::EvidenceTool, ToolState)>>,
+    facts: std::sync::Mutex<Vec<(noter_core::EvidenceTool, String, noter_core::Fact)>>,
+}
+
+impl ScriptedEvidenceTools {
+    pub(super) fn new() -> Self {
+        use noter_core::EvidenceTool::{Acli, Bkt, Gh};
+        let on = ToolState {
+            installed: true,
+            path: None,
+            version: Some("signed in".into()),
+        };
+        let off = ToolState {
+            installed: false,
+            path: None,
+            version: None,
+        };
+        Self {
+            tools: std::sync::Mutex::new(vec![(Acli, on.clone()), (Bkt, off), (Gh, on)]),
+            facts: std::sync::Mutex::new(vec![]),
+        }
+    }
+
+    /// The tool by the name the contract gives it (`acli`, `bkt`, `gh`).
+    pub(super) fn named(name: &str) -> Option<noter_core::EvidenceTool> {
+        use noter_core::EvidenceTool::{Acli, Bkt, Gh};
+        match name {
+            "acli" => Some(Acli),
+            "bkt" => Some(Bkt),
+            "gh" => Some(Gh),
+            _ => None,
+        }
+    }
+
+    fn state(&self, tool: noter_core::EvidenceTool) -> ToolState {
+        let tools = self.tools.lock().unwrap();
+        (tools.iter().find(|t| t.0 == tool))
+            .map(|t| t.1.clone())
+            .unwrap_or(ToolState {
+                installed: false,
+                path: None,
+                version: None,
+            })
+    }
+
+    /// Installs or removes a tool, with the path and version `jobs_list` then reports.
+    pub(super) fn set(
+        &self,
+        tool: noter_core::EvidenceTool,
+        installed: bool,
+        path: Option<String>,
+        version: Option<String>,
+    ) {
+        let mut tools = self.tools.lock().unwrap();
+        let state = ToolState {
+            installed,
+            path,
+            version: version.or_else(|| installed.then(|| "signed in".to_string())),
+        };
+        match tools.iter_mut().find(|t| t.0 == tool) {
+            Some(t) => t.1 = state,
+            None => tools.push((tool, state)),
+        }
+    }
+
+    /// What the tool finds for `key` from now on (the merge or completion the next run sees).
+    pub(super) fn merge(&self, tool: noter_core::EvidenceTool, key: &str, fact: noter_core::Fact) {
+        self.facts
+            .lock()
+            .unwrap()
+            .push((tool, key.to_string(), fact));
+    }
+}
+
+impl noter_core::EvidenceTools for ScriptedEvidenceTools {
+    fn version(
+        &self,
+        tool: noter_core::EvidenceTool,
+    ) -> noter_core::ToolFuture<'_, Option<String>> {
+        let state = self.state(tool);
+        // The real tools answer in a moment: a run shows as running before its row clears.
+        Box::pin(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+            state.installed.then(|| "signed in".to_string())
+        })
+    }
+
+    fn detect(
+        &self,
+        tool: noter_core::EvidenceTool,
+    ) -> noter_core::ToolFuture<'_, Option<noter_core::ToolInfo>> {
+        let state = self.state(tool);
+        Box::pin(async move {
+            state.installed.then_some(noter_core::ToolInfo {
+                path: state.path,
+                version: state.version,
+            })
+        })
+    }
+
+    fn lookup(
+        &self,
+        tool: noter_core::EvidenceTool,
+        key: &str,
+    ) -> noter_core::ToolFuture<'_, Result<Vec<noter_core::Fact>, noter_core::ToolError>> {
+        let found: Vec<noter_core::Fact> = (self.facts.lock().unwrap().iter())
+            .filter(|f| f.0 == tool && f.1 == key)
+            .map(|f| f.2.clone())
+            .collect();
+        Box::pin(async move { Ok(found) })
+    }
+}
+
 #[cfg(test)]
 mod scripted_native_tests {
     use super::*;

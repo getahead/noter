@@ -21,11 +21,6 @@ async function queue(page: Page) {
 async function batchDetails(page: Page) {
   const row = shaman(page).first();
   await expect(row).toBeVisible();
-  // A-1 renders the existing History row until A-3 adds the batch disclosure.
-  const disclosure = button(row, /show 37 changes/i);
-  if (!await disclosure.count() && (await row.getAttribute("data-variant") === "batch" || await shaman(page).count() === 37)) {
-    awaitingM5("A-3 batch details");
-  }
   return row;
 }
 
@@ -86,7 +81,6 @@ test(`${review} — Empty: nothing waiting leaves the job log and clears the sid
 test(`${review} — Couldn't apply: retry the same decision and close the item with its reason`, async ({ page }) => {
   const steer = await openStory(page, "activity-proposals", { write: "proposal_decide" });
   const proposal = (await queue(page)).find(p => p.kind === "close_item" && /10k/i.test(p.target.label))!;
-  if (!proposal) awaitingM5("X-4 part four: the waiting close proposal for the 10k item");
   const row = proposals(page).filter({ hasText: /10k/i });
   await steer.failNext("proposal_decide", "internal");
   await row.press("a");
@@ -106,7 +100,6 @@ test(`${review} — Item changed since: inspect the later text and dismiss witho
   await openStory(page, "activity-proposals", { write: "proposal_decide" });
   const before = await queue(page);
   const p = before.find(p => /replay/i.test(p.target.label))!;
-  if (!p) awaitingM5("X-4 part four: the stale close proposal for the replay item");
   const args = { item_id: p.target.id };
   const current = (await command(page, "item_get", args)).item;
   const row = proposals(page).filter({ hasText: /replay/i });
@@ -124,8 +117,6 @@ test(`${review} — Item changed since: inspect the later text and dismiss witho
 test(`${review} — Job failed: retry the failed evidence run from Activity`, async ({ page }) => {
   await openStory(page, "activity-failed-evidence", { write: "job_run_now" });
   await expect(page.getByRole("heading", { name: /needs attention/i })).toBeVisible();
-  const readOnlyFailure = page.getByText("Evidence collection failed", { exact: true });
-  if (await readOnlyFailure.isVisible() && !await button(page, "Try Again").count()) awaitingM5("A-1 read-only failed run");
   const attention = page.getByRole("listitem").filter({ hasText: /evidence.*failed.*jira/i });
   await expect(button(attention, "Open Settings")).toBeVisible();
   const failed = (await command(page, "activity_get", { actor: "all" })).needs_attention.find(r => r.kind === "evidence_collection")!;
@@ -241,11 +232,6 @@ test(`${undo} — Item closed by mistake: reopen from the inspector and verify t
   await openStory(page, "activity-batch-37-edited");
   await jobsFilter(page);
   const row = changes(page).filter({ hasText: /10k/i });
-  const logged = (await command(page, "activity_get", { actor: "jobs" })).groups.flatMap(g => g.changes);
-  const closure = logged.find(c => c.entity.kind === "item" && /10k/i.test(c.entity.label));
-  if (!closure || !(await command(page, "item_get", { item_id: closure.entity.id })).item.closed_by) {
-    awaitingM5("#1480: the seeded evidence closure of the 10k item and ItemView.closed_by");
-  }
   await expect(row).toBeVisible();
   if (!await button(row, "Open").count() && await button(row, "Undo").count()) awaitingM5("A-3 open evidence closure");
   await button(row, "Open").click();

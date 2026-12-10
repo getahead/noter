@@ -233,6 +233,16 @@ describe("CallToolbar", () => {
     expect(removed).toBe(1);
   });
 
+  it("offers Show Performance only when the page can open it, and it runs that action", async () => {
+    await ready();
+    const call = fake.world.calls.find((c) => c.id === id)!;
+    const base = { rename() {}, type() {}, sensitive() {}, finder() {}, remove: null };
+    expect(moreItems(call, [], base).some((i) => "label" in i && i.label === "Show Performance")).toBe(false);
+    const open = vi.fn();
+    (moreItems(call, [], { ...base, performance: open }).find((i) => "label" in i && i.label === "Show Performance") as { onSelect: () => void }).onSelect();
+    expect(open).toHaveBeenCalledOnce();
+  });
+
   it("offers a separate archive rerun action and disables it while the job is active", async () => {
     await ready();
     const call = fake.world.calls.find((c) => c.id === id)!;

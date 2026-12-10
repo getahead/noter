@@ -190,6 +190,7 @@ impl Core {
         crate::evidence_job::register(self);
         crate::retrieval::register(self);
         crate::retention::register(self);
+        crate::reconcile::register(self);
         crate::maintenance::register(self);
         crate::performance::register(self);
         crate::updates::register(self);
