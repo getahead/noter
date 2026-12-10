@@ -1023,3 +1023,13 @@ pub(crate) fn register(core: &Arc<Core>) {
 
 #[allow(dead_code)]
 fn _ctx(_: &CommandCtx) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unclassified_cause_says_so() {
+        assert_eq!(cause_text(BottleneckCause::Other), "Cause not classified");
+    }
+}
