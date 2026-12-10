@@ -178,21 +178,21 @@ Make missed targets traceable to a stage, component, runtime and example call. T
 
 ### Derive quality and usage rates
 
-- [ ] `p1` - **ID**: `cpt-noter-algo-core-metrics-performance-quality`
+- [x] `p1` - **ID**: `cpt-noter-algo-core-metrics-performance-quality`
 
 **Input**: Change log, cards and feedback, citations, evidence closures, proposal decisions, LLM runs and prompt versions in the selected period.
 
 **Output**: Local quality and usage observations with their actual denominators.
 
 **Steps**:
-1. [ ] - `p1` - Count confirmed-text corrections, speaker renames, edits on item acceptance, reopens and undone automated corrections from the change log; preserve actor and batch provenance to avoid counting a propagation as repeated user actions - `inst-quality-corrections`
-2. [ ] - `p1` - Compute accepted-without-edit items over reviewed accepted items; compute reopened hand-ticked items only after the one-week observation window; keep missing denominators unavailable - `inst-quality-items`
-3. [ ] - `p1` - Compute proposal and citation acceptance from recorded decisions, and evidence closure reopens from closing and reopening changes; absence of a review is not proof a closure was correct - `inst-quality-proposals`
-4. [ ] - `p1` - Compute shown-card usefulness, dismissals, pins, use and cross-agent duplicates per agent and call type; use the last twenty calls for the PRD council comparison - `inst-quality-cards`
-5. [ ] - `p1` - Join handoff Open/Copy records to `prompt_versions` and count unedited uses over recorded uses; preserve the version and edited flag without copying prompt content into metrics - `inst-quality-handoff`
-6. [ ] - `p1` - Aggregate model usage by runtime, agent and call; include own-account tokens and failures but assign API price only to API-key runs - `inst-quality-models`
-7. [ ] - `p1` - Do not infer golden-set WER, citation correctness or sampled evidence-closure correctness from a proxy; do not back-compute talk time before behaviour metrics were enabled - `inst-quality-limits`
-8. [ ] - `p1` - **RETURN** quality observations for local roll-ups and the brief - `inst-quality-return`
+1. [x] - `p1` - Count confirmed-text corrections, speaker renames, edits on item acceptance, reopens and undone automated corrections from the change log; preserve actor and batch provenance to avoid counting a propagation as repeated user actions - `inst-quality-corrections`
+2. [x] - `p1` - Compute accepted-without-edit items over reviewed accepted items; compute reopened hand-ticked items only after the one-week observation window; keep missing denominators unavailable - `inst-quality-items`
+3. [x] - `p1` - Compute proposal and citation acceptance from recorded decisions, and evidence closure reopens from closing and reopening changes; absence of a review is not proof a closure was correct - `inst-quality-proposals`
+4. [x] - `p1` - Compute shown-card usefulness, dismissals, pins, use and cross-agent duplicates per agent and call type; use the last twenty calls for the PRD council comparison - `inst-quality-cards`
+5. [x] - `p1` - Join handoff Open/Copy records to `prompt_versions` and count unedited uses over recorded uses; preserve the version and edited flag without copying prompt content into metrics - `inst-quality-handoff`
+6. [x] - `p1` - Aggregate model usage by runtime, agent and call; include own-account tokens and failures but assign API price only to API-key runs - `inst-quality-models`
+7. [x] - `p1` - Do not infer golden-set WER, citation correctness or sampled evidence-closure correctness from a proxy; do not back-compute talk time before behaviour metrics were enabled - `inst-quality-limits`
+8. [x] - `p1` - **RETURN** quality observations for local roll-ups and the brief - `inst-quality-return`
 
 ### Roll up and assemble the overview
 
