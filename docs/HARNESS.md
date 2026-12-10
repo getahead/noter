@@ -148,7 +148,7 @@ On a pull request each job runs only if the change can affect what it checks (ow
 | `e2e-coverage`, `e2e-report` | everything `e2e-core` and `e2e-ui` read, `docs/DESIGN.md` (its stories set the bar), and every run of `macos` (its XCUITest results count) |
 | `visual` | the UI app, `apps/desktop/tests/visual/**` (specs, fixtures, baselines), the test helpers it imports (`tests/support`, `tests/e2e/support`, `playwright.config.ts`), `contracts/**` |
 | `docs` (`cfs validate`) | source files (their `@cpt-*` markers), `docs/**`, `.cf-studio/**`, Markdown |
-| `macos` | the Rust crates, the UI the XCUITests can see (`ui-native`: the boot path, `core`, `i18n` (the Tauri host compiles in `src/i18n/en.ts`), shared `ui` and `styles`, the shell, call window, record prompt, Settings and setup; the code, not the CSS or unit tests, of the pages they drive: Today, Calls, People, the call page, items, handoff, speakers, transcript, notifications, History's undo; every page's `register` file; the app's build config and `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`), `apps/desktop/src-tauri/**`, `apps/desktop/tests/native/**`, `engine/**`. UI the XCUITests cannot see (the Ask page, those pages' CSS, unit tests) skips the scarce `macos-15` runner and is judged on `main`'s XCUITest results |
+| `macos` | the crates that talk to macOS (`noter-native`, `noter-engine-client`) and `Cargo.toml`/`Cargo.lock`, the UI the XCUITests can see (`ui-native`: the boot path, `core`, `i18n` (the Tauri host compiles in `src/i18n/en.ts`), shared `ui` and `styles`, the shell, call window, record prompt, Settings and setup; the code, not the CSS or unit tests, of the pages they drive: Today, Calls, People, the call page, items, handoff, speakers, transcript, notifications, History's undo; every page's `register` file; the app's build config and `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`), `apps/desktop/src-tauri/**`, `apps/desktop/tests/native/**`, `engine/**`. UI the XCUITests cannot see (the Ask page, those pages' CSS, unit tests) skips the scarce `macos-15` runner and is judged on `main`'s XCUITest results |
 
 So, for example:
 
@@ -158,13 +158,15 @@ So, for example:
 | a screenshot spec | `visual`, `lint-ui`, `arch`, `docs` |
 | a UI flow spec (`tests/e2e/*.spec.ts`) | `e2e-core`, `e2e-ui`, `e2e-coverage`, `lint-ui`, `arch`, `docs` |
 | UI code (`apps/desktop/src/**`) | `lint-ui`, `arch`, `unit-ui`, `e2e-ui`, `e2e-coverage`, `visual`, `docs`, and `macos` when the XCUITests can see it (`ui-native`) |
-| Rust crates | `lint-rust`, `arch`, `unit-rust`, `e2e-core`, `e2e-coverage`, `docs`, `macos` |
+| Rust crates | `lint-rust`, `arch`, `unit-rust`, `e2e-core`, `e2e-coverage`, `docs`; `macos` only for the crates that talk to macOS (`noter-native`, `noter-engine-client`) and `Cargo.toml`/`Cargo.lock` (`rust-native`) |
 | the generated contract (`contracts/`, `bindings.ts`) | both sides (`unit-rust`, `unit-ui`, `e2e-core`, `e2e-ui`, `e2e-coverage`), plus `contract` and `visual` |
 | the Tauri host, the native tests or the engine | `macos`, `e2e-coverage`, `arch`, `docs` |
 | documentation (`docs/`, `.cf-studio/`, Markdown) | `arch` and `docs`; `docs/DESIGN.md` also `e2e-coverage` (judged on `main`'s logs) |
 | another workflow file, `deny.toml`, Dependabot config, plans | nothing in `ci.yml` (`hygiene` checks them) |
 | the Release PR's bump: `CHANGELOG.md`, `.release-please-manifest.json` and a `package.json` whose only change is its own `"version"` | nothing but the title and the approvals; a `package.json` change to anything else, a dependency too, runs what that file runs |
 | CI itself, `justfile`, `harness/`, the gate scripts, the toolchain, or a file no rule knows | everything |
+
+A core-only pull request does not build the Tauri host (`apps/desktop/src-tauri`, outside the Cargo workspace, macOS only), so a core API change the host calls first fails on `main`'s `macos` run after the merge. Whoever merged it fixes `main` first. When a core change renames or removes a `pub` item the host uses, run `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml` locally before pushing.
 
 `scripts/harness/tests` holds a table of example changes and the jobs each must run (`CiChangesTests.PLANS`); a rule change that runs a job less often must update it.
 
