@@ -1677,6 +1677,8 @@ export const en = {
   "activity.dismiss": "Dismiss",
   "activity.current_text": "Now: {text}",
   "activity.edited_by": "Edited by {who}",
+  "activity.transcripts": { one: "{count} transcript", other: "{count} transcripts" },
+  "activity.spans_n": { one: "{count} span", other: "{count} spans" },
   "activity.spans_shown": "Showing {shown} of {total} spans",
   "activity.announce_accepted": { one: "Accepted · {count} record changed", other: "Accepted · {count} records changed" },
   "activity.announce_rejected": "Rejected",

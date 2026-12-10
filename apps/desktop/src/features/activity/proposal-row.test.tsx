@@ -32,6 +32,11 @@ describe("ProposalRow (cpt-noter-component-ui-proposal-row)", () => {
     expect(out.indexOf("Always for This Term…")).toBeLessThan(out.indexOf(">Reject<"));
     expect(out.indexOf(">Reject<")).toBeLessThan(out.indexOf(">Accept<"));
   });
+  it("a real core row, whose title has no span count, reads 14 transcripts · 21 spans after its reason", () => {
+    const out = html(INITIAL, { row: { ...row, title: "Apply term “ostor” to 14 transcripts", reason: "You corrected it", spans: [], spans_total: 21 } as never });
+    expect(out).toMatch(/ostor.*14.*You corrected it.*14 transcripts · 21 spans/);
+    expect(html()).not.toContain("14 transcripts · 21 spans");
+  });
   it("shows the time and the actor before the title", () => {
     const out = html();
     expect(out).toContain("10:52");

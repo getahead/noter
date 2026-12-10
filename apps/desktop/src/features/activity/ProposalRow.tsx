@@ -6,7 +6,7 @@ import { clock, t } from "../../i18n/format";
 import { DiffView } from "../../ui/diff/DiffView";
 import { PushButton } from "../../ui/primitives/push-button";
 import { actorLabel } from "../history/history";
-import { canAct, type RowState } from "./proposal";
+import { canAct, spanSummary, type RowState } from "./proposal";
 
 /** The outcome stays 10 s in Activity, paused while the pointer or focus is on the row. */
 export const OUTCOME_MS = 10_000;
@@ -86,7 +86,7 @@ export function ProposalRow(p: ProposalRowProps) {
           <span className="pc-chg__what">{row.title}</span>
           {row.editor && <span className="np-dim">{t("activity.edited_by", { who: row.editor.type === "you" ? t("history.actor_you") : t("history.jobs") })}</span>}
         </div>
-        <div className="pc-chg__meta">{[row.reason, spans.length || row.spans_total ? null : t("activity.proposal_records", { count: row.count })].filter(Boolean).join(" · ")}</div>
+        <div className="pc-chg__meta">{[row.reason, spanSummary(row) ?? (spans.length || row.spans_total ? null : t("activity.proposal_records", { count: row.count }))].filter(Boolean).join(" · ")}</div>
         {state.phase === "OUT_OF_DATE" && <div role="status">{t("activity.changed_since")}</div>}
         {state.phase === "FAILED" && <div role="status">{t("activity.cant_apply")}</div>}
         {decided && <div role="status">{t(state.phase === "ACCEPTED" ? "activity.accepted" : "activity.rejected")}</div>}
