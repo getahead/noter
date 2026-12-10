@@ -41,6 +41,7 @@ mod native_ops;
 mod notices;
 mod notify;
 mod people;
+mod performance;
 mod playback;
 mod postcall;
 mod privacy;

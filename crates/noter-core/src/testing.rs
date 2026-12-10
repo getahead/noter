@@ -461,3 +461,8 @@ pub fn record_dropouts(core: &Core, call: &noter_protocol::CallId) -> Result<(),
 pub fn samplers_running(core: &Core) -> usize {
     core.samplers_running()
 }
+
+/// Runs the nightly metrics roll-up now.
+pub fn roll_up(core: &Core) -> Result<u32, CoreError> {
+    core.roll_up_metrics()
+}
