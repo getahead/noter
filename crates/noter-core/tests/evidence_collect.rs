@@ -19,6 +19,7 @@ use noter_core::{
     Completion, Core, CoreDeps, EvidenceTool, EvidenceTools, Fact, ToolError, ToolFuture,
 };
 use noter_jobs::{Request, Trigger};
+use noter_protocol::ipc::{Caller, CommandCtx, CoreApi};
 use noter_protocol::model::*;
 use noter_protocol::*;
 use serde_json::json;
@@ -262,4 +263,74 @@ async fn a_second_run_finds_nothing_new_and_makes_no_duplicates() {
         .read(|c| c.query_row("SELECT count(*) FROM evidence", [], |r| r.get(0)))
         .unwrap();
     assert_eq!(n, 1);
+}
+
+fn settings_ctx() -> CommandCtx {
+    CommandCtx {
+        caller: Caller::Window {
+            label: WindowLabel::Settings,
+        },
+    }
+}
+
+#[tokio::test]
+async fn bitbucket_is_asked_too_when_it_is_enabled() {
+    let rig = open(
+        &["VSTOR-1"],
+        &[EvidenceTool::Acli, EvidenceTool::Gh, EvidenceTool::Bkt],
+    )
+    .await;
+    let run = collect(&rig.core).await;
+    assert_eq!(run.status, JobRunStatus::Succeeded, "{:?}", run.error);
+    let asked: Vec<_> = rig.fake.calls.lock().unwrap().iter().map(|c| c.0).collect();
+    assert!(asked.contains(&EvidenceTool::Bkt), "{asked:?}");
+}
+
+#[tokio::test]
+async fn a_bkt_that_is_not_installed_is_skipped_and_the_run_still_succeeds() {
+    let rig = open(&["VSTOR-1"], &[EvidenceTool::Acli, EvidenceTool::Gh]).await;
+    let run = collect(&rig.core).await;
+    assert_eq!(run.status, JobRunStatus::Succeeded, "{:?}", run.error);
+    assert!(rig
+        .fake
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|c| c.0 != EvidenceTool::Bkt));
+}
+
+#[tokio::test]
+async fn an_installed_bkt_is_left_alone_when_bitbucket_is_switched_off() {
+    let rig = open(
+        &["VSTOR-1"],
+        &[EvidenceTool::Acli, EvidenceTool::Gh, EvidenceTool::Bkt],
+    )
+    .await;
+    let mut evidence = noter_core::default_settings().evidence;
+    evidence.bitbucket = false;
+    let current = rig
+        .core
+        .settings_get(&settings_ctx(), NoArgs {})
+        .await
+        .unwrap();
+    rig.core
+        .settings_update(
+            &settings_ctx(),
+            SettingsUpdateArgs {
+                rev: current.rev,
+                section: SettingsSection::Evidence(evidence),
+            },
+        )
+        .await
+        .unwrap();
+    let run = collect(&rig.core).await;
+    assert_eq!(run.status, JobRunStatus::Succeeded, "{:?}", run.error);
+    assert!(rig
+        .fake
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|c| c.0 != EvidenceTool::Bkt));
 }
