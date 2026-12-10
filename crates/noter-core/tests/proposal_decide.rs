@@ -446,7 +446,7 @@ async fn a_rejection_and_a_dismissal_each_log_one_decision_row_at_decision_time(
     for row in &decisions {
         assert_eq!(row.actor, Actor::You);
         assert_eq!(row.status, ChangeStatus::Applied);
-        assert!(!row.undoable);
+        assert!(row.undoable, "a decision can be undone from Activity");
         assert!(row.summary.starts_with("Rejected: "), "{}", row.summary);
     }
     // The proposal's own rows are `rejected` and stay out of the decision view.
@@ -475,7 +475,7 @@ async fn an_acceptance_logs_one_decision_row_at_decision_time_and_waiting_rows_n
     assert!(row.summary.starts_with("Accepted: "), "{}", row.summary);
     assert_eq!(
         (row.actor.clone(), row.status, row.undoable),
-        (Actor::You, ChangeStatus::Applied, false)
+        (Actor::You, ChangeStatus::Applied, true)
     );
     assert!(row.at.0 > NOW - 10_000 + 4);
     assert!(history(&core, false, Some("bat_term"))
@@ -499,4 +499,96 @@ async fn history_honours_the_batch_filter_alone_and_with_the_decision_filter() {
     // The decision row belongs to no batch; the batch's own rows are not decisions.
     assert!(history(&core, true, Some("bat_term")).await.is_empty());
     assert_eq!(history(&core, false, Some("bat_term")).await.len(), 3);
+}
+
+async fn undo(core: &Core, id: &str) -> Result<UndoResult, CoreError> {
+    core.change_undo(
+        &main_window(),
+        UndoArgs {
+            target: UndoTarget::Change {
+                change_id: ChangeId::new(id),
+            },
+        },
+    )
+    .await
+}
+
+async fn waiting(core: &Core) -> Vec<String> {
+    core.proposals_list(
+        &main_window(),
+        ProposalsListArgs {
+            kinds: vec![],
+            page: PageRequest {
+                cursor: None,
+                limit: None,
+            },
+        },
+    )
+    .await
+    .unwrap()
+    .rows
+    .iter()
+    .map(|p| p.id.as_str().to_string())
+    .collect()
+}
+
+#[tokio::test]
+async fn undoing_a_rejection_puts_the_proposal_back_to_waiting() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, _) = open(dir.path());
+    seed(&core);
+    let before = waiting(&core).await;
+    let rev = rev_of(&core, "chg_t1").await;
+    decide(&core, "chg_t1", rev.0, ProposalDecision::Reject)
+        .await
+        .unwrap();
+    assert_eq!(waiting(&core).await.len(), before.len() - 1);
+    let decision = history(&core, true, None).await.remove(0);
+
+    let done = undo(&core, decision.id.as_str()).await.unwrap();
+    assert_eq!(done.undone, 3, "the whole proposed batch is waiting again");
+    assert_eq!(waiting(&core).await, before);
+    assert_eq!(status(&statuses(&core), "chg_t1"), "proposed");
+    assert_eq!(
+        core.app_snapshot(&main_window(), NoArgs {})
+            .await
+            .unwrap()
+            .proposals
+            .waiting as usize,
+        before.len()
+    );
+    let row = history(&core, true, None).await.remove(0);
+    assert_eq!((row.status, row.undoable), (ChangeStatus::Undone, false));
+    assert_eq!(
+        undo(&core, decision.id.as_str()).await.unwrap_err().code,
+        ErrorCode::AlreadyUndone
+    );
+    // The restored proposal can be decided again.
+    let rev = rev_of(&core, "chg_t1").await;
+    decide(&core, "chg_t1", rev.0, ProposalDecision::Accept)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn undoing_an_acceptance_undoes_the_batch() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, _) = open(dir.path());
+    seed(&core);
+    let rev = rev_of(&core, "chg_t1").await;
+    decide(&core, "chg_t1", rev.0, ProposalDecision::Accept)
+        .await
+        .unwrap();
+    assert_eq!(text_of(&core, "itm_1"), "the ostor plan");
+    let decision = history(&core, true, None).await.remove(0);
+
+    let done = undo(&core, decision.id.as_str()).await.unwrap();
+    assert_eq!(done.undone, 3);
+    assert_eq!(text_of(&core, "itm_1"), "the o-store plan");
+    let row = history(&core, true, None).await.remove(0);
+    assert_eq!(row.status, ChangeStatus::Undone);
+    assert_eq!(
+        undo(&core, decision.id.as_str()).await.unwrap_err().code,
+        ErrorCode::AlreadyUndone
+    );
 }

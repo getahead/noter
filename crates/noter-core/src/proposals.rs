@@ -28,15 +28,20 @@ fn decision_row(
     verb: &str,
     row: &ProposalRow,
 ) -> (noter_db::ChangeMeta, noter_db::Logged) {
-    let mut meta = core.change_meta(ctx, format!("{verb}: {}", row.title), DECISION_REASON);
-    meta.undoable = false;
+    let meta = core.change_meta(ctx, format!("{verb}: {}", row.title), DECISION_REASON);
+    // What the decision decided, so undoing it can find the proposal's rows again.
+    let delta = serde_json::json!({
+        "accepted": verb == "Accepted",
+        "batch_id": row.batch_id,
+        "change_id": row.id,
+    });
     let logged = noter_db::Logged {
         entity_type: crate::history::entity_column(row.target.kind),
         entity_id: row.target.id.clone(),
         field: None,
         before: None,
         after: None,
-        delta: None,
+        delta: Some(delta),
     };
     (meta, logged)
 }
@@ -341,7 +346,79 @@ fn conflict(current_rev: Rev) -> CoreError {
         .with_detail(ErrorDetail::Conflict { current_rev })
 }
 
+#[derive(serde::Deserialize)]
+struct Decided {
+    accepted: bool,
+    batch_id: Option<String>,
+    change_id: String,
+}
+
 impl Core {
+    /// `change_undo` on a decision row: an acceptance undoes the batch it applied, a rejection
+    /// puts the proposal back to waiting. `None` when `id` is not a decision row.
+    // @cpt-flow:cpt-noter-flow-core-evidence-proposals-decide:p1
+    pub(crate) async fn reverse_decision(
+        &self,
+        dir: Direction,
+        id: &ChangeId,
+    ) -> Result<Option<UndoResult>, CoreError> {
+        let key = id.as_str().to_string();
+        let found = self
+            .store()
+            .read(move |c| {
+                c.query_row(
+                    "SELECT status, delta FROM changes WHERE id = ?1 AND reason = ?2",
+                    params![key, DECISION_REASON],
+                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<Vec<u8>>>(1)?)),
+                )
+                .optional()
+            })
+            .map_err(|e| unreadable(e.message))?;
+        let Some((status, delta)) = found else {
+            return Ok(None);
+        };
+        if dir == Direction::Redo {
+            return Err(CoreError::new(
+                ErrorCode::NotUndoable,
+                "a decision is undone by deciding again",
+            ));
+        }
+        match status.as_str() {
+            "applied" => {}
+            "undone" => return Err(CoreError::new(ErrorCode::AlreadyUndone, "already undone")),
+            _ => return Err(CoreError::new(ErrorCode::NotUndoable, "not undoable")),
+        }
+        let decided: Decided = delta
+            .and_then(|d| serde_json::from_slice(&d).ok())
+            .ok_or_else(|| unreadable("a decision row without its proposal"))?;
+        if decided.accepted {
+            let target = match decided.batch_id {
+                Some(batch_id) => UndoTarget::Batch {
+                    batch_id: BatchId::new(batch_id),
+                },
+                None => UndoTarget::Change {
+                    change_id: ChangeId::new(decided.change_id),
+                },
+            };
+            let done = self.reverse_rows(Direction::Undo, target).await?;
+            // shortcut: the decision row is marked in a second write; a crash between the two
+            // leaves it applied over an undone batch (its next undo says already_undone).
+            self.store().mark_undone(id.as_str())?;
+            return Ok(Some(done));
+        }
+        let handle = match decided.batch_id {
+            Some(batch_id) => Handle::Batch(BatchId::new(batch_id)),
+            None => Handle::Change(ChangeId::new(decided.change_id)),
+        };
+        let undone = self.store().unreject_proposed(handle, id.as_str())?;
+        self.proposals_changed();
+        Ok(Some(UndoResult {
+            undone,
+            skipped_edited_later: 0,
+            skipped_change_ids: vec![],
+        }))
+    }
+
     /// The waiting proposal `id` belongs to: what a decision acts on, and the row to answer with.
     fn pending_proposal(&self, id: &ChangeId) -> Result<(Handle, ProposalRow), CoreError> {
         let id = id.as_str().to_string();

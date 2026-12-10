@@ -116,8 +116,22 @@ impl Core {
         dir: Direction,
         target: UndoTarget,
     ) -> Result<UndoResult, CoreError> {
-        // @cpt-begin:cpt-noter-flow-core-history-undo-reverse:p1:inst-reverse-request
         self.ready()?;
+        if let UndoTarget::Change { change_id } = &target {
+            if let Some(done) = self.reverse_decision(dir, change_id).await? {
+                return Ok(done);
+            }
+        }
+        self.reverse_rows(dir, target).await
+    }
+
+    /// The reversal of change rows themselves (a decision row is `reverse_decision`'s).
+    pub(crate) async fn reverse_rows(
+        &self,
+        dir: Direction,
+        target: UndoTarget,
+    ) -> Result<UndoResult, CoreError> {
+        // @cpt-begin:cpt-noter-flow-core-history-undo-reverse:p1:inst-reverse-request
         let noted = target.clone();
         let handle = match target {
             // A naming or term fix is several rows: its handle takes them all.
@@ -420,7 +434,11 @@ pub(crate) fn raw_rows(
                 reason: r.get(13)?,
                 confidence: r.get(14)?,
                 undoable: r.get(16)?,
-                redoable: compute_redoable && status == "undone" && noter_db::redoable(c, &id),
+                // A decision is undone by deciding again, never redone.
+                redoable: compute_redoable
+                    && status == "undone"
+                    && r.get::<_, String>(13)? != crate::proposals::DECISION_REASON
+                    && noter_db::redoable(c, &id),
                 label: label
                     .or_else(|| (entity_type == "call" && gone).then(|| "Deleted call".into())),
                 id,

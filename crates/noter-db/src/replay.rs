@@ -113,6 +113,54 @@ impl Store {
         })
     }
 
+    /// Undoes a rejection: the handle's `rejected` rows wait again and the user's `decision` row
+    /// is `undone`, together. Refuses when no row is still rejected. Returns the rows restored.
+    pub fn unreject_proposed(&self, handle: Handle, decision: &str) -> Result<u32, CoreError> {
+        let decision = decision.to_string();
+        self.on_writer(move |conn| {
+            let tx = conn
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                .map_err(internal)?;
+            let (filter, id) = match &handle {
+                Handle::Change(id) => ("id = ?1", id.as_str().to_string()),
+                Handle::Batch(id) => ("batch_id = ?1", id.as_str().to_string()),
+            };
+            let moved = tx
+                .execute(
+                    &format!(
+                        "UPDATE changes SET status = 'proposed'
+                         WHERE {filter} AND status = 'rejected' AND redo_of IS NULL"
+                    ),
+                    [id],
+                )
+                .map_err(internal)? as u32;
+            if moved == 0 {
+                return Err(CoreError::new(ErrorCode::Conflict, "the proposal moved"));
+            }
+            tx.execute(
+                "UPDATE changes SET status = 'undone' WHERE id = ?1 AND status = 'applied'",
+                [decision],
+            )
+            .map_err(internal)?;
+            tx.commit().map_err(internal)?;
+            Ok(moved)
+        })
+    }
+
+    /// Marks one change `undone` (the only column a change row may move besides its place in a
+    /// batch): the user's decision row, after the batch it decided was undone.
+    pub fn mark_undone(&self, id: &str) -> Result<(), CoreError> {
+        let id = id.to_string();
+        self.on_writer(move |conn| {
+            conn.execute(
+                "UPDATE changes SET status = 'undone' WHERE id = ?1 AND status = 'applied'",
+                [id],
+            )
+            .map(|_| ())
+            .map_err(internal)
+        })
+    }
+
     /// Reverse changes and update dependent data within the same writer transaction.
     pub fn reverse_with(
         &self,
