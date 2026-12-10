@@ -5,10 +5,10 @@ import { find, rendered } from "../../ui/testing";
 import { INITIAL, type RowState } from "./proposal";
 import { ProposalRow, type ProposalRowProps } from "./ProposalRow";
 
-const row = { id: "p1", rev: 1, title: "Apply term “ostor” to 14 older transcripts · 21 spans", reason: "You corrected it", term: "ostor", count: 14, target: { kind: "glossary", id: "g", label: "ostor" },
+const row = { id: "p1", rev: 1, created_at: Date.UTC(2026, 11, 9, 10, 52), actor: { type: "job", job_id: "j1", name: "evidence" }, title: "Apply term “ostor” to 14 older transcripts · 21 spans", reason: "You corrected it", term: "ostor", count: 14, target: { kind: "glossary", id: "g", label: "ostor" },
   spans: [{ call_id: "c", t0_ms: 0, t1_ms: 1, before: "Check o-store", after: "Check ostor" }], spans_total: 21 } as unknown as Proposal;
 const props = (state: RowState = INITIAL, o: Partial<ProposalRowProps> = {}): ProposalRowProps => ({
-  row, state, current: null, variants: ["o-store", "o store"], tabIndex: 0,
+  row, state, prefs: { time_format: "h24", first_weekday: 1, time_zone: "UTC" }, current: null, variants: ["o-store", "o store"], tabIndex: 0,
   onToggle: vi.fn(), onDecide: vi.fn(), onRule: vi.fn(), onSaveRule: vi.fn(), onDismiss: vi.fn(), onRetry: vi.fn(), onUndo: vi.fn(), onLog: vi.fn(), focus: false, ...o,
 });
 const html = (state?: RowState, o?: Partial<ProposalRowProps>) => renderToString(<ProposalRow {...props(state, o)} />);
@@ -26,6 +26,21 @@ describe("ProposalRow (cpt-noter-component-ui-proposal-row)", () => {
     expect(open).toContain('aria-expanded="true"');
     expect(open).toContain("Showing 1 of 21 spans");
     expect(open).toContain("<del");
+  });
+  it("actions read Always for This Term…, Reject, Accept left to right, Accept last (DESIGN)", () => {
+    const out = html();
+    expect(out.indexOf("Always for This Term…")).toBeLessThan(out.indexOf(">Reject<"));
+    expect(out.indexOf(">Reject<")).toBeLessThan(out.indexOf(">Accept<"));
+  });
+  it("shows the time and the actor before the title", () => {
+    const out = html();
+    expect(out).toContain("10:52");
+    expect(out.indexOf("job: evidence")).toBeLessThan(out.indexOf("Apply term"));
+    expect(html(INITIAL, { row: { ...row, actor: null } as never })).not.toContain("job: evidence");
+  });
+  it("RULE_OPEN shows the rule text above the spans so it is the first thing seen", () => {
+    const out = html({ phase: "RULE_OPEN" });
+    expect(out.indexOf("Glossary rule: always write")).toBeLessThan(out.indexOf("<del"));
   });
   it("RULE_OPEN previews the rule with its variants and offers Save Rule", () => {
     const out = html({ phase: "RULE_OPEN" });

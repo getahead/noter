@@ -216,6 +216,7 @@ export function ActivityPage({ filter, setFilter, focusId = null }: { filter: Ac
         key={row.id}
         row={row}
         state={state}
+        prefs={prefs}
         current={current[row.id] ?? null}
         variants={ruleVariants(terms[row.id] ?? undefined)}
         tabIndex={tabIndex}
@@ -315,7 +316,7 @@ export function ActivityView(p: ActivityViewProps) {
   const groups = groupByDay(sections.changes, p.now ?? Date.now(), prefs);
   const filterName = t(FILTERS.find((f) => f.value === p.filter)!.label).toLowerCase();
   return (
-    <section data-component="cpt-noter-component-screen-activity" data-state={state.toLowerCase()} className="pc-hist" aria-label={t("activity.title")}>
+    <section data-component="cpt-noter-component-screen-activity" data-state={state.toLowerCase()} className="pc-hist ac-page" aria-label={t("activity.title")}>
       <div className="pc-hist__filters">
         <SegmentedControl variant="option" label={t("activity.filter")} items={FILTERS.map((f) => ({ value: f.value, label: t(f.label) }))} value={p.filter} onAction={p.onFilter} />
         {p.exported && <span className="np-dim pc-hist__count" role="status">{t("history.exported", { path: p.exported })}</span>}
@@ -340,13 +341,19 @@ export function ActivityView(p: ActivityViewProps) {
           {[0, 1, 2].map((i) => <div key={i} className="pc-skel__line" style={{ width: "90%" }} />)}
         </div>
       )}
+      {state === "EMPTY" && (p.filter === "all" || p.filter === "proposals") && (
+        <div className="pc-hist__group" data-region="AC-R4">
+          <h3 className="pc-hist__day">{t("activity.waiting", { count: 0 })}</h3>
+          <div className="np-dim">{t("activity.nothing_waiting")}</div>
+        </div>
+      )}
       {state === "EMPTY" && <EmptyState variant="first-use" icon="inbox" title={t("activity.empty_log")} body={t("activity.empty_log_body")} />}
       {state === "FILTERED_EMPTY" && <EmptyState variant="filtered" title={p.filter === "models" ? t("activity.nothing_waiting_models") : t("activity.filter_empty", { filter: filterName })} />}
       {state === "READY" && (
         <div onKeyDown={(e) => moveFocus(e, ".pc-chg, .ac-prop", false)}>
           {sections.failures.length > 0 && (
             <div className="pc-hist__group" data-region="AC-R2">
-              <h3 className="pc-hist__day">{t("activity.attention")}</h3>
+              <h3 className="pc-hist__day">{t("activity.attention", { count: sections.failures.length })}</h3>
               <ul className="pc-hist__list">
                 {sections.failures.map((r, i) => {
                   const going = p.running?.has(r.job_id);
@@ -369,7 +376,7 @@ export function ActivityView(p: ActivityViewProps) {
           )}
           {(p.filter === "all" || p.filter === "proposals") && (
             <div className="pc-hist__group" data-region="AC-R3">
-              <h3 className="pc-hist__day">{t("activity.waiting")}</h3>
+              <h3 className="pc-hist__day">{t("activity.waiting", { count: sections.proposals.length })}{sections.proposals.length > 0 && <span className="np-dim ac-legend"> · {t("activity.legend")}</span>}</h3>
               {sections.proposals.length === 0 ? (
                 <div className="np-dim">{t("activity.nothing_waiting")}</div>
               ) : (

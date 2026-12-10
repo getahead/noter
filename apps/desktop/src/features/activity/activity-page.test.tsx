@@ -36,6 +36,7 @@ describe("ActivityPage (cpt-noter-flow-ui-activity-browse)", () => {
     await bridge.open();
     const def = pageFor("activity");
     expect(def.title({ section: "activity", key: "root" })).toBe("Activity");
+    expect(def.subtitle?.({ section: "activity", key: "root" })).toBe("What Noter changed, proposes and waits for");
     expect(renderToString(<BridgeProvider value={bridge}>{def.render({ section: "activity", key: "root" })}</BridgeProvider>)).toContain("Export Log…");
   });
 });

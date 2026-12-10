@@ -10,4 +10,4 @@ function Page({ focusId }: { focusId: string | null }) {
   return <ActivityPage focusId={focusId} filter={filter} setFilter={(f) => (setFilter((remembered.filter = f)))} />;
 }
 
-registerPage("activity", { title: () => t("activity.title"), render: (route) => <Page focusId={proposalOf(route.key)} /> });
+registerPage("activity", { title: () => t("activity.title"), subtitle: () => t("activity.subtitle"), render: (route) => <Page focusId={proposalOf(route.key)} /> });

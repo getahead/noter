@@ -55,6 +55,7 @@ test.describe("cpt-noter-component-screen-activity Activity states at wide", () 
     await activity(page, WIDTHS.wide, "activity-proposals");
     const row = page.locator('[data-component="cpt-noter-component-ui-proposal-row"]').filter({ hasText: /ostor/i });
     await row.press("t");
+    await expect(row.getByText(/Glossary rule: always write ostor for .*o-store.*o store/)).toBeInViewport();
     await expect(row.getByRole("button", { name: "Save Rule" })).toBeVisible();
     await shot(page, "rule", "wide");
   });
@@ -72,6 +73,7 @@ test.describe("cpt-noter-component-screen-activity Activity states at wide", () 
       w.jobs.jobs.forEach((j) => { j.last_run = null; });
     });
     await expect(page.getByText("Nothing has changed yet", { exact: true })).toBeVisible();
+    await expect(page.getByText("Nothing waiting. Noter asks before it changes older records.")).toBeVisible();
     await shot(page, "empty", "wide");
   });
 });
