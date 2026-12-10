@@ -13,7 +13,7 @@ const proposal = { id: "p1", title: "Apply term “ostor”", reason: "heard 14 
 const run = { id: "r1", name: "Evidence check" } as never;
 const props = (o: Partial<ActivityViewProps> = {}): ActivityViewProps => ({
   state: "READY", late: false, sections: { failures: [run], proposals: [proposal], changes: [change] }, prefs, filter: "all", exported: null, busyTarget: null, now: NOW,
-  onFilter: vi.fn(), onExport: vi.fn(), onRetry: vi.fn(), onReverse: vi.fn(), ...o,
+  renderProposal: (r, tabIndex) => <li key={r.id} tabIndex={tabIndex}>{r.title}</li>, onFilter: vi.fn(), onExport: vi.fn(), onRetry: vi.fn(), onReverse: vi.fn(), ...o,
 });
 const html = (o?: Partial<ActivityViewProps>) => renderToString(<ActivityView {...props(o)} />);
 
@@ -23,7 +23,7 @@ describe("ActivityView (cpt-noter-flow-ui-activity-browse)", () => {
     expect(out.indexOf("Needs attention")).toBeLessThan(out.indexOf("Waiting for you"));
     expect(out.indexOf("Waiting for you")).toBeLessThan(out.indexOf(">Today</h3>"));
     expect(out).toContain("Evidence check failed");
-    expect(out).toContain("21 records");
+    expect(out).toContain("Apply term");
     expect(out).toContain("Export Log…");
   });
   it("exactly one row is the tab stop, whichever section comes first", () => {
@@ -31,6 +31,23 @@ describe("ActivityView (cpt-noter-flow-ui-activity-browse)", () => {
     expect(stops({ failures: [run], proposals: [proposal], changes: [change] })).toBe(1);
     expect(stops({ failures: [], proposals: [proposal], changes: [change] })).toBe(1);
     expect(stops({ failures: [], proposals: [], changes: [change] })).toBe(1);
+  });
+  it("Waiting for you stays under All and Proposals and says so when the queue is empty; Jobs has none", () => {
+    const none = { failures: [], proposals: [], changes: [change] };
+    expect(html({ sections: none })).toContain("Nothing waiting. Noter asks before it changes older records.");
+    expect(html({ sections: none, filter: "proposals" })).toContain("Waiting for you");
+    expect(html({ sections: none, filter: "jobs" })).not.toContain("Waiting for you");
+  });
+  it("shows the saved rule above the list and the Models filter's own empty text", () => {
+    expect(html({ saved: "ostor" })).toContain("Saved the glossary rule for “ostor”");
+    expect(html({ state: "FILTERED_EMPTY", sections: { failures: [], proposals: [], changes: [] }, filter: "models" })).toContain("No model changes in this period.");
+  });
+  it("a decision made here reads Accepted: or Rejected: in the log row, once and without doubling the core's own words", () => {
+    const decided = { ...change, batch_id: "bat_1", summary: "Apply term “ostor”" } as ChangeRow;
+    const lead = (r: ChangeRow) => (r.batch_id === "bat_1" ? "Accepted" : undefined);
+    expect(html({ sections: { failures: [], proposals: [], changes: [decided] }, lead })).toContain("Accepted: Apply term “ostor”");
+    expect(html({ sections: { failures: [], proposals: [], changes: [{ ...decided, summary: "Accepted 3 items" }] }, lead })).not.toContain("Accepted: Accepted");
+    expect(html({ sections: { failures: [], proposals: [], changes: [change] }, lead })).not.toContain("Accepted:");
   });
   it("empty, filtered and loading states each have their own text", () => {
     const none = { failures: [], proposals: [], changes: [] };

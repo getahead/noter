@@ -3,7 +3,7 @@ import type { ActivityView, ChangeRow, JobRunRow, ProposalRow } from "../../core
 import { activityState, actorOf, sectionsOf } from "./activity";
 import { createBridge } from "../../app/bridge/bridge";
 import { FakeCore } from "../../core/fake/fake-core";
-import { loadActivity } from "./actions";
+import { decide, loadActivity, readCurrent, readTerm, saveRule } from "./actions";
 
 const run = { id: "run_1" } as JobRunRow;
 const prop = { id: "chg_p" } as ProposalRow;
@@ -54,6 +54,41 @@ describe("loadActivity", () => {
     expect(await loadActivity(bridge, "proposals", () => false)).toBeNull();
     fake.failNext("activity_get", "change_log_unreadable");
     expect(await loadActivity(bridge, "jobs", () => true)).toEqual({ failed: true });
+    bridge.close();
+  });
+});
+
+describe("proposal commands", () => {
+  const open = async () => {
+    const fake = new FakeCore({ window: "main" });
+    const bridge = createBridge("main", fake);
+    await bridge.open();
+    return { fake, bridge, row: fake.world.proposals[0]! };
+  };
+  it("decide sends the shown revision and tells ok, stale and failed apart", async () => {
+    const { fake, bridge, row } = await open();
+    expect(await decide(bridge, { ...row, rev: row.rev + 5 }, "accept")).toEqual({ kind: "stale" });
+    fake.failNext("proposal_decide", "internal");
+    expect(await decide(bridge, row, "accept")).toEqual({ kind: "failed" });
+    expect(await decide(bridge, row, "accept")).toMatchObject({ kind: "ok", outcome: { proposal: { id: row.id } } });
+    bridge.close();
+  });
+  it("saveRule saves the rule of a term proposal and a non-term proposal fails", async () => {
+    const { fake, bridge } = await open();
+    const term = fake.world.proposals.find((p) => p.term)!;
+    const plain = fake.world.proposals.find((p) => !p.term)!;
+    expect((await saveRule(bridge, term)).kind).toBe("ok");
+    expect(fake.world.glossary.terms.find((t) => t.term === term.term)?.always_apply).toBe(true);
+    expect(await saveRule(bridge, plain)).toEqual({ kind: "failed" });
+    expect(await readTerm(bridge, term.term!)).toMatchObject({ term: term.term });
+    expect(await readTerm(bridge, "no such term")).toBeNull();
+    bridge.close();
+  });
+  it("readCurrent reads the item text, and nothing for another target", async () => {
+    const { fake, bridge } = await open();
+    const item = fake.world.proposals.find((p) => p.target.kind === "item")!;
+    expect(await readCurrent(bridge, item)).toEqual(expect.any(String));
+    expect(await readCurrent(bridge, fake.world.proposals.find((p) => p.target.kind !== "item")!)).toBeNull();
     bridge.close();
   });
 });

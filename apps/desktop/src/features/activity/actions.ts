@@ -1,5 +1,5 @@
 import type { Bridge } from "../../app/bridge/bridge";
-import type { ActivityView } from "../../core/bindings";
+import type { ActivityView, GlossaryTerm, ProposalDecision, ProposalOutcome, ProposalRow } from "../../core/bindings";
 import { actorOf, type ActivityFilter } from "./activity";
 
 /** Reads today's Activity for a filter; one bridge key per filter so a superseded read is told apart. */
@@ -16,3 +16,37 @@ export async function loadActivity(bridge: Bridge, filter: ActivityFilter, curre
   // @cpt-end:cpt-noter-flow-ui-activity-browse:p6:inst-preserve
   return res.status === "ok" ? { view: res.data } : { failed: true };
 }
+
+export type Decided = { kind: "ok"; outcome: ProposalOutcome | null } | { kind: "stale" } | { kind: "failed" };
+
+// @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-decide
+/** One decision with the revision the row showed; a stale revision is `stale`, anything else `failed`. */
+export async function decide(bridge: Bridge, row: ProposalRow, decision: ProposalDecision): Promise<Decided> {
+  const res = await bridge.act("proposal:decide", "proposal_decide", () => bridge.core.proposalDecide({ proposal_id: row.id, rev: row.rev, decision }));
+  if (res.status === "ok") return { kind: "ok", outcome: decision === "dismiss" ? null : res.data };
+  return res.error.code === "conflict" ? { kind: "stale" } : { kind: "failed" };
+}
+// @cpt-end:cpt-noter-flow-ui-activity-decide:p6:inst-decide
+
+// @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-rule-save
+/** Save Rule: the core saves the rule and accepts the proposal in one transaction and returns the outcome. */
+export async function saveRule(bridge: Bridge, row: ProposalRow): Promise<Decided> {
+  const res = await bridge.act("proposal:rule", "proposal_always_for_term", () => bridge.core.proposalAlwaysForTerm({ proposal_id: row.id, always: true }));
+  return res.status === "ok" ? { kind: "ok", outcome: res.data.accepted ?? null } : res.error.code === "conflict" ? { kind: "stale" } : { kind: "failed" };
+}
+// @cpt-end:cpt-noter-flow-ui-activity-decide:p6:inst-rule-save
+
+/** The glossary term a term proposal is about, for the rule preview; null when the core has none. */
+export async function readTerm(bridge: Bridge, term: string): Promise<GlossaryTerm | null> {
+  const res = await bridge.act("glossary:list", "glossary_list", () => bridge.core.glossaryList({}));
+  return res.status === "ok" ? (res.data.terms.find((x) => x.term === term) ?? null) : null;
+}
+
+// @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-conflict
+/** The target's text now, shown beside the proposal when it is out of date; never sent back to accept the old proposal. */
+export async function readCurrent(bridge: Bridge, row: ProposalRow): Promise<string | null> {
+  if (row.target.kind !== "item") return null;
+  const res = await bridge.act("item:current", "item_get", () => bridge.core.itemGet({ item_id: row.target.id }));
+  return res.status === "ok" ? res.data.item.text : null;
+}
+// @cpt-end:cpt-noter-flow-ui-activity-decide:p6:inst-conflict
