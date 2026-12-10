@@ -127,7 +127,6 @@ async fn a_failed_check_without_a_passing_backup_keeps_the_database_running() {
     );
 }
 
-// @cpt-algo:cpt-noter-algo-core-maintenance-recover:p1
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_call_newer_than_the_backup_comes_back_from_its_files_once() {
     let dir = tempfile::tempdir().unwrap();
