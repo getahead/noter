@@ -2517,7 +2517,12 @@ export type NavTarget = { type: "today" } |
  */
 { type: "last_summary" } | { type: "call_page"; call_id: CallId; tab: CallPageTab; span?: TimeSpan | null } | { type: "item"; item_id: ItemId } | { type: "person"; person_id: PersonId } | { type: "topic"; topic_id: TopicId } | { type: "ask"; thread_id?: AskThreadId | null } | { type: "activity" } | { type: "agents"; agent_id?: AgentId | null } | { type: "performance"; call_id?: CallId | null } | { type: "settings"; pane: SettingsPane; 
 /**  Privacy opened from a call's **What left this Mac** link: the audit starts on this call. */
-call_id?: CallId | null } | { type: "first_run"; step?: SetupStep | null } | 
+call_id?: CallId | null; 
+/**
+ *  Repositories opened from the brief sheet's **Add Mapping…**: the project key or component
+ *  to prefill in the Add Mapping dialog (`HandoffPreview.unmapped_key`).
+ */
+unmapped_key?: string | null } | { type: "first_run"; step?: SetupStep | null } | 
 /**  The **Delete Old Audio…** sheet over the main window's current page (D-17). */
 { type: "delete_old_audio" } | 
 /**

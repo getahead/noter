@@ -155,6 +155,11 @@ pub enum NavTarget {
         /// Privacy opened from a call's **What left this Mac** link: the audit starts on this call.
         #[serde(default)]
         call_id: Option<CallId>,
+        /// Repositories opened from the brief sheet's **Add Mapping…**: the project key or component
+        /// to prefill in the Add Mapping dialog (`HandoffPreview.unmapped_key`).
+        #[serde(default)]
+        #[specta(optional)]
+        unmapped_key: Option<String>,
     },
     FirstRun {
         #[serde(default)]
