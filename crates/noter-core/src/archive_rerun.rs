@@ -509,7 +509,7 @@ impl Core {
             // A saved term range that no longer fits its line is skipped, not a conflict.
             self.log(crate::object(json!({
                 "level": "warn", "module": "archive", "code": "stale_term_range",
-                "skipped": stale
+                "count": stale
             })));
         }
         if result.segments.is_empty() && (!live.1.is_empty() || !old.1.is_empty()) {

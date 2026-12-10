@@ -1199,6 +1199,15 @@ async fn a_rerun_keeps_an_accepted_correction_until_its_acceptance_is_undone() {
             .as_u64()
             .unwrap() as u32),
     };
+    // The first line holds a saved term range that no longer fits its text (55..60 of 19).
+    let first_line = rows(&r.core, archive)[0][0].as_str().unwrap().to_owned();
+    seed_write(
+        &r.core,
+        format!(
+            r#"UPDATE segments SET corrections = '[{{"range":{{"start":55,"end":60}},"original":"x"}}]'
+               WHERE id = '{first_line}'"#
+        ),
+    );
     // The engine hears the line differently this time.
     std::fs::write(
         dir.join("transcript.jsonl"),
@@ -1218,6 +1227,20 @@ async fn a_rerun_keeps_an_accepted_correction_until_its_acceptance_is_undone() {
         rows(&r.core, archive)[1],
         vec![json!(segment), json!("We ship on Monday.")],
         "the accepted correction keeps its line and its words"
+    );
+    // The stale range was skipped with a log line, not a conflict: the line keeps its words.
+    assert_eq!(
+        rows(
+            &r.core,
+            &format!("SELECT text, corrections FROM segments WHERE id = '{first_line}'")
+        ),
+        vec![vec![json!("We agree on step 0."), json!("[]")]]
+    );
+    let log = std::fs::read_to_string(r.dir.path().join("logs/noter.log")).unwrap();
+    assert!(
+        log.lines()
+            .any(|l| l.contains("\"stale_term_range\"") && l.contains("\"count\":1")),
+        "{log}"
     );
 
     // Undo the acceptance: the line is no longer protected.
