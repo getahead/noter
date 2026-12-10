@@ -759,3 +759,45 @@ async fn the_brief_prints_seconds_with_one_decimal_as_the_tile_does() {
         .unwrap();
     assert!(md.contains("actual p95: 9.8 s"), "{md}");
 }
+
+#[tokio::test(start_paused = true)]
+async fn the_brief_names_the_cause_of_each_bottleneck_in_the_ui_words() {
+    let r = rig();
+    r.call("call_a", NOW - DAY);
+    r.metric(
+        "call_a",
+        NOW - DAY,
+        "tick_stage",
+        "first_token",
+        4_400.0,
+        Some("tick_1"),
+    );
+    r.metric(
+        "call_a",
+        NOW - DAY,
+        "tick_stage",
+        "signals",
+        900.0,
+        Some("tick_1"),
+    );
+    let args = BriefArgs {
+        period: PerfPeriod::Days7,
+        call_type: None,
+        action: BriefAction::Preview,
+    };
+    let md = r
+        .core
+        .perf_brief(&main_window(), args)
+        .await
+        .unwrap()
+        .markdown
+        .unwrap();
+    assert!(
+        md.contains("- Cause: Claude first token after session reset\n- Proposed change"),
+        "{md}"
+    );
+    assert!(
+        md.contains("- Cause: Signals above budget\n- Proposed change"),
+        "{md}"
+    );
+}
