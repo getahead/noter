@@ -4071,3 +4071,57 @@ async fn the_edited_batch_scenario_has_the_10k_row_item_closed_by_pr_448_and_it_
     assert_eq!(reopened["item"]["status"], "open", "{reopened}");
     r.finish().await;
 }
+
+// X-4: a world with no changes, no proposals and no job runs is an empty log on the real core:
+// the harness clears those rows in its own store (the production log is append-only).
+#[tokio::test]
+async fn a_world_with_an_empty_log_leaves_no_changes_proposals_or_job_runs() {
+    let mut r = start().await;
+    r.ok(
+        "main",
+        "harness.scenario",
+        json!({ "name": "activity-proposals" }),
+    )
+    .await;
+    let page = r
+        .ok(
+            "main",
+            "history_list",
+            json!({ "target": { "type": "all" }, "actor": "all", "page": {} }),
+        )
+        .await;
+    assert!(
+        page["rows"].as_array().unwrap().len() > 3,
+        "the log has rows to start with"
+    );
+    let mut world = r.ok("main", "harness.world_get", json!({})).await;
+    world["changes"] = json!([]);
+    world["proposals"] = json!([]);
+    for job in world["jobs"]["jobs"].as_array_mut().unwrap() {
+        job["last_run"] = Value::Null;
+    }
+    r.ok("main", "harness.world_set", json!({ "world": world }))
+        .await;
+    let page = r
+        .ok(
+            "main",
+            "history_list",
+            json!({ "target": { "type": "all" }, "actor": "all", "page": {} }),
+        )
+        .await;
+    assert_eq!(page["rows"].as_array().unwrap().len(), 0, "{page}");
+    let waiting = r
+        .ok("main", "proposals_list", json!({ "kinds": [], "page": {} }))
+        .await;
+    assert_eq!(waiting["total"], 0);
+    let jobs = r.ok("main", "jobs_list", json!({})).await;
+    assert!(
+        jobs["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|j| j["last_run"].is_null()),
+        "{jobs}"
+    );
+    r.finish().await;
+}

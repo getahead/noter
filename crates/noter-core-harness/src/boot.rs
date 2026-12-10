@@ -1290,6 +1290,29 @@ impl Harness {
         Ok(done)
     }
 
+    /// Clears the change log and/or the job runs in the harness's own store (see `world_set`).
+    fn clear_log(&self, changes: bool, runs: bool) -> Result<(), CoreError> {
+        let db = noter_db::rusqlite::Connection::open(self.dir.join("noter.db"))
+            .map_err(crate::internal)?;
+        db.busy_timeout(std::time::Duration::from_secs(10))
+            .map_err(crate::internal)?;
+        if changes {
+            db.execute_batch(
+                "DROP TRIGGER IF EXISTS changes_no_delete;
+                 DELETE FROM changes;
+                 CREATE TRIGGER changes_no_delete BEFORE DELETE ON changes
+                 BEGIN SELECT RAISE(ABORT, 'changes is append-only'); END;",
+            )
+            .map_err(crate::internal)?;
+        }
+        if runs {
+            db.execute_batch("DELETE FROM job_runs")
+                .map_err(crate::internal)?;
+        }
+        self.core.proposals_changed();
+        Ok(())
+    }
+
     /// What a scenario changes outside the world: the Backup handler and the measured ticks.
     fn scenario_effects(&self, name: &str) -> Result<(), CoreError> {
         if name == "activity-job-held" {
@@ -1482,6 +1505,18 @@ impl Harness {
         }
         if accepted["outputs"] != wanted["outputs"] {
             self.seed_sections(&parsed);
+        }
+        // A world with an empty log is an empty log. Test harness only: the production log is
+        // append-only, so the harness drops that trigger in its own store around the delete.
+        let had = |key: &str| accepted[key].as_array().is_some_and(|a| !a.is_empty());
+        let no_runs = (wanted["jobs"]["jobs"].as_array().into_iter().flatten())
+            .all(|j| j["last_run"].is_null());
+        let had_runs = (accepted["jobs"]["jobs"].as_array().into_iter().flatten())
+            .any(|j| j["last_run"].is_object());
+        let log_cleared =
+            wanted["changes"].as_array().is_some_and(|c| c.is_empty()) && had("changes");
+        if log_cleared || (no_runs && had_runs) {
+            self.clear_log(log_cleared, no_runs && had_runs)?;
         }
         // The log is append-only: the rows a world adds are written as the core writes them, after
         // the records they name; a row the world drops stays in the log.
