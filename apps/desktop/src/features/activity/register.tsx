@@ -6,8 +6,8 @@ import { ActivityPage } from "./ActivityPage";
 import { proposalOf, remembered, type ActivityFilter } from "./activity";
 
 function Page({ focusId }: { focusId: string | null }) {
-  const [filter, setFilter] = useState<ActivityFilter>(remembered.filter);
+  const [filter, setFilter] = useState<ActivityFilter>(focusId ? "proposals" : remembered.filter);
   return <ActivityPage focusId={focusId} filter={filter} setFilter={(f) => (setFilter((remembered.filter = f)))} />;
 }
 
-registerPage("activity", { title: () => t("activity.title"), subtitle: () => t("activity.subtitle"), render: (route) => <Page focusId={proposalOf(route.key)} /> });
+registerPage("activity", { title: () => t("activity.title"), subtitle: () => t("activity.subtitle"), render: (route) => <Page key={route.key} focusId={proposalOf(route.key)} /> });

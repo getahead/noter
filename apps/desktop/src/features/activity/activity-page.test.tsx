@@ -5,6 +5,7 @@ import { BridgeProvider } from "../../app/bridge/context";
 import { FakeCore } from "../../core/fake/fake-core";
 import { pageFor } from "../shell/pages";
 import { ActivityPage } from "./ActivityPage";
+import { remembered } from "./activity";
 import "./register";
 
 const open = vi.fn();
@@ -29,6 +30,22 @@ describe("ActivityPage (cpt-noter-flow-ui-activity-browse)", () => {
     await vi.waitFor(() => expect(bridge.store.getState().commands["activity:all"]?.state).toBe("DONE"));
     expect(html).toContain("Export Log…");
     expect(html).toContain('data-component="cpt-noter-component-screen-activity"');
+  });
+
+  it("opens a Today proposal even when the remembered Jobs filter hides proposals", async () => {
+    bridge = createBridge("main", new FakeCore({ window: "main" }));
+    await bridge.open();
+    const previous = remembered.filter;
+    remembered.filter = "jobs";
+    try {
+      const renderRoute = (key: string) => renderToString(
+        <BridgeProvider value={bridge}>{pageFor("activity").render({ section: "activity", key })}</BridgeProvider>,
+      );
+      expect(renderRoute("proposal:p1")).toContain('aria-checked="true" tabindex="0">Proposals');
+      expect(renderRoute("root")).toContain('aria-checked="true" tabindex="0">Jobs');
+    } finally {
+      remembered.filter = previous;
+    }
   });
 
   it("registers itself as the Activity section's page", async () => {
