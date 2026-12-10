@@ -440,3 +440,16 @@ describe("fake core undo of decision rows", () => {
     await expect(fake.invoke("change_undo", { target: { type: "change", change_id: row.id } })).rejects.toMatchObject({ code: "already_undone" });
   });
 });
+
+// F-4: Add Mapping… opens Settings on Repositories with the key to prefill.
+describe("fake core Settings navigation", () => {
+  it("passes the key to prefill with the Settings target", async () => {
+    const fake = core();
+    const heard: unknown[] = [];
+    await fake.listen("nav:request", (p) => void heard.push(p));
+
+    await fake.invoke("window_navigate", { target: { type: "settings", pane: "repositories", unmapped_key: "Noter" } });
+
+    expect(heard).toEqual([{ type: "settings", pane: "repositories", unmapped_key: "Noter" }]);
+  });
+});

@@ -7,7 +7,7 @@ use std::collections::HashSet;
 
 use noter_protocol::engine::{EngineEvent, EngineEventLine};
 use noter_protocol::ipc::{command, CommandGroup, Stability, COMMANDS, EVENTS};
-use noter_protocol::model::WindowLabel;
+use noter_protocol::model::{NavTarget, SettingsPane, WindowLabel};
 use noter_protocol::{fixtures, ErrorCode, TimestampMs};
 
 #[test]
@@ -695,6 +695,25 @@ fn the_m5_asks_are_additive_on_the_wire() {
     assert_eq!(list.batch_id, None);
     // The Proposals filter of Activity (a later addition): absent on the wire means every row.
     assert!(!list.proposal_decisions);
+    // Add Mapping… from the brief sheet: a Settings target may carry the key to prefill; absent means none.
+    let plain: NavTarget =
+        serde_json::from_value(json!({ "type": "settings", "pane": "repositories" })).unwrap();
+    assert_eq!(
+        plain,
+        NavTarget::Settings {
+            pane: SettingsPane::Repositories,
+            call_id: None,
+            unmapped_key: None
+        }
+    );
+    let keyed: NavTarget = serde_json::from_value(
+        json!({ "type": "settings", "pane": "repositories", "unmapped_key": "Noter" }),
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(&keyed).unwrap()["unmapped_key"],
+        "Noter"
+    );
     let overview: PerfOverview = serde_json::from_value(json!({
         "tiles": [], "bottlenecks": [], "calls_measured": 0, "roll_up_failed": false
     }))
