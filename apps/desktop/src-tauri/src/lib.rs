@@ -7,6 +7,7 @@
 mod alert_keys;
 pub mod e2e_log;
 mod keychain;
+mod machine;
 mod native;
 #[cfg(target_os = "macos")]
 mod objc_exceptions;
@@ -366,6 +367,7 @@ fn boot<R: Runtime>(
         secrets: Arc::new(keychain::Keychain),
         account_cli: Arc::new(accounts),
         mcp_source: Arc::new(HttpMcp::new(browser(surfaces.clone()))),
+        machine: machine::read(),
         ..CoreDeps::new(Arc::new(SystemClock), events)
     };
     match Core::open(&dir, deps) {
