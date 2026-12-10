@@ -924,6 +924,20 @@ fn brief_markdown(args: &BriefArgs, o: &PerfOverview) -> String {
             t.unit,
             t.state
         ));
+        if !t.trend.is_empty() {
+            let direction = match t.trend_word {
+                Some(TrendWord::Better) => "better",
+                Some(TrendWord::Steady) => "steady",
+                Some(TrendWord::Worse) => "worse",
+                None => "no direction yet (needs 4 calls)",
+            };
+            let values: Vec<String> = t.trend.iter().map(|v| format!("{v:.1}")).collect();
+            md.push_str(&format!(
+                "- Trend: {direction}; p95 per call, oldest first: {} {}.\n",
+                values.join(", "),
+                t.unit
+            ));
+        }
         for b in o
             .bottlenecks
             .iter()
