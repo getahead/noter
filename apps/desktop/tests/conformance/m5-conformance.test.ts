@@ -60,16 +60,17 @@ describe("Activity and proposals (E-6)", () => {
     expect(code(stale)).toBe("conflict");
   });
 
-  it("Dismiss takes a proposal off the list without a History row", async () => {
+  it("Dismiss takes a proposal off the list and is recorded as a rejection", async () => {
     const main = s.core("main");
     const first = ok(await main.proposalsList({ kinds: [], page })).rows[0];
     if (!first) return;
-    const before = ok(await main.historyList({ target: { type: "all" }, actor: "all", page })).total;
     const decided = await main.proposalDecide({ proposal_id: first.id, rev: first.rev, decision: "dismiss" });
     if (pending(decided)) return;
-    ok(decided);
+    expect(ok(decided).status).toBe("rejected");
     expect(ok(await main.proposalsList({ kinds: [], page })).rows.map((p) => p.id)).not.toContain(first.id);
-    expect(ok(await main.historyList({ target: { type: "all" }, actor: "all", page })).total).toBe(before);
+    const decisions = await main.historyList({ target: { type: "all" }, actor: "all", proposal_decisions: true, page });
+    if (pending(decisions)) return;
+    expect(ok(decisions).rows.length).toBeGreaterThan(0);
   });
 });
 

@@ -39,14 +39,12 @@ describe("fake core Activity and proposals parity", () => {
     expect(models.groups.flatMap((g) => g.changes).every((c) => c.actor.type === "model")).toBe(true);
   });
 
-  it("writes a History batch for an accepted proposal, none for Dismiss, and filters History by batch", async () => {
+  it("writes a History batch for an accepted proposal, records Dismiss as a rejection, and filters History by batch and by decision", async () => {
     const fake = core();
     const [first, second] = fake.world.proposals as ProposalRow[];
-    const before = fake.world.changes.length;
 
-    const dismissed = (await fake.invoke("proposal_decide", { proposal_id: first!.id, rev: first!.rev, decision: "dismiss" })) as { applied: number };
-    expect(dismissed.applied).toBe(0);
-    expect(fake.world.changes.length).toBe(before);
+    const dismissed = (await fake.invoke("proposal_decide", { proposal_id: first!.id, rev: first!.rev, decision: "dismiss" })) as { applied: number; status: string };
+    expect(dismissed).toMatchObject({ applied: 0, status: "rejected" });
 
     const accepted = (await fake.invoke("proposal_decide", { proposal_id: second!.id, rev: second!.rev, decision: "accept" })) as { applied: number; batch_id: string | null };
     expect(accepted.batch_id).not.toBeNull();
@@ -54,6 +52,11 @@ describe("fake core Activity and proposals parity", () => {
     expect(batch.rows.length).toBe(second!.count);
     expect(batch.rows.every((c) => c.batch_id === accepted.batch_id)).toBe(true);
     expect(fake.world.proposals).toEqual([]);
+
+    const decisions = (await fake.invoke("history_list", { target: { type: "all" }, actor: "all", proposal_decisions: true, page })) as { rows: ChangeRow[]; total: number | null };
+    const everything = (await fake.invoke("history_list", { target: { type: "all" }, actor: "all", page })) as { total: number | null };
+    expect(decisions.rows.length).toBe(second!.count + 1);
+    expect(decisions.rows.length).toBeLessThan(everything.total ?? 0);
   });
 
   it("accepts the proposal with the rule in one call and answers the outcome", async () => {
@@ -239,5 +242,36 @@ describe("fake core Activity rows and counts", () => {
     expect(before).toBeGreaterThan(0);
     expect(fake.world.app.proposals.needs_attention).toBe(before - 1);
     expect(counts.at(-1)?.needs_attention).toBe(before - 1);
+  });
+});
+
+// A-2: accepting a term proposal rewrites the transcript words of every span it lists.
+describe("fake core accepted term proposals", () => {
+  it("rewrites the spans of an accepted proposal to their after text", async () => {
+    const fake = core();
+    const transcript = fake.world.transcripts.find((t) => t.segments.some((s) => s.pass === "live"))!;
+    const segment = transcript.segments.find((s) => s.pass === "live")!;
+    const before = segment.text.split(" ")[0]!;
+    const proposal = fake.world.proposals.find((p) => p.term) as ProposalRow;
+    (proposal as unknown as { spans: unknown[] }).spans = [{ call_id: transcript.call_id, t0_ms: segment.t0_ms, t1_ms: segment.t1_ms, before, after: "OSTOR" }];
+    const read = async () => ((await fake.invoke("transcript_span", { span: { call_id: transcript.call_id, t0_ms: segment.t0_ms, t1_ms: segment.t1_ms } })) as { segments: { text: string }[] }).segments.map((s) => s.text).join(" ");
+    expect(await read()).not.toContain("OSTOR");
+
+    await fake.invoke("proposal_decide", { proposal_id: proposal.id, rev: proposal.rev, decision: "accept" });
+
+    expect(await read()).toContain("OSTOR");
+  });
+
+  it("leaves the transcript alone when the proposal is rejected", async () => {
+    const fake = core();
+    const transcript = fake.world.transcripts.find((t) => t.segments.some((s) => s.pass === "live"))!;
+    const segment = transcript.segments.find((s) => s.pass === "live")!;
+    const text = segment.text;
+    const proposal = fake.world.proposals.find((p) => p.term) as ProposalRow;
+    (proposal as unknown as { spans: unknown[] }).spans = [{ call_id: transcript.call_id, t0_ms: segment.t0_ms, t1_ms: segment.t1_ms, before: text.split(" ")[0], after: "OSTOR" }];
+
+    await fake.invoke("proposal_decide", { proposal_id: proposal.id, rev: proposal.rev, decision: "reject" });
+
+    expect(segment.text).toBe(text);
   });
 });
