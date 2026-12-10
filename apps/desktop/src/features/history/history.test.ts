@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ChangeRow, UiPrefs } from "../../core/bindings";
-import { actorLabel, fieldLabel, groupByDay, historyKey, historyState, jobsOf, readHistoryPages, sameTarget, undoTarget } from "./history";
+import { actorLabel, coalesce, fieldLabel, groupByDay, historyKey, historyState, jobsOf, readHistoryPages, sameTarget, undoTarget } from "./history";
 
 const prefs: UiPrefs = { time_format: "h24", first_weekday: 1, time_zone: "UTC" };
 const NOW = Date.UTC(2026, 10, 5, 12);
@@ -76,4 +76,41 @@ it("cpt-noter-seq-call-page-check-evidence — Yesterday follows the local calen
   const now = Date.parse("2026-03-30T00:15:00+02:00");
   const previous = row("a", Date.parse("2026-03-29T12:00:00+02:00"));
   expect(groupByDay([previous], now, { ...prefs, time_zone: "Europe/Berlin" })[0]?.day).toBe("Yesterday");
+});
+
+describe("coalesce (History rereads once per burst of call changes)", () => {
+  /** A read that ends when the test says so. */
+  function reads() {
+    const ends: (() => void)[] = [];
+    const run = vi.fn(() => new Promise<void>((resolve) => ends.push(resolve)));
+    return { run, end: async () => (ends.shift()!(), await Promise.resolve(), await Promise.resolve()) };
+  }
+
+  it("101 rev changes while a read runs give one more read, not 101", async () => {
+    const { run, end } = reads();
+    const reread = coalesce(run);
+    for (let i = 0; i < 101; i++) reread();
+    expect(run).toHaveBeenCalledTimes(1);
+    await end();
+    expect(run).toHaveBeenCalledTimes(2); // the changes during the first read
+    await end();
+    expect(run).toHaveBeenCalledTimes(2); // nothing changed during the second
+  });
+
+  it("a change after the read ends starts a new read", async () => {
+    const { run, end } = reads();
+    const reread = coalesce(run);
+    reread();
+    await end();
+    reread();
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it("a failed read still runs the one a change asked for", async () => {
+    const run = vi.fn().mockRejectedValueOnce(new Error("read failed")).mockResolvedValue(undefined);
+    const reread = coalesce(run);
+    reread();
+    reread();
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+  });
 });
