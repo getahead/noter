@@ -261,6 +261,60 @@ fn shaman_batch(w: &mut FakeWorld, edited: bool, now: TimestampMs) -> Result<(),
     }
     w.changes.retain(|c| c.id.as_str() != "chg_2");
     w.changes.extend(rows);
+    if edited {
+        close_virt_item(w)?;
+    }
+    Ok(())
+}
+
+/// The 10k-row item the evidence job closed on PR #448 (“Closed: PR #448 merged on 14 Oct”): the
+/// item reads closed with that evidence and the job's closure is in its history.
+fn close_virt_item(w: &mut FakeWorld) -> Result<(), String> {
+    let at = |ms: i64| TimestampMs(w.now.0 + ms);
+    let (collected, merged) = (at(-3 * 3_600_000), at(-2 * 86_400_000));
+    let item = (w.items.iter_mut().find(|i| i.id.as_str() == "itm_virt"))
+        .ok_or("shaman batch scenario: the world has no 10k-row item")?;
+    item.status = ItemStatus::ClosedByEvidence;
+    item.handoff = None;
+    item.done_at = Some(collected);
+    item.closed_by = Some(EvidenceView {
+        id: EvidenceId("evd_virt_pr448".into()),
+        source: EvidenceSource::Bitbucket,
+        reference: "PR #448".into(),
+        url: None,
+        span: None,
+        summary: "PR #448 merged on 14 Oct".into(),
+        confidence: ConfidenceLevel::High,
+        dated_at: merged,
+        collected_at: collected,
+        closed_item: true,
+    });
+    let label = item.text.clone();
+    w.changes.push(ChangeRow {
+        id: ChangeId("chg_virt_closed".into()),
+        batch_id: None,
+        batch_size: 1,
+        at: collected,
+        actor: Actor::Job {
+            job_id: JobId("job_evidence_collection".into()),
+            name: "Evidence collection".into(),
+        },
+        entity: EntityRef {
+            kind: EntityKind::Item,
+            id: "itm_virt".into(),
+            label: label.clone(),
+        },
+        field: Some("status".into()),
+        before: Some("open".into()),
+        after: Some("closed_by_evidence".into()),
+        summary: format!("Closed “{label}”"),
+        reason: Some("PR #448 merged on 14 Oct".into()),
+        evidence: vec![],
+        confidence: Some(ConfidenceLevel::High),
+        status: ChangeStatus::Applied,
+        undoable: true,
+        redoable: false,
+    });
     Ok(())
 }
 
@@ -1243,6 +1297,29 @@ impl Harness {
         Ok(done)
     }
 
+    /// Clears the change log and/or the job runs in the harness's own store (see `world_set`).
+    fn clear_log(&self, changes: bool, runs: bool) -> Result<(), CoreError> {
+        let db = noter_db::rusqlite::Connection::open(self.dir.join("noter.db"))
+            .map_err(crate::internal)?;
+        db.busy_timeout(std::time::Duration::from_secs(10))
+            .map_err(crate::internal)?;
+        if changes {
+            db.execute_batch(
+                "DROP TRIGGER IF EXISTS changes_no_delete;
+                 DELETE FROM changes;
+                 CREATE TRIGGER changes_no_delete BEFORE DELETE ON changes
+                 BEGIN SELECT RAISE(ABORT, 'changes is append-only'); END;",
+            )
+            .map_err(crate::internal)?;
+        }
+        if runs {
+            db.execute_batch("DELETE FROM job_runs")
+                .map_err(crate::internal)?;
+        }
+        self.core.proposals_changed();
+        Ok(())
+    }
+
     /// What a scenario changes outside the world: the Backup handler and the measured ticks.
     fn scenario_effects(&self, name: &str) -> Result<(), CoreError> {
         if name == "activity-job-held" {
@@ -1435,6 +1512,18 @@ impl Harness {
         }
         if accepted["outputs"] != wanted["outputs"] {
             self.seed_sections(&parsed);
+        }
+        // A world with an empty log is an empty log. Test harness only: the production log is
+        // append-only, so the harness drops that trigger in its own store around the delete.
+        let had = |key: &str| accepted[key].as_array().is_some_and(|a| !a.is_empty());
+        let no_runs = (wanted["jobs"]["jobs"].as_array().into_iter().flatten())
+            .all(|j| j["last_run"].is_null());
+        let had_runs = (accepted["jobs"]["jobs"].as_array().into_iter().flatten())
+            .any(|j| j["last_run"].is_object());
+        let log_cleared =
+            wanted["changes"].as_array().is_some_and(|c| c.is_empty()) && had("changes");
+        if log_cleared || (no_runs && had_runs) {
+            self.clear_log(log_cleared, no_runs && had_runs)?;
         }
         // The log is append-only: the rows a world adds are written as the core writes them, after
         // the records they name; a row the world drops stays in the log.

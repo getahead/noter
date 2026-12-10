@@ -558,6 +558,7 @@ impl Harness {
                     ("handoff_cwd", item["handoff"]["cwd"].clone()),
                     ("handed_off_at", item["handoff"]["at"].clone()),
                     ("done_at", item["done_at"].clone()),
+                    ("closed_by_evidence_id", item["closed_by"]["id"].clone()),
                     (
                         "carried_from_call_id",
                         if has_call(&item["carried_from"]["id"]) {
@@ -568,6 +569,24 @@ impl Harness {
                     ),
                 ],
             ));
+            // The evidence that closed the item, as the evidence job writes it.
+            let closing = &item["closed_by"];
+            if closing.is_object() {
+                rows.push(ins(
+                    "evidence",
+                    vec![
+                        ("id", closing["id"].clone()),
+                        ("item_id", item["id"].clone()),
+                        ("source", closing["source"].clone()),
+                        ("ref", closing["reference"].clone()),
+                        ("summary", closing["summary"].clone()),
+                        ("confidence", closing["confidence"].clone()),
+                        ("dated_at", closing["dated_at"].clone()),
+                        ("collected_at", closing["collected_at"].clone()),
+                        ("closed_item", json!(1)),
+                    ],
+                ));
+            }
             for span in item["spans"].as_array().unwrap_or(&empty) {
                 rows.push(ins(
                     "item_spans",
