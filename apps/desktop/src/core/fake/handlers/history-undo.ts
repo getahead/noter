@@ -182,11 +182,18 @@ export function historyHandlers(fake: Core.FakeCore): Core.Handlers {
     const kind = (c: ChangeRow) => (c.actor.type === "you" ? "you" : c.actor.type === "job" ? "jobs" : "models");
     const rows = world.changes.filter((c) => dayOf(c.at, world.app.prefs) === day && (a.actor === "all" || kind(c) === a.actor));
     const groups: { run: JobRunRow | null; changes: ChangeRow[]; total: number }[] = [];
+    // One group per job, or per actor kind for people and models; a job the world has no run for still groups by its id.
+    const byKey = new Map<string, (typeof groups)[number]>();
     for (const c of rows) {
       const jobId = c.actor.type === "job" ? c.actor.job_id : null;
-      const group = groups.find((g) => (g.run?.job_id ?? null) === jobId && (jobId !== null || g.changes[0]!.actor.type === c.actor.type));
+      const key = jobId ? `job:${jobId}` : c.actor.type;
+      const group = byKey.get(key);
       if (group) group.changes.push(c);
-      else groups.push({ run: jobId ? (world.jobs.jobs.find((j) => j.id === jobId)?.last_run ?? null) : null, changes: [c], total: 0 });
+      else {
+        const made = { run: jobId ? (world.jobs.jobs.find((j) => j.id === jobId)?.last_run ?? null) : null, changes: [c], total: 0 };
+        byKey.set(key, made);
+        groups.push(made);
+      }
     }
     // A batch is one collapsed row that says how many changes it holds ("Show 43 changes").
     groups.forEach((g) => {

@@ -93,11 +93,11 @@ export function itemsHandlers(fake: Core.FakeCore): Core.Handlers {
     const item = shared.findItem(world, a.item_id);
     shared.checkRev(item.rev, a.rev);
     if (item.status === "open") throw coreError("invalid_input", "already open", { type: "validation", field: "item_id", rule: "invalid_format" });
-    const before = shared.itemStatus(item);
     item.status = "open";
     item.closed_by = null;
     item.done_at = null;
-    return shared.itemChanged(fake, world, item, emit, "Reopened an item", "status", before);
+    // The core changes status, done_at and the evidence pointer together, so its row has a delta and no field, before or after.
+    return shared.itemChanged(fake, world, item, emit, "Reopened item", null, null);
   },
   item_create: (a, { world, emit }) => {
     if (!a.text.trim()) throw coreError("invalid_input", "text required", { type: "validation", field: "text", rule: "required" });

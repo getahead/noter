@@ -108,6 +108,34 @@ describe("fake core jobs parity", () => {
   });
 });
 
+// A-3: a batch of one job collapses to one row even when the job has no run in the world (the shaman story).
+describe("fake core Activity batches", () => {
+  it("collapses the 37 changes of a batch to one row with its size", async () => {
+    const fake = core();
+    const batch = fake.world.changes.find((c) => c.batch_id === "bat_shaman")!;
+    fake.world.changes = Array.from({ length: 37 }, (_, i) => ({ ...batch, id: `chg_s${i}`, batch_size: 1, entity: { ...batch.entity, id: `seg_${i}` } }));
+
+    const day = (await fake.invoke("activity_get", { actor: "jobs", day: null })) as Activity;
+
+    const rows = day.groups.flatMap((g) => g.changes).filter((c) => c.batch_id === "bat_shaman");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.batch_size).toBe(37);
+    expect(day.groups).toHaveLength(1);
+  });
+
+  it("logs a reopen as the core does: several columns change, so the row carries no before or after text", async () => {
+    const fake = core();
+    const item = fake.world.items[0]!;
+    Object.assign(item, { status: "done", done_at: fake.world.now });
+
+    await fake.invoke("item_reopen", { item_id: item.id, rev: item.rev });
+
+    const row = fake.world.changes.find((c) => c.entity.id === item.id && c.summary.startsWith("Reopened"))!;
+    expect(row.after ?? null).toBeNull();
+    expect(row.field ?? null).toBeNull();
+  });
+});
+
 // X-2: Performance answers its arguments (core-metrics).
 type PerfOverview = import("../bindings").PerfOverview;
 type Overview = { calls_measured: number; roll_up_failed: boolean; tiles: { state: string; p95: number | null; calls_needed?: number }[] };
