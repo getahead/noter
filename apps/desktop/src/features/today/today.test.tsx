@@ -353,9 +353,22 @@ describe("item regions (TD-R5, TD-R7) and card rows", () => {
   });
   it("says what will fill the page on first use", async () => {
     await open();
-    Object.assign(today(), { first_use: true });
+    // a first-use library: no calls and no items, so every section is empty
+    Object.assign(fake.world, { items: [], calls: [], call_details: [], transcripts: [] });
+    Object.assign(today(), { first_use: true, today: [], this_week: [], proposals: [], proposals_total: 0 });
     await loadToday(bridge);
     expect(renderToString(<TodayPage bridge={bridge} />)).toContain("Nothing open yet");
+  });
+  // #1506: an item due this week is open, so the first-use empty state does not sit above it
+  it("does not say Nothing open yet above an item due this week", async () => {
+    await open();
+    Object.assign(fake.world, { calls: [], call_details: [], transcripts: [] });
+    Object.assign(today(), { first_use: true, today: [], this_week: [], proposals: [], proposals_total: 0 });
+    await loadToday(bridge);
+    const html = renderToString(<TodayPage bridge={bridge} />);
+    const due = html.slice(html.indexOf('data-region="TD-R5"'), html.indexOf("</section>", html.indexOf('data-region="TD-R5"')));
+    expect(due).not.toContain("Nothing due without a call"); // the fixture has an accepted item due this week
+    expect(html).not.toContain("Nothing open yet");
   });
   it("shows at most five rows in an expanded card, then Show N More", async () => {
     await open();

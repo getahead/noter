@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { TodayView } from "../../core/bindings";
-import { expandLive, calendarState, cardRows, cards, isExpanded, proposalPreview, recordBlock, reviewLine } from "./model";
+import { expandLive, calendarState, cardRows, cards, isExpanded, nothingOpen, proposalPreview, recordBlock, reviewLine } from "./model";
 
 const view = (over: Partial<TodayView> = {}): TodayView =>
   ({ date: "2026-11-05", ranking: "owed_to_todays_people", calendar: "granted", live_call: null, today: [], this_week: [], due_without_call: [], done_today: [], review_waiting: 0, review_calls: [], unnamed_speakers: 0, proposals: [], proposals_total: 0, banners: [], first_use: false, ...over }) as TodayView;
@@ -103,4 +103,29 @@ it("keeps a formerly live later card expanded when recording ends", () => {
   expect(isExpanded("later", next, false)).toBe(true);
   expect(isExpanded("other", next, false)).toBe(true);
   expect(expandLive(next, undefined)).toBe(next);
+});
+
+// #1506: "Nothing open yet" contradicts any open section, "Due this week, no call" included
+describe("nothingOpen", () => {
+  const item = { id: "itm_1" } as never;
+  const card = (over = {}) => ({ items: [], questions: [], handed_off: [], ...over }) as never;
+  it("holds on first use when every section is empty", () => {
+    expect(nothingOpen(view({ first_use: true }))).toBe(true);
+    expect(nothingOpen(view({ first_use: true, today: [card()], this_week: [card()] }))).toBe(true); // calendar events alone hold nothing open
+  });
+  it("does not hold after first use", () => {
+    expect(nothingOpen(view())).toBe(false);
+  });
+  it("does not hold while any section has something open", () => {
+    for (const over of [
+      { due_without_call: [item] },
+      { done_today: [item] },
+      { today: [card({ items: [item] })] },
+      { today: [card({ questions: [item] })] },
+      { this_week: [card({ handed_off: [item] })] },
+      { proposals_total: 1 },
+      { review_waiting: 2 },
+      { unnamed_speakers: 1 },
+    ] as Partial<TodayView>[]) expect(nothingOpen(view({ first_use: true, ...over })), JSON.stringify(Object.keys(over))).toBe(false);
+  });
 });
