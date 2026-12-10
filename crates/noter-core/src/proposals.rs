@@ -22,6 +22,31 @@ type Db<T> = noter_db::rusqlite::Result<T>;
 
 const DEFAULT_PAGE: u32 = 100;
 
+/// The user's decision row: dated when the store writes it, never undoable, no batch.
+fn decision_row(
+    core: &Core,
+    ctx: &CommandCtx,
+    verb: &str,
+    row: &ProposalRow,
+) -> (noter_db::ChangeMeta, noter_db::Logged) {
+    let meta = core.change_meta(ctx, format!("{verb}: {}", row.title), DECISION_REASON);
+    // What the decision decided, so undoing it can find the proposal's rows again.
+    let delta = serde_json::json!({
+        "accepted": verb == "Accepted",
+        "batch_id": row.batch_id,
+        "change_id": row.id,
+    });
+    let logged = noter_db::Logged {
+        entity_type: crate::history::entity_column(row.target.kind),
+        entity_id: row.target.id.clone(),
+        field: None,
+        before: None,
+        after: None,
+        delta: Some(delta),
+    };
+    (meta, logged)
+}
+
 /// The change reason that marks a row as a proposal decision (`HistoryListArgs.proposal_decisions`).
 pub(crate) const DECISION_REASON: &str = "proposal_decision";
 const MAX_PAGE: u32 = 500;
@@ -295,7 +320,78 @@ fn conflict(current_rev: Rev) -> CoreError {
         .with_detail(ErrorDetail::Conflict { current_rev })
 }
 
+#[derive(serde::Deserialize)]
+struct Decided {
+    accepted: bool,
+    batch_id: Option<String>,
+    change_id: String,
+}
+
 impl Core {
+    /// `change_undo` on a decision row: an acceptance undoes the batch it applied, a rejection
+    /// puts the proposal back to waiting. `None` when `id` is not a decision row.
+    pub(crate) async fn reverse_decision(
+        &self,
+        dir: Direction,
+        id: &ChangeId,
+    ) -> Result<Option<UndoResult>, CoreError> {
+        let key = id.as_str().to_string();
+        let found = self
+            .store()
+            .read(move |c| {
+                c.query_row(
+                    "SELECT status, delta FROM changes WHERE id = ?1 AND reason = ?2",
+                    params![key, DECISION_REASON],
+                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<Vec<u8>>>(1)?)),
+                )
+                .optional()
+            })
+            .map_err(|e| unreadable(e.message))?;
+        let Some((status, delta)) = found else {
+            return Ok(None);
+        };
+        if dir == Direction::Redo {
+            return Err(CoreError::new(
+                ErrorCode::NotUndoable,
+                "a decision is undone by deciding again",
+            ));
+        }
+        match status.as_str() {
+            "applied" => {}
+            "undone" => return Err(CoreError::new(ErrorCode::AlreadyUndone, "already undone")),
+            _ => return Err(CoreError::new(ErrorCode::NotUndoable, "not undoable")),
+        }
+        let decided: Decided = delta
+            .and_then(|d| serde_json::from_slice(&d).ok())
+            .ok_or_else(|| unreadable("a decision row without its proposal"))?;
+        if decided.accepted {
+            let target = match decided.batch_id {
+                Some(batch_id) => UndoTarget::Batch {
+                    batch_id: BatchId::new(batch_id),
+                },
+                None => UndoTarget::Change {
+                    change_id: ChangeId::new(decided.change_id),
+                },
+            };
+            let done = self.reverse_rows(Direction::Undo, target).await?;
+            // shortcut: the decision row is marked in a second write; a crash between the two
+            // leaves it applied over an undone batch (its next undo says already_undone).
+            self.store().mark_undone(id.as_str())?;
+            return Ok(Some(done));
+        }
+        let handle = match decided.batch_id {
+            Some(batch_id) => Handle::Batch(BatchId::new(batch_id)),
+            None => Handle::Change(ChangeId::new(decided.change_id)),
+        };
+        let undone = self.store().unreject_proposed(handle, id.as_str())?;
+        self.proposals_changed();
+        Ok(Some(UndoResult {
+            undone,
+            skipped_edited_later: 0,
+            skipped_change_ids: vec![],
+        }))
+    }
+
     /// The waiting proposal `id` belongs to: what a decision acts on, and the row to answer with.
     fn pending_proposal(&self, id: &ChangeId) -> Result<(Handle, ProposalRow), CoreError> {
         let id = id.as_str().to_string();
@@ -436,6 +532,7 @@ impl Core {
                     row.target.id.clone(),
                 )
             });
+            let (decision_meta, decision) = decision_row(self, ctx, "Accepted", &row);
             let reversed = self
                 .store()
                 .reverse_with(
@@ -457,6 +554,9 @@ impl Core {
                             )?;
                             log_change(tx, &meta, &logged)?;
                         }
+                        // The decision is its own row, dated now: the applied rows keep the
+                        // proposal's day.
+                        log_change(tx, &decision_meta, &decision)?;
                         Ok(())
                     },
                 )
@@ -479,18 +579,8 @@ impl Core {
         } else {
             // @cpt-begin:cpt-noter-flow-core-evidence-proposals-decide:p1:inst-apply-reject
             // The user's decision is its own row, dated now, whatever day the proposal came on.
-            let mut meta =
-                self.change_meta(ctx, format!("Rejected: {}", row.title), DECISION_REASON);
-            meta.undoable = false;
-            let logged = noter_db::Logged {
-                entity_type: crate::history::entity_column(row.target.kind),
-                entity_id: row.target.id.clone(),
-                field: None,
-                before: None,
-                after: None,
-                delta: None,
-            };
-            self.store().reject_proposed(handle, Some((meta, logged)))?;
+            let log = decision_row(self, ctx, "Rejected", &row);
+            self.store().reject_proposed(handle, Some(log))?;
             // @cpt-end:cpt-noter-flow-core-evidence-proposals-decide:p1:inst-apply-reject
             (ChangeStatus::Rejected, 0)
         };
