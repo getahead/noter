@@ -1,0 +1,243 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { dayOf } from "../../i18n/format";
+import type { ChangeRow, JobList, ProposalRow } from "../bindings";
+import { FakeCore } from "./fake-core";
+
+const cores: FakeCore[] = [];
+const core = () => {
+  const fake = new FakeCore({ window: "main" });
+  cores.push(fake);
+  return fake;
+};
+
+afterEach(() => {
+  cores.splice(0).forEach((fake) => fake.dispose());
+  vi.useRealTimers();
+});
+
+const page = { cursor: null, limit: null };
+type Activity = { day: string; needs_attention: { source_id?: string | null }[]; groups: { run: { job_id: string } | null; changes: ChangeRow[]; total: number }[] };
+
+// X-1: the fake answers Activity, proposals and jobs as the real core will (core-evidence, core-maintenance).
+describe("fake core Activity and proposals parity", () => {
+  it("reads the day asked and keeps jobs and models apart", async () => {
+    const fake = core();
+    const anyChange = fake.world.changes[0]!;
+    const day = dayOf(anyChange.at, fake.world.app.prefs);
+    const model = { ...anyChange, id: "chg_model_1", actor: { type: "model", llm_run_id: "run_m", runtime: "claude_account", model: "m" } } as unknown as ChangeRow;
+    fake.world.changes.unshift(model);
+
+    const today = (await fake.invoke("activity_get", { day, actor: "all" })) as Activity;
+    const other = (await fake.invoke("activity_get", { day: "2020-01-01", actor: "all" })) as Activity;
+    const models = (await fake.invoke("activity_get", { day, actor: "models" })) as Activity;
+
+    expect(today.day).toBe(day);
+    expect(today.groups.flatMap((g) => g.changes).map((c) => c.id)).toContain("chg_model_1");
+    expect(other.day).toBe("2020-01-01");
+    expect(other.groups.flatMap((g) => g.changes)).toEqual([]);
+    expect(models.groups.flatMap((g) => g.changes).every((c) => c.actor.type === "model")).toBe(true);
+  });
+
+  it("writes a History batch for an accepted proposal, none for Dismiss, and filters History by batch", async () => {
+    const fake = core();
+    const [first, second] = fake.world.proposals as ProposalRow[];
+    const before = fake.world.changes.length;
+
+    const dismissed = (await fake.invoke("proposal_decide", { proposal_id: first!.id, rev: first!.rev, decision: "dismiss" })) as { applied: number };
+    expect(dismissed.applied).toBe(0);
+    expect(fake.world.changes.length).toBe(before);
+
+    const accepted = (await fake.invoke("proposal_decide", { proposal_id: second!.id, rev: second!.rev, decision: "accept" })) as { applied: number; batch_id: string | null };
+    expect(accepted.batch_id).not.toBeNull();
+    const batch = (await fake.invoke("history_list", { target: { type: "all" }, actor: "all", batch_id: accepted.batch_id, page })) as { rows: ChangeRow[] };
+    expect(batch.rows.length).toBe(second!.count);
+    expect(batch.rows.every((c) => c.batch_id === accepted.batch_id)).toBe(true);
+    expect(fake.world.proposals).toEqual([]);
+  });
+
+  it("accepts the proposal with the rule in one call and answers the outcome", async () => {
+    const fake = core();
+    const term = fake.world.proposals.find((p) => p.term) as ProposalRow;
+
+    const saved = (await fake.invoke("proposal_always_for_term", { proposal_id: term.id, always: true })) as { always_apply: boolean; accepted?: { applied: number; status: string } };
+
+    expect(saved.always_apply).toBe(true);
+    expect(saved.accepted).toMatchObject({ status: "applied", applied: term.count });
+    expect(fake.world.proposals.find((p) => p.id === term.id)).toBeUndefined();
+  });
+
+  it("names the kept changes of a partial undo", async () => {
+    const fake = core();
+    const item = fake.world.items[0]!;
+    const batch = "bat_partial";
+    const row = (id: string, after: string) => ({ ...fake.world.changes[0]!, id, batch_id: batch, batch_size: 2, status: "applied", undoable: true, redoable: false, entity: { kind: "item", id: item.id, label: "x" }, field: "text", before: "old", after }) as unknown as ChangeRow;
+    fake.world.changes.unshift(row("chg_kept", "edited by hand"), row("chg_undone", item.text));
+
+    const undone = (await fake.invoke("change_undo", { target: { type: "batch", batch_id: batch } })) as { skipped_edited_later: number; skipped_change_ids?: string[] };
+
+    expect(undone.skipped_edited_later).toBe(1);
+    expect(undone.skipped_change_ids).toEqual(["chg_kept"]);
+  });
+});
+
+describe("fake core jobs parity", () => {
+  it("pauses a running job while a call is live and goes on when it ends", async () => {
+    vi.useFakeTimers();
+    const fake = core();
+    const jobs = (await fake.invoke("jobs_list", {})) as JobList;
+    const job = jobs.jobs.find((j) => j.kind !== "post_call")!;
+    fake.world.app.capture.phase = "idle" as never;
+    const run = (await fake.invoke("job_run_now", { job_id: job.id })) as { job_run_id: string };
+    const status = () => fake.world.jobs.jobs.find((j) => j.id === job.id)!.last_run!;
+
+    await vi.advanceTimersByTimeAsync(300);
+    expect(status().status).toBe("running");
+    expect(status().progress ?? 0).toBeGreaterThan(0);
+    fake.world.app.capture.phase = "recording" as never;
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(status().status).toBe("paused");
+    fake.world.app.capture.phase = "idle" as never;
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(status().id).toBe(run.job_run_id);
+    expect(status().status).toBe("succeeded");
+  });
+});
+
+// X-2: Performance answers its arguments (core-metrics).
+type Overview = { calls_measured: number; roll_up_failed: boolean; tiles: { state: string; p95: number | null; calls_needed?: number }[] };
+type Tick = { stages: { ms: number; budget_ms: number; state: string }[]; number?: number | null; total_ms?: number | null; outcome?: string | null };
+
+describe("fake core Performance parity", () => {
+  it("measures the period and scope asked and says how many more calls a tile needs", async () => {
+    const fake = core();
+
+    const last = (await fake.invoke("perf_overview", { period: "last_call" })) as Overview;
+    const month = (await fake.invoke("perf_overview", { period: "days30" })) as Overview;
+    const scoped = (await fake.invoke("perf_overview", { period: "days30", call_type: "planning" })) as Overview;
+
+    expect(last.calls_measured).toBe(1);
+    expect(month.calls_measured).toBeGreaterThan(last.calls_measured);
+    expect(scoped.calls_measured).toBeLessThanOrEqual(month.calls_measured);
+    const thin = (await fake.invoke("perf_overview", { period: "days7", call_type: "no_such_type" })) as Overview;
+    expect(thin.calls_measured).toBe(0);
+    expect(thin.tiles.every((t) => t.state === "not_enough_data" && t.p95 === null && (t.calls_needed ?? 0) > 0)).toBe(true);
+  });
+
+  it("calls a stage over only above 105 % of its budget and numbers the ticks", async () => {
+    const fake = core();
+    const call = fake.world.calls[0]!;
+
+    const perf = (await fake.invoke("perf_call", { call_id: call.id })) as { ticks: Tick[] };
+
+    for (const tick of perf.ticks) {
+      for (const s of tick.stages) expect(s.state).toBe(s.ms > 1.05 * s.budget_ms ? "over" : s.ms > 0.9 * s.budget_ms ? "near" : "ok");
+    }
+    expect(perf.ticks.map((t) => t.number)).toEqual(perf.ticks.map((_, i) => i + 1));
+    expect(perf.ticks.every((t) => t.total_ms != null && t.outcome != null)).toBe(true);
+  });
+
+  it("clears a failed roll-up when the roll-up job succeeds", async () => {
+    vi.useFakeTimers();
+    const fake = core();
+    fake.world.performance.roll_up_failed = true;
+    fake.world.app.capture.phase = "idle" as never;
+    const job = { ...fake.world.jobs.jobs[0]!, id: "job_metrics", kind: "metrics_roll_up" as const, running: false, last_run: null };
+    fake.world.jobs.jobs.push(job);
+
+    await fake.invoke("job_run_now", { job_id: job.id });
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(((await fake.invoke("perf_overview", { period: "days7" })) as Overview).roll_up_failed).toBe(false);
+  });
+
+  it("previews the brief as Markdown for the scope asked and saves only on request", async () => {
+    const fake = core();
+
+    const preview = (await fake.invoke("perf_brief", { period: "days7", call_type: "planning", action: { type: "preview" } })) as { path: string; markdown?: string | null };
+    const saved = (await fake.invoke("perf_brief", { period: "days7", action: { type: "save_file" } })) as { path: string; markdown?: string | null };
+
+    expect(preview.path).toBe("");
+    expect(preview.markdown).toContain("planning");
+    expect(preview.markdown).toContain("7");
+    expect(saved.path).toContain("Noter improvement brief");
+    expect(saved.markdown ?? null).toBeNull();
+  });
+});
+
+// A-2 asks: a close proposal closes its item as closed_by_evidence, a moved target is a conflict, and the
+// glossary the page reads holds the term a proposal is about.
+describe("fake core close proposals", () => {
+  const closeProposal = (fake: FakeCore) => fake.world.proposals.find((p) => p.kind === "close_item") as ProposalRow;
+
+  it("closes the item by evidence when the proposal is accepted, and refuses when the target is gone", async () => {
+    const fake = core();
+    const p = closeProposal(fake);
+    const item = fake.world.items.find((i) => i.id === p.target.id)!;
+
+    await fake.invoke("proposal_decide", { proposal_id: p.id, rev: p.rev, decision: "accept" });
+
+    expect(item.status).toBe("closed_by_evidence");
+    expect(item.closed_by).not.toBeNull();
+    const second = core();
+    const q = closeProposal(second);
+    second.world.items = second.world.items.filter((i) => i.id !== q.target.id);
+    await expect(second.invoke("proposal_decide", { proposal_id: q.id, rev: q.rev, decision: "accept" })).rejects.toMatchObject({ code: "not_found" });
+    expect(second.world.proposals.find((x) => x.id === q.id)).toBeDefined();
+  });
+
+  it("answers conflict when the target item moved since the proposal", async () => {
+    const fake = core();
+    const p = closeProposal(fake);
+    const item = fake.world.items.find((i) => i.id === p.target.id)!;
+    item.rev += 1;
+
+    await expect(fake.invoke("proposal_decide", { proposal_id: p.id, rev: p.rev, decision: "accept" })).rejects.toMatchObject({ code: "conflict" });
+    expect(fake.world.proposals.find((x) => x.id === p.id)).toBeDefined();
+    expect(item.status).not.toBe("closed_by_evidence");
+  });
+
+  it("keeps the term of a term proposal in the glossary with its spoken variants", async () => {
+    const fake = core();
+    const glossary = (await fake.invoke("glossary_list", {})) as { terms: { term: string; variants_latin: string[] }[] };
+
+    expect(glossary.terms.find((t) => t.term === "ostor")?.variants_latin).toEqual(["o-store", "o store"]);
+  });
+});
+
+// A-2/A-3 asks: a batch is one collapsed row in Activity, and the counts follow a job retry.
+describe("fake core Activity rows and counts", () => {
+  it("shows a batch as one row that says how many changes it holds", async () => {
+    const fake = core();
+    const base = fake.world.changes[0]!;
+    const row = (id: string) => ({ ...base, id, batch_id: "bat_collapse", batch_size: 1, actor: { type: "you" } }) as unknown as ChangeRow;
+    fake.world.changes.unshift(row("chg_b1"), row("chg_b2"), row("chg_b3"));
+    const day = dayOf(base.at, fake.world.app.prefs);
+
+    const activity = (await fake.invoke("activity_get", { day, actor: "all" })) as Activity;
+
+    const rows = activity.groups.flatMap((g) => g.changes).filter((c) => c.batch_id === "bat_collapse");
+    expect(rows.length).toBe(1);
+    expect(rows[0]!.batch_size).toBe(3);
+  });
+
+  it("updates the needs-attention count and publishes it when a failed job is retried", async () => {
+    vi.useFakeTimers();
+    const fake = core();
+    fake.world.app.capture.phase = "idle" as never;
+    const job = fake.world.jobs.jobs.find((j) => j.kind !== "post_call")!;
+    job.last_run = { ...(job.last_run ?? ({ id: "run_failed", job_id: job.id, kind: job.kind, name: job.name, started_at: 1, counts: [], progress: null } as never)), status: "failed", error: "internal", finished_at: 2 } as never;
+    const counts: { needs_attention: number }[] = [];
+    await fake.listen("proposals:counts", (p) => void counts.push(p as never));
+    fake.world.app.proposals.needs_attention = fake.world.jobs.jobs.filter((j) => j.last_run?.status === "failed").length;
+    const before = fake.world.app.proposals.needs_attention;
+
+    await fake.invoke("job_run_now", { job_id: job.id });
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(before).toBeGreaterThan(0);
+    expect(fake.world.app.proposals.needs_attention).toBe(before - 1);
+    expect(counts.at(-1)?.needs_attention).toBe(before - 1);
+  });
+});

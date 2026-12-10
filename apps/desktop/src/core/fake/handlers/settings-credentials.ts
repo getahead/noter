@@ -4,6 +4,12 @@ import { coreError } from "../fake-core";
 import * as shared from "./shared";
 
 /** The job list as every job command answers it: D2 blocks all but post-call analysis while a call is live. */
+// The sidebar count of runs that need attention follows the jobs (Activity's badge).
+function recount(world: Core.World, publish: (event: "proposals:counts") => void) {
+  world.app.proposals.needs_attention = world.jobs.jobs.filter((j) => j.last_run?.status === "failed").length;
+  publish("proposals:counts");
+}
+
 function jobList(world: Core.World) {
   const live = shared.live(world.app.capture);
   return { ...world.jobs, jobs: world.jobs.jobs.map((j) => ({ ...j, blocked_by_call: j.kind !== "post_call" && live })) };
@@ -341,7 +347,7 @@ export function settingsHandlers(fake: Core.FakeCore): Core.Handlers {
   },
   jobs_list: (_a, { world }) => jobList(world),
   // D2: only post-call analysis runs while a call is live.
-  job_run_now: (a, { world, fake, emit }) => {
+  job_run_now: (a, { world, fake, emit, publish }) => {
     const j = shared.job(world, a.job_id);
     if (j.kind !== "post_call" && shared.live(world.app.capture)) throw coreError("job_blocked", "a call is live");
     if (j.running) return { job_run_id: j.last_run?.id ?? newId("run") };
@@ -349,12 +355,25 @@ export function settingsHandlers(fake: Core.FakeCore): Core.Handlers {
     j.running = true;
     j.last_run = run;
     emit("jobs:progress", { run });
-    fake.later(1000, () => {
-      if (!j.running) return;
-      j.running = false;
-      j.last_run = { ...run, status: "succeeded", finished_at: shared.now(), progress: 1 };
-      emit("jobs:progress", { run: j.last_run });
-    });
+    recount(world, publish);
+    // Quarter steps; a live call pauses the run (post-call analysis excepted) and it goes on when the call ends.
+    const step = () => {
+      if (!j.running || j.last_run?.id !== run.id) return;
+      const paused = j.kind !== "post_call" && shared.live(world.app.capture);
+      const progress = Math.min(1, (j.last_run.progress ?? 0) + (paused ? 0 : 0.25));
+      const status = paused ? ("paused" as const) : progress >= 1 ? ("succeeded" as const) : ("running" as const);
+      if (status === "succeeded") {
+        j.running = false;
+        if (j.kind === "metrics_roll_up") world.performance.roll_up_failed = false;
+      }
+      if (status === "succeeded") recount(world, publish);
+      if (status !== j.last_run.status || progress !== j.last_run.progress) {
+        j.last_run = { ...j.last_run, status, progress, finished_at: status === "succeeded" ? shared.now() : null };
+        emit("jobs:progress", { run: j.last_run });
+      }
+      if (j.running) fake.later(250, step);
+    };
+    fake.later(250, step);
     return { job_run_id: run.id };
   },
   job_cancel: (a, { world, emit }) => {

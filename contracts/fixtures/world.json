@@ -1534,6 +1534,21 @@
         "variants_latin": [
           "V H I"
         ]
+      },
+      {
+        "accepted": null,
+        "added_from": null,
+        "always_apply": false,
+        "id": "gls_ostor",
+        "lang": null,
+        "rev": 1,
+        "spoken_forms": [],
+        "term": "ostor",
+        "variants_cyrillic": [],
+        "variants_latin": [
+          "o-store",
+          "o store"
+        ]
       }
     ]
   },
@@ -2526,7 +2541,20 @@
       "count": 1,
       "created_at": 1792126800000,
       "editor": null,
-      "evidence": [],
+      "evidence": [
+        {
+          "closed_item": false,
+          "collected_at": 1792123200000,
+          "confidence": "medium",
+          "dated_at": 1792119600000,
+          "id": "evd_pr_448",
+          "reference": "PR #448",
+          "source": "github",
+          "span": null,
+          "summary": "PR #448 merged with VSTOR-1234 on 16 Oct",
+          "url": "https://github.example.com/noter/pull/448"
+        }
+      ],
       "id": "chg_prop_1",
       "kind": "close_item",
       "reason": "PR #448 merged with VSTOR-1234 on 16 Oct",
@@ -2862,7 +2890,20 @@
         "count": 1,
         "created_at": 1792126800000,
         "editor": null,
-        "evidence": [],
+        "evidence": [
+          {
+            "closed_item": false,
+            "collected_at": 1792123200000,
+            "confidence": "medium",
+            "dated_at": 1792119600000,
+            "id": "evd_pr_448",
+            "reference": "PR #448",
+            "source": "github",
+            "span": null,
+            "summary": "PR #448 merged with VSTOR-1234 on 16 Oct",
+            "url": "https://github.example.com/noter/pull/448"
+          }
+        ],
         "id": "chg_prop_1",
         "kind": "close_item",
         "reason": "PR #448 merged with VSTOR-1234 on 16 Oct",
