@@ -48,6 +48,35 @@ describe("fake core stream and record parity", () => {
     expect(handoff.prompt_md).not.toContain("old world edit");
   });
 
+  // #1306: lines the live capture confirms after a naming are capture data (no change rows), not a later edit of the naming
+  it("undoes and redoes a live call's naming while the capture keeps confirming lines", async () => {
+    vi.useFakeTimers();
+    const fake = core("main");
+    const api = createCore(fake);
+    const callId = fake.world.app.capture.call_id!;
+    const transcript = () => fake.world.transcripts.find((t) => t.call_id === callId)!;
+    expect(fake.world.live_script.some((e) => e.type === "confirmed")).toBe(true);
+    const lines = () => transcript().segments.length;
+    const named = await api.transcriptNameSpeakers({ call_id: callId, assignments: [{ speaker_id: "spk_3", person: { type: "existing", person_id: "per_pavel" } }] });
+    expect(named.status).toBe("ok");
+    if (named.status !== "ok") return;
+    const target = { type: "change" as const, change_id: named.data.change_id };
+    const label = () => transcript().speakers.find((s) => s.id === "spk_3")!.label.type;
+
+    const atNaming = lines();
+    await fake.invoke("transcript_subscribe", { call_id: callId }, () => {});
+    await vi.advanceTimersByTimeAsync(fake.world.live_script.length * fake.world.script_interval_ms);
+    expect(lines()).toBeGreaterThan(atNaming);
+    const captured = transcript().segments.slice(atNaming).map((s) => s.id);
+
+    expect(await api.changeUndo({ target })).toMatchObject({ status: "ok", data: { undone: 1, skipped_edited_later: 0 } });
+    expect(label()).toBe("unnamed");
+    expect(transcript().segments.slice(atNaming).map((s) => s.id)).toEqual(captured);
+    expect(await api.changeRedo({ target })).toMatchObject({ status: "ok", data: { skipped_edited_later: 0 } });
+    expect(label()).toBe("person");
+    expect(transcript().segments.slice(atNaming).map((s) => s.id)).toEqual(captured);
+  });
+
   it("partially redoes speaker naming without replacing output text edited after undo", async () => {
     const fake = core("main");
     const api = createCore(fake);

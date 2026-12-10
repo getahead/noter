@@ -113,8 +113,7 @@ export function historyHandlers(fake: Core.FakeCore): Core.Handlers {
     // After a partial undo the rows edited later are still applied: redo the undone ones.
     const undone = rows.filter((r) => r.status === "undone");
     if (!undone.length) throw coreError("not_undone");
-    const redoable = undone.filter((r) => r.redoable && (!shared.isSpeakerChange(r) ||
-      JSON.stringify(shared.namingState(world, (JSON.parse(r.before!) as ReturnType<typeof shared.namingState>).callId)) === r.before));
+    const redoable = undone.filter((r) => r.redoable && (!shared.isSpeakerChange(r) || shared.namingStateIs(world, r.before!)));
     if (!redoable.length) {
       if (undone.every(shared.isSpeakerChange)) {
         const partial = undone.length === 1 ? shared.replaySpeakerChangeAroundEditedSections(world, undone[0]!, emit) : null;
