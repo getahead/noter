@@ -1,12 +1,11 @@
 import { mkdir, readFile, readdir, rename, rmdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import type { CoreError, RepoList } from "../../src/core/bindings";
+import type { RepoList } from "../../src/core/bindings";
 import { calls, settingsCompanion } from "./support/app";
 import { sent } from "./support/call-page";
 import { expect, test } from "./support/fixtures";
 import { launch } from "./support/handoff-world";
-import { pending } from "./support/milestone-pending";
 import { openPerformance, real, tile, week } from "./support/performance-world";
 
 async function openBrief(page: Page, mapped = true) {
@@ -14,19 +13,10 @@ async function openBrief(page: Page, mapped = true) {
   await page.getByRole("tab", { name: "7 Days" }).click();
   await expect(tile(page, "Answer card")).toContainText(/Over/);
   const opener = page.getByRole("button", { name: "Export Improvement Brief…" });
-  if (!await opener.count()) pending("F-4 brief sheet", "M5");
   const folder = test.info().outputPath("Noter");
   await mkdir(folder, { recursive: true });
   if (mapped) await steer.invoke("repo_upsert", { key: "Noter", local_path: folder, default_tool: "claude_code" });
-  let preview: { markdown?: string };
-  try {
-    preview = await steer.invoke("perf_brief", { ...week, action: { type: "preview" } }) as typeof preview;
-  } catch (error) {
-    if ((error as CoreError).code === "not_implemented") pending("P-5 perf_brief", "M5");
-    throw error;
-  }
-  // The old fake handles every action as an export and returns a Downloads path even for Preview.
-  if (!real && !("markdown" in preview) && "path" in preview) pending("X-2 brief preview", "M5");
+  const preview = await steer.invoke("perf_brief", { ...week, action: { type: "preview" } }) as { markdown?: string };
   expect(preview.markdown).toMatch(/^#.+/m);
   const markdown = preview.markdown!;
   await opener.click();

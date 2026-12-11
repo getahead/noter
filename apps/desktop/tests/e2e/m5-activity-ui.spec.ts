@@ -2,7 +2,6 @@ import type { Page } from "@playwright/test";
 import type { ChangeRow } from "../../src/core/bindings";
 import { PAST_CALL } from "../support/world-presets";
 import { sent } from "./support/call-page";
-import { awaitingM5 } from "./support/activity-m5";
 import { expect, test } from "./support/fixtures";
 import { button, command, openStory, visit } from "./support/activity-story";
 
@@ -71,7 +70,6 @@ test(`${review} — Empty: nothing waiting leaves the job log and clears the sid
   expect(await queue(page)).toHaveLength(0);
   await expect(page.getByRole("listitem", { name: /^Activity, \d+ waiting/ })).toHaveCount(0);
   const empty = page.getByText(/nothing waiting.*noter asks/i);
-  if (!await empty.count() && !await page.getByText(/waiting for you/i).count()) awaitingM5("A-1 omits the empty Waiting for you section");
   await expect(empty).toBeVisible();
 });
 
@@ -135,7 +133,6 @@ test("cpt-noter-seq-performance-find-bottleneck — Roll-up failed: retry the me
   expect(failed.last_run?.status).toBe("failed");
   const banner = page.getByText(/last night.s roll.up failed/i);
   await expect(banner.or(page.getByText("Bottlenecks", { exact: true })).first()).toBeVisible();
-  if (!await banner.isVisible()) awaitingM5("F-3 roll-up failure banner");
   await expect(banner).toBeVisible();
   await button(page, "Run Now").click();
   await expect.poll(() => sent(page, "job_run_now")).toEqual([{ job_id: failed.id }]);
@@ -153,7 +150,6 @@ test(`${review} — Evidence tool missing: detect installed bkt and inspect the 
   const steer = await openStory(page, "activity-failed-evidence", { window: "settings", write: "job_run_now" });
   const toolRow = page.locator(".st-row").filter({ hasText: /bitbucket/i });
   await expect(toolRow.first()).toBeVisible();
-  if (await toolRow.getByRole("checkbox").count() && !await toolRow.getByText(/bkt/i).count()) awaitingM5("A-4 evidence tools only show switches");
   await expect(toolRow).toContainText(/not configured.*install bkt/i);
   await steer.change(w => {
     const tool = w.jobs.evidence_tools.find(t => String(t.tool) === "bkt")!;
@@ -162,21 +158,25 @@ test(`${review} — Evidence tool missing: detect installed bkt and inspect the 
   await button(page, "Check Again").click();
   await expect(toolRow).toContainText(/detected/i);
   const job = (await command(page, "jobs_list", {})).jobs.find(j => j.kind === "evidence_collection")!;
-  const activity = async () => (await command(page, "activity_get", { actor: "jobs" }, "main")).groups.flatMap(g => g.changes);
+  // A run's changes carry the store's wall-clock time, not the fixed core clock, so the closure is
+  // read from history and then from the Activity day it was actually stamped in (#1577).
+  const logged = async () => (await command(page, "history_list", { target: { type: "all" }, actor: "jobs", page: { limit: 100 } }, "main")).rows;
   const real = process.env.NOTER_CORE === "stdio";
-  const existing = real ? new Set((await activity()).map(c => c.id)) : new Set<string>();
+  const existing = real ? new Set((await logged()).map(c => c.id)) : new Set<string>();
   await button(page.locator(".st-row").filter({ hasText: job.name }), /try again|run now/i).click();
   await expect.poll(() => sent(page, "job_run_now")).toEqual([{ job_id: job.id }]);
   await expect.poll(async () => (await command(page, "jobs_list", {})).jobs.find(j => j.id === job.id)?.last_run?.status).toBe("succeeded");
   // The actual evidence job consumes the scripted bkt merge and writes the linked item's closure.
   if (real) {
-    const closed = (await activity()).find(c => !existing.has(c.id) && c.undoable && c.entity.kind === "item"
-      && c.evidence.some(e => e.source === "bitbucket" && e.closed_item));
-    // The run's closure is stamped by the store's wall clock; on the fixed core clock Activity's
-    // "today" is the fixture's day and does not list it (a core/db limit, not data).
-    if (!closed) awaitingM5("the store stamps a run's changes with the wall clock: Activity today misses the closure");
-    expect(closed, "new undoable Bitbucket closure").toBeDefined();
-    expect((await command(page, "item_get", { item_id: closed!.entity.id }, "main")).item.status).toBe("closed_by_evidence");
+    // History rows carry no evidence; the Activity row of the same change does.
+    const written = (await logged()).find(c => !existing.has(c.id) && c.undoable && c.entity.kind === "item");
+    expect(written, "new undoable item change from the run").toBeDefined();
+    const at = new Date(written!.at);
+    const day = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`;
+    const shown = (await command(page, "activity_get", { day, actor: "jobs" }, "main")).groups.flatMap(g => g.changes).find(c => c.id === written!.id);
+    expect(shown, `Activity on ${day} lists the closure`).toBeDefined();
+    expect(shown!.evidence.some(e => e.source === "bitbucket" && e.closed_item), "new undoable Bitbucket closure").toBe(true);
+    expect((await command(page, "item_get", { item_id: written!.entity.id }, "main")).item.status).toBe("closed_by_evidence");
   }
 });
 
@@ -301,10 +301,6 @@ test(`${undo} — Nothing has changed yet: the empty log has no undo actions`, a
 
 test(`${undo} — Filter shows nothing: Models is empty and All restores the shaman batch`, async ({ page }) => {
   await openStory(page, "activity-batch-37", { change: w => { w.changes = w.changes.filter(c => c.actor.type !== "model"); } });
-  if (process.env.NOTER_CORE !== "stdio") {
-    const models = await command(page, "activity_get", { actor: "models" });
-    if (models.groups.some(g => g.changes.some(c => c.actor.type === "job"))) awaitingM5("X-1 fake Activity includes jobs in the Models filter");
-  }
   await page.getByRole("radio", { name: "Models", exact: true }).click();
   const empty = page.getByText(/no model changes in this period/i);
   await expect(empty).toBeVisible();

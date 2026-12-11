@@ -1,8 +1,7 @@
-import type { CallPerf, CallRow, CoreError, Page as CorePage } from "../../src/core/bindings";
+import type { CallPerf, CallRow, Page as CorePage } from "../../src/core/bindings";
 import { calls } from "./support/app";
 import { openSummary, sent } from "./support/call-page";
 import { expect, test } from "./support/fixtures";
-import { pending } from "./support/milestone-pending";
 import { openPerformance, overview, seed, tile } from "./support/performance-world";
 
 // @cpt-seq:cpt-noter-seq-performance-find-bottleneck:p1
@@ -16,7 +15,6 @@ test.describe("cpt-noter-seq-performance-find-bottleneck", () => {
     await expect(answer).toContainText(/\bOver\b/);
 
     const timeline = page.locator('[data-component="cpt-noter-component-ui-stage-timeline"][data-variant="aggregate"]');
-    if (!await timeline.count()) pending("F-1 aggregate stage timeline", "M5");
     const view = await overview(steer);
     const bottlenecks = page.locator('[data-component="cpt-noter-component-ui-bottleneck-row"]');
     await expect(bottlenecks).toHaveCount(view.bottlenecks.length);
@@ -35,14 +33,7 @@ test.describe("cpt-noter-seq-performance-find-bottleneck", () => {
     await expect(ranked).toContainText("Claude first token after session reset");
     const example = matching[0]!.example_calls[0]!;
     const link = ranked.getByText(example.title, { exact: false });
-    if (!await link.count()) pending("F-2 example-call drill-down", "M5");
-    let detail: CallPerf;
-    try {
-      detail = await steer.invoke("perf_call", { call_id: example.id }) as CallPerf;
-    } catch (error) {
-      if ((error as CoreError).code === "not_implemented") pending("P-4 perf_call", "M5");
-      throw error;
-    }
+    const detail = await steer.invoke("perf_call", { call_id: example.id }) as CallPerf;
     const late = detail.ticks.filter((tick) => tick.late);
     expect(late.length).toBeGreaterThan(0);
     expect(late.length).toBeLessThan(detail.ticks.length);
@@ -66,9 +57,6 @@ test.describe("cpt-noter-seq-performance-find-bottleneck", () => {
     await expect(page.getByText("Performance appears after your first call.", { exact: true })).toBeVisible();
     await expect(page.getByText("Noter measures every stage of each call on this Mac and compares it with the targets in the PRD.")).toBeVisible();
     await expect(tile(page, "Answer card")).toHaveCount(0);
-    const view = await overview(steer);
-    if (!("machine" in view) || !view.machine) pending("C-7 machine profile", "M5");
-    if (await page.getByRole("toolbar").getByText("0 calls measured", { exact: true }).count()) pending("F-1 machine subtitle", "M5");
     await expect(page.getByRole("toolbar")).toContainText(/MacBook Pro M5.*24 GB.*macOS 15/);
     await seed(steer, "two-calls");
     await page.getByRole("tab", { name: "Last Call" }).click();
@@ -79,7 +67,6 @@ test.describe("cpt-noter-seq-performance-find-bottleneck", () => {
   test("not enough data — two sparse tiles report three needed calls and Last Call has no trends", async ({ page }) => {
     const steer = await openPerformance(page, "two-calls");
     await expect(tile(page, "Answer card")).toContainText(/\d[\d.]*\s*s/);
-    if (await page.locator('li[data-component="cpt-noter-component-ui-metric-tile"]:not(:has(button))').count()) pending("F-1 interactive tiles and needed-call counts", "M5");
     const tiles = page.locator('[data-component="cpt-noter-component-ui-metric-tile"]');
     await expect(tiles).toHaveCount(6);
     await expect(tiles.filter({ hasText: "Not enough data" })).toHaveCount(2);
@@ -100,7 +87,6 @@ test.describe("cpt-noter-seq-performance-find-bottleneck", () => {
     expect((await overview(steer)).roll_up_failed).toBe(true);
     const banner = page.locator('[data-region="MW-R5"]');
     const run = banner.getByRole("button", { name: "Run Now" });
-    if (!await run.count()) pending("F-3 roll-up retry", "M5");
     await expect(banner).toContainText(/Last night['’]s roll-up failed/i);
     const reads = (await sent(page, "perf_overview")).length;
     await run.click();
@@ -121,7 +107,6 @@ test.describe("cpt-noter-seq-performance-find-bottleneck", () => {
     await openSummary(page, call!.id);
     await page.getByRole("button", { name: "More", exact: true }).click();
     const show = page.getByRole("menuitem", { name: "Show Performance" });
-    if (!await show.count()) pending("F-2 Call page action", "M5");
     await show.click();
     const rows = page.getByRole("table").locator("tbody tr");
     await expect(rows.first()).toBeVisible();
