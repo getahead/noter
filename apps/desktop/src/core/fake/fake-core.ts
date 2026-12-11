@@ -33,7 +33,6 @@ import {
   type ErrorDetail,
   type EventName,
   type EventPayloads,
-  type ExternalGrant,
   type FakeWorld,
   type HandoffView,
   type KeyOutcome,
@@ -97,7 +96,6 @@ type Listener = (payload: unknown) => void;
 
 export interface HandlerState {
   counter: number;
-  externalGrants: Map<string, ExternalGrant>;
   lastCardAction: { card_id: string; state: CardView["state"]; number: number | null; item_id: string | null; at: number } | null;
   handoffEdits: Map<string, string>;
   handoffRevs: Map<string, number>;
@@ -115,7 +113,7 @@ export interface HandlerState {
 }
 
 function createHandlerState(): HandlerState {
-  return { counter: 0, externalGrants: new Map(), lastCardAction: null, handoffEdits: new Map(), handoffRevs: new Map([["itm_replay", 1]]), handoffTargets: new Map(), handoffGenerating: new Map(), skills: new Map(), missingSkills: new Set(), shareWarningSeen: false, newAgentRuntime: null, personalUse: new Set() };
+  return { counter: 0, lastCardAction: null, handoffEdits: new Map(), handoffRevs: new Map([["itm_replay", 1]]), handoffTargets: new Map(), handoffGenerating: new Map(), skills: new Map(), missingSkills: new Set(), shareWarningSeen: false, newAgentRuntime: null, personalUse: new Set() };
 }
 
 interface OpenChannel {

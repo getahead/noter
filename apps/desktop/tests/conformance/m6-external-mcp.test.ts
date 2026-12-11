@@ -51,6 +51,22 @@ describe("M6 external MCP contract", () => {
     expect(ok(await settings.externalGrantList({})).grants).toEqual([]);
   });
 
+  it("trims and validates the name, keeps creation order, and a revoked or unknown grant is not found", async () => {
+    const settings = s.core("settings");
+    const named = ahead(await settings.externalGrantCreate({ client_label: "  Codex  ", access_level: "edit" }));
+    if (!named) return;
+    expect(named.grant.client_label).toBe("Codex");
+    expect(refused(await settings.externalGrantCreate({ client_label: "   ", access_level: "read" }))).toMatchObject({ code: "invalid_input", detail: { type: "validation", field: "client_label", rule: "required" } });
+    expect(refused(await settings.externalGrantCreate({ client_label: "bad\nname", access_level: "read" }))).toMatchObject({ code: "invalid_input", detail: { type: "validation", field: "client_label", rule: "invalid_format" } });
+    const second = ok(await settings.externalGrantCreate({ client_label: "Claude Code", access_level: "read" }));
+    expect(ok(await settings.externalGrantList({})).grants.map((g) => g.client_label)).toEqual(["Codex", "Claude Code"]);
+
+    expect(refused(await settings.externalGrantRevoke({ grant_id: "grt_missing" })).code).toBe("not_found");
+    ok(await settings.externalGrantRevoke({ grant_id: second.grant.id }));
+    expect(refused(await settings.externalGrantSetLevel({ grant_id: second.grant.id, access_level: "edit", rev: 1 })).code).toBe("not_found");
+    expect(refused(await settings.externalGrantSetLevel({ grant_id: "grt_missing", access_level: "edit", rev: 1 })).code).toBe("not_found");
+  });
+
   it("reads a snapshot for a live call without opening a subscription", async () => {
     const main = s.core("main");
     const snapshot = ahead(await main.transcriptSnapshot({ call_id: LIVE_CALL }));
