@@ -136,7 +136,7 @@ Let the user review the night's changes in one list and reverse a wrong correcti
 
 ### Undo a batch from Activity
 
-- [ ] `p1` - **ID**: `cpt-noter-flow-core-evidence-proposals-undo`
+- [x] `p1` - **ID**: `cpt-noter-flow-core-evidence-proposals-undo`
 
 **Actor**: Primary user (main window)
 
@@ -148,12 +148,12 @@ Let the user review the night's changes in one list and reverse a wrong correcti
 - All rows edited later: `edited_later`; wrong undo/redo state: `already_undone` or `not_undone`; irreversible changes: `not_undoable`.
 
 **Steps**:
-1. [ ] - `p1` - The user expands a batch in Activity and selects Undo - `inst-undo-select`
-2. [ ] - `p1` - API: existing `change_undo` with the batch `UndoTarget`; delegate restoration and later-edit checks to `cpt-noter-feature-core-history-undo` - `inst-undo-call`
-3. [ ] - `p1` - **RETURN** `UndoResult` with restored and skipped counts; refresh Activity so the batch is undone and redoable where allowed - `inst-undo-result`
-4. [ ] - `p1` - **IF** the user selects Redo, even after the strip expired - `inst-undo-redo`
-   1. [ ] - `p1` - API: existing `change_redo` with the same target; write new change rows through history and refresh Activity - `inst-undo-redo-call`
-5. [ ] - `p1` - **IF** the user opens an evidence-closed item and chooses Reopen - `inst-undo-reopen`
+1. [x] - `p1` - The user expands a batch in Activity and selects Undo - `inst-undo-select`
+2. [x] - `p1` - API: existing `change_undo` with the batch `UndoTarget`; delegate restoration and later-edit checks to `cpt-noter-feature-core-history-undo` - `inst-undo-call`
+3. [x] - `p1` - **RETURN** `UndoResult` with restored and skipped counts; refresh Activity so the batch is undone and redoable where allowed - `inst-undo-result`
+4. [x] - `p1` - **IF** the user selects Redo, even after the strip expired - `inst-undo-redo`
+   1. [x] - `p1` - API: existing `change_redo` with the same target; write new change rows through history and refresh Activity - `inst-undo-redo-call`
+5. [x] - `p1` - **IF** the user opens an evidence-closed item and chooses Reopen - `inst-undo-reopen`
    1. [x] - `p1` - API: existing `item_get` and `item_reopen` with the current item revision; preserve evidence and show the user's reopening in History - `inst-undo-reopen-call`
 
 ## 3. Processes / Business Logic (CDSL)

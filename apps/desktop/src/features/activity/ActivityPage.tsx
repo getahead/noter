@@ -127,16 +127,20 @@ export function ActivityPage({ filter, setFilter, focusId = null }: { filter: Ac
   // @cpt-end:cpt-noter-flow-ui-activity-browse:p6:inst-sections
 
   const reverse = (row: Change, mode: "undo" | "redo") => {
+    // @cpt-begin:cpt-noter-flow-core-evidence-proposals-undo:p1:inst-undo-select
     if (undoWorking()) return;
     const target = undoTarget(row);
+    // @cpt-end:cpt-noter-flow-core-evidence-proposals-undo:p1:inst-undo-select
     // @cpt-begin:cpt-noter-flow-ui-activity-undo-batch:p6:inst-if-kept
     const onPartial = (skipped: string[]) => target.type === "batch" && void readKept(bridge, target.batch_id, skipped).then((edits) => setKept(edits ?? []));
     // @cpt-end:cpt-noter-flow-ui-activity-undo-batch:p6:inst-if-kept
+    // @cpt-begin:cpt-noter-flow-core-evidence-proposals-undo:p1:inst-undo-redo
     // @cpt-begin:cpt-noter-flow-ui-activity-undo-batch:p6:inst-redo-action
     // @cpt-begin:cpt-noter-flow-ui-activity-undo-batch:p6:inst-result
     holdUndo({ target, message: row.summary, mode, refresh: () => reload.current(), onPartial });
     // @cpt-end:cpt-noter-flow-ui-activity-undo-batch:p6:inst-result
     // @cpt-end:cpt-noter-flow-ui-activity-undo-batch:p6:inst-redo-action
+    // @cpt-end:cpt-noter-flow-core-evidence-proposals-undo:p1:inst-undo-redo
     // @cpt-begin:cpt-noter-flow-ui-activity-undo-batch:p6:inst-undo
     void runUndo(bridge);
     // @cpt-end:cpt-noter-flow-ui-activity-undo-batch:p6:inst-undo

@@ -167,12 +167,16 @@ export async function runUndo(bridge: Bridge): Promise<void> {
   const reread = refresh; // the strip may be dismissed or replaced while the command runs; the source view is still re-read
   const id = e.target.type === "change" ? e.target.change_id : e.target.batch_id;
   // @cpt-begin:cpt-noter-flow-ui-history-undo-reverse:p1:inst-call
+  // @cpt-begin:cpt-noter-flow-core-evidence-proposals-undo:p1:inst-undo-call
+  // @cpt-begin:cpt-noter-flow-core-evidence-proposals-undo:p1:inst-undo-redo-call
   // @cpt-begin:cpt-noter-flow-ui-activity-undo-batch:p6:inst-redo
   const res = await bridge.act(`undo:${id}`, e.mode === "undo" ? "change_undo" : "change_redo", () => (e.mode === "undo" ? bridge.core.changeUndo({ target: e.target }) : bridge.core.changeRedo({ target: e.target })), {
     named: NAMED,
     screen: "undo-strip",
   });
   // @cpt-end:cpt-noter-flow-ui-activity-undo-batch:p6:inst-redo
+  // @cpt-end:cpt-noter-flow-core-evidence-proposals-undo:p1:inst-undo-redo-call
+  // @cpt-end:cpt-noter-flow-core-evidence-proposals-undo:p1:inst-undo-call
   // @cpt-end:cpt-noter-flow-ui-history-undo-reverse:p1:inst-call
   if (entry?.target !== e.target) return void (await reread?.()); // a newer action replaced this strip while the command ran
   if (res.status === "ok") {
@@ -214,9 +218,11 @@ export async function runUndo(bridge: Bridge): Promise<void> {
   // @cpt-end:cpt-noter-algo-ui-activity-undo-result:p6:inst-strip
   // @cpt-begin:cpt-noter-flow-ui-history-undo-reverse:p1:inst-refresh
   // @cpt-begin:cpt-noter-flow-ui-history-undo-reverse:p1:inst-finish
+  // @cpt-begin:cpt-noter-flow-core-evidence-proposals-undo:p1:inst-undo-result
   // @cpt-begin:cpt-noter-algo-ui-activity-undo-result:p6:inst-refresh
   await refresh?.();
   // @cpt-end:cpt-noter-algo-ui-activity-undo-result:p6:inst-refresh
+  // @cpt-end:cpt-noter-flow-core-evidence-proposals-undo:p1:inst-undo-result
   // @cpt-end:cpt-noter-flow-ui-history-undo-reverse:p1:inst-finish
   // @cpt-end:cpt-noter-flow-ui-history-undo-reverse:p1:inst-refresh
 }
