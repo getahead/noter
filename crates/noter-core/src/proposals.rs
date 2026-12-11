@@ -398,6 +398,9 @@ struct Decided {
     accepted: bool,
     batch_id: Option<String>,
     change_id: String,
+    /// The glossary rule Always for This Term saved with the acceptance (#1645).
+    #[serde(default)]
+    rule_change_id: Option<String>,
 }
 
 impl Core {
@@ -437,7 +440,21 @@ impl Core {
         let decided: Decided = delta
             .and_then(|d| serde_json::from_slice(&d).ok())
             .ok_or_else(|| unreadable("a decision row without its proposal"))?;
+        let handle = match &decided.batch_id {
+            Some(batch_id) => Handle::Batch(BatchId::new(batch_id.clone())),
+            None => Handle::Change(ChangeId::new(decided.change_id.clone())),
+        };
         if decided.accepted {
+            // The rule was logged after the batch it accepted: it is restored first.
+            if let Some(rule) = decided.rule_change_id.clone() {
+                self.reverse_rows(
+                    Direction::Undo,
+                    UndoTarget::Change {
+                        change_id: ChangeId::new(rule),
+                    },
+                )
+                .await?;
+            }
             let target = match decided.batch_id {
                 Some(batch_id) => UndoTarget::Batch {
                     batch_id: BatchId::new(batch_id),
@@ -447,16 +464,21 @@ impl Core {
                 },
             };
             let done = self.reverse_rows(Direction::Undo, target).await?;
-            // shortcut: the decision row is marked in a second write; a crash between the two
+            // shortcut: the decision row is marked in a later write; a crash between the two
             // leaves it applied over an undone batch (its next undo says already_undone).
-            self.store().mark_undone(id.as_str())?;
+            if decided.rule_change_id.is_none() {
+                self.store().mark_undone(id.as_str())?;
+                return Ok(Some(done));
+            }
+            // Always for This Term returns to the state before the decision: the proposal waits again.
+            self.store()
+                .requeue_proposed(handle, id.as_str(), "undone")?;
+            self.proposals_changed();
             return Ok(Some(done));
         }
-        let handle = match decided.batch_id {
-            Some(batch_id) => Handle::Batch(BatchId::new(batch_id)),
-            None => Handle::Change(ChangeId::new(decided.change_id)),
-        };
-        let undone = self.store().unreject_proposed(handle, id.as_str())?;
+        let undone = self
+            .store()
+            .requeue_proposed(handle, id.as_str(), "rejected")?;
         self.proposals_changed();
         Ok(Some(UndoResult {
             undone,
@@ -635,6 +657,7 @@ impl Core {
                     handle,
                     self.deps.clock.now().0,
                     move |tx, _| {
+                        let mut decision = decision;
                         if let Some((always, meta, id)) = saved {
                             let (_, _, logged) = apply_mutation(
                                 tx,
@@ -647,7 +670,11 @@ impl Core {
                                     values: vec![("always_apply", serde_json::json!(always))],
                                 },
                             )?;
-                            log_change(tx, &meta, &logged)?;
+                            let rule = log_change(tx, &meta, &logged)?;
+                            // undoing the decision replays this row too (#1645)
+                            if let Some(serde_json::Value::Object(d)) = decision.delta.as_mut() {
+                                d.insert("rule_change_id".into(), rule.as_str().into());
+                            }
                         }
                         // The decision is its own row, dated now: the applied rows keep the
                         // proposal's day.

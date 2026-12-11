@@ -118,9 +118,15 @@ impl Store {
         })
     }
 
-    /// Undoes a rejection: the handle's `rejected` rows wait again and the user's `decision` row
-    /// is `undone`, together. Refuses when no row is still rejected. Returns the rows restored.
-    pub fn unreject_proposed(&self, handle: Handle, decision: &str) -> Result<u32, CoreError> {
+    /// Undoes a decision: the handle's proposed rows that are now `from` (`rejected`, or `undone`
+    /// after an accepted batch was reversed) wait again and the user's `decision` row is
+    /// `undone`, together. Refuses when no such row is left. Returns the rows restored.
+    pub fn requeue_proposed(
+        &self,
+        handle: Handle,
+        decision: &str,
+        from: &'static str,
+    ) -> Result<u32, CoreError> {
         let decision = decision.to_string();
         self.on_writer(move |conn| {
             let tx = conn
@@ -134,9 +140,10 @@ impl Store {
                 .execute(
                     &format!(
                         "UPDATE changes SET status = 'proposed'
-                         WHERE {filter} AND status = 'rejected' AND redo_of IS NULL"
+                         WHERE {filter} AND status = ?2 AND proposal_kind IS NOT NULL
+                           AND redo_of IS NULL"
                     ),
-                    [id],
+                    [id.as_str(), from],
                 )
                 .map_err(internal)? as u32;
             if moved == 0 {

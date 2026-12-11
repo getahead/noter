@@ -252,7 +252,7 @@ Let the user review the night's changes in one list and reverse a wrong correcti
 3. [x] - `p1` - **FROM** applied **TO** undone **WHEN** history undo restores eligible records; later-edited rows are skipped and counted - `inst-state-undo`
 4. [x] - `p1` - **FROM** undone **TO** applied **WHEN** history redo applies eligible records in new change rows with `redo_of`; original undone rows remain undone - `inst-state-redo`
 
-A stale acceptance stays proposed and returns conflict. Rejection decisions are themselves logged and undone through history; restoring a rejected proposal does not apply its target delta. The M2 history service owns these inverse changes and the all-rows-edited guards.
+A stale acceptance stays proposed and returns conflict. Rejection decisions are themselves logged and undone through history; restoring a rejected proposal does not apply its target delta. Undoing an Always for This Term decision also replays the rule's own change row to its before value and returns the batch's rows to proposed, so the proposal waits again (#1645). The M2 history service owns these inverse changes and the all-rows-edited guards.
 
 ## 5. Definitions of Done
 
