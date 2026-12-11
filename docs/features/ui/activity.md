@@ -38,11 +38,11 @@ milestone: M5
 
 <!-- /toc -->
 
-- [ ] `p6` - **ID**: `cpt-noter-featstatus-ui-activity`
+- [x] `p6` - **ID**: `cpt-noter-featstatus-ui-activity`
 
 ## 1. Feature Context
 
-- [ ] `p6` - `cpt-noter-feature-ui-activity`
+- [x] `p6` - `cpt-noter-feature-ui-activity`
 
 ### 1.1 Overview
 
@@ -343,10 +343,10 @@ Write failing tests before implementation. Prove the eight M5 frozen commands ag
 - [x] Both M5 Activity stories pass every path against the real core, with their exact story IDs in E2E test titles
 - [x] Expanding the ostor proposal shows all 21 spans; Accept updates 14 transcripts, preserves later edits and logs one batch; Reject changes no target
 - [x] Batch undo restores 37 changes, or exactly 35 while keeping two later edits; Redo remains on the row after the 10-s strip expires
-- [ ] ↑/↓ roves through rows; Return expands; physical A, R, T and U work only on a focused row outside an editor; Tab leaves the list
-- [ ] Outcomes announce politely, timers pause on hover/focus, and the sticky strip never covers the focused row; German actions wrap without truncating
-- [ ] Every failure offers its supported recovery, never an automatic retry; no transcript, diff or evidence text reaches log_ui
-- [ ] Maintenance shows defaults 02:00–05:00, battery off and seven backups from the core; Check Again reflects real tool detection; work waits through live capture
+- [x] ↑/↓ roves through rows; Return expands; physical A, R, T and U work only on a focused row outside an editor; Tab leaves the list
+- [x] Outcomes announce politely, timers pause on hover/focus, and the sticky strip never covers the focused row; German actions wrap without truncating
+- [x] Every failure offers its supported recovery, never an automatic retry; no transcript, diff or evidence text reaches log_ui
+- [x] Maintenance shows defaults 02:00–05:00, battery off and seven backups from the core; Check Again reflects real tool detection; work waits through live capture
 
 ## 7. Additional Context
 
