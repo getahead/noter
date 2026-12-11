@@ -4,11 +4,14 @@ mod common;
 #[path = "common/test_support.rs"]
 mod test_support;
 
-use std::path::Path;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use noter_core::{Core, CoreDeps};
+use noter_core::{
+    BoxFuture, Core, CoreDeps, NativeOps, Notification, Placement, SaveKind, Surfaces, TrayModel,
+};
+use noter_engine_client::{EngineLauncher, LaunchFuture};
 use noter_protocol::ipc::{dispatch_json, Caller, CommandCtx, CoreApi, ExternalAccess, COMMANDS};
 use noter_protocol::model::*;
 use noter_protocol::*;
@@ -17,17 +20,99 @@ use sha2::{Digest, Sha256};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufStream};
 use tokio::net::UnixStream;
 
-fn open(path: &Path) -> Arc<Core> {
-    Arc::new(
-        Core::open(
-            path,
-            CoreDeps::new(
-                Arc::new(test_support::FixedClock::at(1234)),
-                Arc::new(common::Events::default()),
-            ),
-        )
-        .unwrap(),
+fn deps() -> CoreDeps {
+    CoreDeps::new(
+        Arc::new(test_support::FixedClock::at(1234)),
+        Arc::new(common::Events::default()),
     )
+}
+
+fn open(path: &Path) -> Arc<Core> {
+    Arc::new(Core::open(path, deps()).unwrap())
+}
+
+#[derive(Default)]
+struct Actions(Mutex<Vec<&'static str>>);
+
+impl Actions {
+    fn record(&self, action: &'static str) {
+        self.0.lock().unwrap().push(action);
+    }
+}
+
+impl NativeOps for Actions {
+    fn save_panel<'a>(&'a self, _: &'a str, _: SaveKind) -> BoxFuture<'a, Option<PathBuf>> {
+        self.record("save panel");
+        Box::pin(async { None })
+    }
+
+    fn open_panel(&self, _: SaveKind) -> BoxFuture<'_, Option<PathBuf>> {
+        self.record("open panel");
+        Box::pin(async { None })
+    }
+
+    fn clipboard_write(&self, _: &noter_core::ClipboardText) -> BoxFuture<'_, Result<(), String>> {
+        self.record("clipboard write");
+        Box::pin(async { Ok(()) })
+    }
+
+    fn launch(
+        &self,
+        _: LaunchPath,
+        _: &noter_core::LaunchRequest,
+    ) -> BoxFuture<'_, Result<(), ErrorCode>> {
+        self.record("native launch");
+        Box::pin(async { Ok(()) })
+    }
+}
+
+impl Surfaces for Actions {
+    fn show_record_prompt(&self, _: &Placement) {
+        self.record("show record prompt");
+    }
+    fn close_record_prompt(&self) {
+        self.record("close record prompt");
+    }
+    fn show_call_window(&self, _: &Placement) {
+        self.record("show call window");
+    }
+    fn make_call_window_key(&self) {
+        self.record("focus call window");
+    }
+    fn place_call_window(&self, _: &Placement, _: bool) {
+        self.record("place call window");
+    }
+    fn hide_call_window(&self) {
+        self.record("hide call window");
+    }
+    fn hide_all(&self) {
+        self.record("hide windows");
+    }
+    fn restore_all(&self) {
+        self.record("restore windows");
+    }
+    fn show_window(&self, _: WindowLabel) {
+        self.record("show window");
+    }
+    fn hide_window(&self, _: WindowLabel) {
+        self.record("hide window");
+    }
+    fn set_tray(&self, _: &TrayModel) {}
+    fn announce(&self, _: &str, _: Politeness) {}
+    fn open_external(&self, _: &ExternalTarget) {
+        self.record("open external target");
+    }
+    fn call_surface_visible(&self) -> bool {
+        false
+    }
+    fn post_notification(&self, _: &Notification) {}
+}
+
+impl EngineLauncher for Actions {
+    fn launch(&self) -> LaunchFuture<'_> {
+        self.record("engine launch");
+        Box::pin(async { Err(std::io::Error::other("unexpected engine launch")) })
+    }
 }
 
 fn window(label: WindowLabel) -> CommandCtx {
@@ -57,6 +142,15 @@ async fn connect(core: &Arc<Core>) -> BufStream<UnixStream> {
 }
 
 async fn send(socket: &mut BufStream<UnixStream>, message: Value) -> Option<Value> {
+    let id = message["id"].as_u64().unwrap();
+    let response = exchange(socket, message).await;
+    if let Some(reply) = &response {
+        assert_eq!(reply["id"], id);
+    }
+    response
+}
+
+async fn exchange(socket: &mut BufStream<UnixStream>, message: Value) -> Option<Value> {
     let line = format!("{}\n", message);
     socket.write_all(line.as_bytes()).await.unwrap();
     socket.flush().await.unwrap();
@@ -65,11 +159,7 @@ async fn send(socket: &mut BufStream<UnixStream>, message: Value) -> Option<Valu
         .await
         .unwrap()
         .unwrap();
-    (!reply.is_empty()).then(|| {
-        let response: Value = serde_json::from_str(&reply).unwrap();
-        assert_eq!(response["id"], message["id"]);
-        response
-    })
+    (!reply.is_empty()).then(|| serde_json::from_str(&reply).unwrap())
 }
 
 fn request(method: &str, params: Value) -> Value {
@@ -92,6 +182,136 @@ async fn invoke(socket: &mut BufStream<UnixStream>, command: &str, args: Value) 
     )
     .await
     .unwrap()
+}
+
+#[tokio::test]
+async fn external_socket_rejects_positional_request_envelopes() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    let created = create(&core, ExternalGrantLevel::Read).await;
+    let mut socket = connect(&core).await;
+    assert_eq!(auth(&mut socket, &created.token).await["result"], json!({}));
+
+    for envelope in [
+        json!(["2.0", 42, "list_commands", {}]),
+        json!([42, "list_commands", {}]),
+    ] {
+        let reply = exchange(&mut socket, envelope).await.unwrap();
+        assert_eq!(reply["error"]["code"], -32602);
+    }
+    let response = send(&mut socket, request("list_commands", json!({})))
+        .await
+        .unwrap();
+    assert_eq!(response["result"]["error"]["code"], "not_implemented");
+}
+
+#[tokio::test]
+async fn external_socket_rejects_positional_tool_parameters() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    let created = create(&core, ExternalGrantLevel::Read).await;
+    let mut socket = connect(&core).await;
+    assert_eq!(auth(&mut socket, &created.token).await["result"], json!({}));
+
+    for (method, params) in [
+        ("list_commands", json!([])),
+        (
+            "invoke_command",
+            json!(["transcript_snapshot", {"call_id": "call_unknown"}]),
+        ),
+    ] {
+        let response = send(&mut socket, request(method, params)).await.unwrap();
+        assert_eq!(response["error"]["code"], -32602, "{method}");
+    }
+    let response = invoke(
+        &mut socket,
+        "transcript_snapshot",
+        json!({"call_id": "call_unknown"}),
+    )
+    .await;
+    assert_eq!(response["result"]["error"]["code"], "not_implemented");
+}
+
+#[tokio::test]
+async fn external_grant_lifecycle_keeps_credentials_out_of_persisted_logs() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    let settings = window(WindowLabel::Settings);
+    let created = create(&core, ExternalGrantLevel::Edit).await;
+    let digest_bytes = Sha256::digest(created.token.as_bytes());
+    let digest = digest_bytes
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    let mut socket = connect(&core).await;
+
+    assert_eq!(auth(&mut socket, &digest).await["error"]["code"], -32001);
+    let malformed = send(
+        &mut socket,
+        request(
+            "external_authenticate",
+            json!({
+                "token": created.token, "extra": true
+            }),
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(malformed["error"]["code"], -32602);
+    assert_eq!(auth(&mut socket, &created.token).await["result"], json!({}));
+    assert_eq!(
+        auth(&mut socket, &created.token).await["error"]["code"],
+        -32001
+    );
+    core.external_grant_set_level(
+        &settings,
+        ExternalGrantSetLevelArgs {
+            grant_id: created.grant.id.clone(),
+            access_level: ExternalGrantLevel::Read,
+            rev: created.grant.rev,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        core.external_grant_list(&settings, NoArgs {})
+            .await
+            .unwrap()
+            .grants
+            .len(),
+        1
+    );
+    core.external_grant_revoke(
+        &settings,
+        ExternalGrantIdArgs {
+            grant_id: created.grant.id,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        auth(&mut connect(&core).await, &created.token).await["error"]["code"],
+        -32001
+    );
+
+    // Check an actual persisted diagnostic even when the grant paths emit no records.
+    core.log(
+        serde_json::from_value(json!({"level": "info", "module": "external_mcp_test"})).unwrap(),
+    );
+    core.shutdown().await;
+    drop(core);
+
+    let logs = std::fs::read_to_string(dir.path().join("logs/noter.log")).unwrap();
+    assert!(logs.contains("external_mcp_test"));
+    assert!(
+        !logs.contains(&created.token),
+        "plaintext token leaked to noter.log"
+    );
+    assert!(
+        !logs.to_ascii_lowercase().contains(&digest)
+            && !logs.contains(&json!(digest_bytes.as_slice()).to_string()),
+        "token digest leaked to noter.log"
+    );
 }
 
 #[tokio::test]
@@ -385,6 +605,213 @@ async fn external_invocation_checks_exact_names_and_current_grant_before_dispatc
     assert_eq!(
         common::count(dir.path(), "SELECT COUNT(*) FROM audit_log"),
         0
+    );
+}
+
+#[tokio::test]
+async fn excluded_external_commands_leave_policy_and_native_actions_untouched() {
+    let dir = tempfile::tempdir().unwrap();
+    let destination = tempfile::tempdir().unwrap();
+    let actions = Arc::new(Actions::default());
+    let core = Arc::new(
+        Core::open(
+            dir.path(),
+            CoreDeps {
+                native_ops: actions.clone(),
+                engine: actions.clone(),
+                surfaces: actions.clone(),
+                ..deps()
+            },
+        )
+        .unwrap(),
+    );
+    let settings = window(WindowLabel::Settings);
+    let original = core.settings_get(&settings, NoArgs {}).await.unwrap();
+    let protected = core
+        .settings_update(
+            &settings,
+            SettingsUpdateArgs {
+                rev: original.rev,
+                section: SettingsSection::Privacy(PrivacySettings {
+                    mode: PrivacyMode::LocalOnly,
+                    ..original.privacy
+                }),
+            },
+        )
+        .await
+        .unwrap();
+    let source_scope = SourceScope::Limited {
+        call_types: vec![CallTypeId("planning".into())],
+        people: vec![],
+    };
+    core.store()
+        .insert_batch(vec![
+            common::call("call_protected", 1),
+            common::call("call_share", 2),
+            common::item("itm_share", "call_share", "action_item", None),
+            common::row(
+                "sources",
+                &[
+                    ("id", json!("src_protected")),
+                    ("rev", json!(1)),
+                    ("kind", json!("folder")),
+                    ("mode", json!("indexed")),
+                    ("name", json!("Protected folder")),
+                    ("location", json!(dir.path())),
+                    ("privacy_class", json!("sensitive")),
+                    (
+                        "scope",
+                        json!(serde_json::to_string(&source_scope).unwrap()),
+                    ),
+                    ("status", json!(json!({"type": "idle"}).to_string())),
+                ],
+            ),
+        ])
+        .unwrap();
+    core.capture_set_sensitive(
+        &window(WindowLabel::Main),
+        SensitiveArgs {
+            call_id: CallId::new("call_protected"),
+            sensitive: true,
+        },
+    )
+    .await
+    .unwrap();
+
+    common::exec(
+        dir.path(),
+        "UPDATE calls SET outputs_status = 'ready' WHERE id = 'call_share'",
+    )
+    .unwrap();
+
+    let counts = ["changes", "job_runs", "audit_log"]
+        .map(|table| common::count(dir.path(), &format!("SELECT COUNT(*) FROM {table}")));
+    let _ = std::mem::take(&mut *actions.0.lock().unwrap());
+    let commands = [
+        (
+            "settings_update",
+            json!(SettingsUpdateArgs {
+                rev: protected.rev,
+                section: SettingsSection::Privacy(PrivacySettings {
+                    mode: PrivacyMode::CloudAllowed,
+                    ..protected.privacy.clone()
+                }),
+            }),
+        ),
+        (
+            "capture_set_sensitive",
+            json!(SensitiveArgs {
+                call_id: CallId::new("call_protected"),
+                sensitive: false,
+            }),
+        ),
+        (
+            "source_update",
+            json!(SourceUpdateArgs {
+                source_id: SourceId::new("src_protected"),
+                rev: Rev(1),
+                name: None,
+                schedule: None,
+                privacy: Some(PrivacyClass::Normal),
+                scope: Some(SourceScope::AllCalls),
+            }),
+        ),
+        (
+            "storage_move",
+            json!(StorageMoveArgs {
+                path: Some(destination.path().display().to_string())
+            }),
+        ),
+        (
+            "share_copy",
+            json!(ShareCopyArgs {
+                call_id: CallId::new("call_share"),
+                scope: ShareScope {
+                    sections: vec![],
+                    item_ids: vec![],
+                    include_unreviewed: false
+                },
+                format: ShareFormat::Markdown,
+            }),
+        ),
+        (
+            "open_external",
+            json!({"target": {"type": "url", "url": "https://example.com"}}),
+        ),
+        ("window_show_call", json!({})),
+        (
+            "permission_request",
+            json!(PermissionArgs {
+                kind: PermissionKind::SystemAudio
+            }),
+        ),
+    ];
+
+    for level in [
+        ExternalGrantLevel::Read,
+        ExternalGrantLevel::Edit,
+        ExternalGrantLevel::Delete,
+    ] {
+        let created = create(&core, level).await;
+        let mut socket = connect(&core).await;
+        assert_eq!(auth(&mut socket, &created.token).await["result"], json!({}));
+        for (command, args) in &commands {
+            assert_eq!(
+                invoke(&mut socket, command, args.clone()).await["result"]["error"]["code"],
+                "permission_denied",
+                "{level:?} {command}"
+            );
+        }
+
+        let current = core.settings_get(&settings, NoArgs {}).await.unwrap();
+        assert_eq!(current.privacy, protected.privacy);
+        assert_eq!(current.rev, protected.rev);
+        assert_eq!(current.general.storage_path, protected.general.storage_path);
+        assert_eq!(
+            common::text(
+                dir.path(),
+                "SELECT privacy_class FROM calls WHERE id = 'call_protected'"
+            )
+            .as_deref(),
+            Some("sensitive")
+        );
+        let sources = core.sources_list(&settings, NoArgs {}).await.unwrap();
+        let source = &sources.sources[0];
+        assert_eq!(source.id, SourceId::new("src_protected"));
+        assert_eq!(source.privacy, PrivacyClass::Sensitive);
+        assert_eq!(source.scope, source_scope);
+        assert_eq!(source.rev, Rev(1));
+        assert!(destination.path().read_dir().unwrap().next().is_none());
+        assert_eq!(
+            ["changes", "job_runs", "audit_log"]
+                .map(|table| common::count(dir.path(), &format!("SELECT COUNT(*) FROM {table}"))),
+            counts
+        );
+        let recorded = actions.0.lock().unwrap();
+        assert!(recorded.is_empty(), "{level:?} triggered {recorded:?}");
+    }
+
+    // The local path exercises the same fixtures and confirms all four recording seams work.
+    let main = window(WindowLabel::Main);
+    for command in [
+        "share_copy",
+        "open_external",
+        "window_show_call",
+        "permission_request",
+    ] {
+        let (_, args) = commands.iter().find(|(name, _)| *name == command).unwrap();
+        dispatch_json(&*core, &main, command, args.clone(), None)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        *actions.0.lock().unwrap(),
+        [
+            "clipboard write",
+            "open external target",
+            "show call window",
+            "engine launch"
+        ]
     );
 }
 

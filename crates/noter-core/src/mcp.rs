@@ -115,6 +115,8 @@ struct Run {
 pub(crate) struct McpRuns {
     runs: Mutex<Vec<Run>>,
     external: Mutex<HashMap<ExternalGrantId, watch::Sender<()>>>,
+    #[cfg(test)]
+    external_pause: Mutex<Option<external::tests::Pause>>,
     serving: Mutex<Option<PathBuf>>,
     /// `true` when the core shuts down.
     stop: watch::Sender<bool>,
@@ -127,6 +129,8 @@ impl Default for McpRuns {
         McpRuns {
             runs: Mutex::default(),
             external: Mutex::default(),
+            #[cfg(test)]
+            external_pause: Mutex::default(),
             serving: Mutex::default(),
             stop: watch::channel(false).0,
             core: Arc::default(),
@@ -1450,7 +1454,7 @@ async fn connection(core: Weak<Core>, stream: UnixStream) {
             n = got => if !matches!(n, Ok(n) if n > 0 && n as u64 <= MAX_FRAME) { return },
         }
         let Some(core) = core.upgrade() else { return };
-        let route = serde_json::from_str::<external::SocketRoute>(&line).ok();
+        let route = external::SocketRoute::parse(&line);
         let external_method = route.as_ref().is_some_and(external::SocketRoute::external);
         let response = if external_method || external_bound.is_some() {
             let mixed = bound.is_some()
@@ -1465,7 +1469,9 @@ async fn connection(core: Weak<Core>, stream: UnixStream) {
                 },
                 |r| r.id,
             );
-            if mixed {
+            if route.is_none() {
+                respond(id, Err(PARAMS))
+            } else if mixed {
                 respond(id, Err(external::AUTH_FAILED))
             } else {
                 core.answer_external(&line, id, &mut external_bound).await

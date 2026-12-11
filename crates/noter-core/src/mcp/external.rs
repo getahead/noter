@@ -22,6 +22,14 @@ pub(super) struct SocketRoute {
 }
 
 impl SocketRoute {
+    pub(super) fn parse(line: &str) -> Option<Self> {
+        // Serde accepts positional arrays for structs, including the routing envelope.
+        if !line.trim_start().starts_with('{') {
+            return None;
+        }
+        serde_json::from_str(line).ok()
+    }
+
     pub(super) fn external(&self) -> bool {
         matches!(
             self.method.as_str(),
@@ -175,6 +183,8 @@ impl Core {
             .map_err(|_| INTERNAL)?
             .ok_or(AUTH_FAILED)?;
         // @cpt-end:cpt-noter-flow-core-external-mcp-authenticate:p1:inst-authenticate-verify
+        #[cfg(test)]
+        tests::pause_at(self, tests::Checkpoint::VerifiedToken);
         // @cpt-begin:cpt-noter-flow-core-external-mcp-authenticate:p1:inst-authenticate-bind
         connections.retain(|_, signal| signal.receiver_count() > 0);
         let revoked = connections
@@ -229,6 +239,8 @@ impl Core {
         method: &str,
         params: Value,
     ) -> Result<Value, Rpc> {
+        #[cfg(test)]
+        tests::pause_at(self, tests::Checkpoint::BeforeGrantLookup);
         // @cpt-begin:cpt-noter-algo-core-external-mcp-authorize:p1:inst-authorize-current-grant
         let grant = self
             .store()
@@ -236,6 +248,9 @@ impl Core {
             .map_err(|_| INTERNAL)?
             .ok_or(AUTH_FAILED)?;
         // @cpt-end:cpt-noter-algo-core-external-mcp-authorize:p1:inst-authorize-current-grant
+        if !params.is_object() {
+            return Err(PARAMS);
+        }
         let result = match method {
             "list_commands" => {
                 // @cpt-begin:cpt-noter-flow-core-external-mcp-discover:p1:inst-discover-request
@@ -356,8 +371,211 @@ fn external_command_list(level: ExternalGrantLevel) -> ListCommandsOutput {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
+    use std::sync::mpsc;
+    use std::time::Duration;
+    use tokio::io::BufStream;
+    use tokio::sync::oneshot;
+
+    const TIMEOUT: Duration = Duration::from_secs(5);
+
+    #[derive(PartialEq, Eq)]
+    pub(in crate::mcp) enum Checkpoint {
+        VerifiedToken,
+        BeforeGrantLookup,
+    }
+
+    pub(in crate::mcp) struct Pause {
+        checkpoint: Checkpoint,
+        reached: oneshot::Sender<()>,
+        resume: mpsc::Receiver<()>,
+    }
+
+    pub(super) fn pause_at(core: &Core, checkpoint: Checkpoint) {
+        let pause = {
+            let mut slot = lock(&core.mcp.external_pause);
+            if slot.as_ref().is_some_and(|p| p.checkpoint == checkpoint) {
+                slot.take()
+            } else {
+                None
+            }
+        };
+        if let Some(pause) = pause {
+            pause.reached.send(()).unwrap();
+            pause.resume.recv_timeout(TIMEOUT).unwrap();
+        }
+    }
+
+    fn pause_next(
+        core: &Core,
+        checkpoint: Checkpoint,
+    ) -> (oneshot::Receiver<()>, mpsc::Sender<()>) {
+        let (reached, signal) = oneshot::channel();
+        let (release, resume) = mpsc::channel();
+        *lock(&core.mcp.external_pause) = Some(Pause {
+            checkpoint,
+            reached,
+            resume,
+        });
+        (signal, release)
+    }
+
+    async fn within<T>(future: impl std::future::Future<Output = T>) -> T {
+        tokio::time::timeout(TIMEOUT, future)
+            .await
+            .expect("test step timed out")
+    }
+
+    struct Quiet;
+
+    impl crate::EventEmitter for Quiet {
+        fn emit(&self, _: &'static str, _: Value) {}
+    }
+
+    fn core_and_grant(path: &Path) -> (Arc<Core>, ExternalGrantCreated) {
+        let core = Arc::new(
+            Core::open(
+                path,
+                crate::CoreDeps::new(Arc::new(crate::SystemClock), Arc::new(Quiet)),
+            )
+            .unwrap(),
+        );
+        let created = core
+            .create_external_grant(
+                &settings(),
+                ExternalGrantCreateArgs {
+                    client_label: "Client".into(),
+                    access_level: ExternalGrantLevel::Edit,
+                },
+            )
+            .unwrap();
+        (core, created)
+    }
+
+    fn settings() -> CommandCtx {
+        CommandCtx {
+            caller: Caller::Window {
+                label: WindowLabel::Settings,
+            },
+        }
+    }
+
+    async fn connect(core: &Arc<Core>) -> BufStream<UnixStream> {
+        BufStream::new(
+            UnixStream::connect(core.serve_socket().await.unwrap())
+                .await
+                .unwrap(),
+        )
+    }
+
+    async fn send(socket: &mut BufStream<UnixStream>, method: &str, params: Value) {
+        let request = json!({"jsonrpc": "2.0", "id": 42, "method": method, "params": params});
+        socket
+            .write_all(format!("{request}\n").as_bytes())
+            .await
+            .unwrap();
+        socket.flush().await.unwrap();
+    }
+
+    async fn reply(socket: &mut BufStream<UnixStream>) -> Option<Value> {
+        let mut line = String::new();
+        within(socket.read_line(&mut line)).await.unwrap();
+        (!line.is_empty()).then(|| serde_json::from_str(&line).unwrap())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn external_authentication_racing_revocation_closes_the_socket() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, created) = core_and_grant(dir.path());
+        let mut socket = connect(&core).await;
+        let (verified, resume) = pause_next(&core, Checkpoint::VerifiedToken);
+        send(
+            &mut socket,
+            "external_authenticate",
+            json!({"token": created.token}),
+        )
+        .await;
+        within(verified).await.unwrap();
+
+        let (revoking, started) = oneshot::channel();
+        let owner = core.clone();
+        let revoke = tokio::task::spawn_blocking(move || {
+            revoking.send(()).unwrap();
+            owner.revoke_external_grant(
+                &settings(),
+                ExternalGrantIdArgs {
+                    grant_id: created.grant.id,
+                },
+            )
+        });
+        within(started).await.unwrap();
+        // Registration must still hold the mutex revocation takes before it commits.
+        assert!(matches!(
+            core.mcp.external.try_lock(),
+            Err(std::sync::TryLockError::WouldBlock)
+        ));
+        resume.send(()).unwrap();
+        within(revoke).await.unwrap().unwrap();
+
+        // Authentication may already have written its reply by the time revocation commits.
+        // In either ordering the connection must reach EOF.
+        if let Some(response) = reply(&mut socket).await {
+            assert_eq!(response["result"], json!({}));
+            assert_eq!(reply(&mut socket).await, None);
+        }
+        let mut fresh = connect(&core).await;
+        send(
+            &mut fresh,
+            "external_authenticate",
+            json!({"token": created.token}),
+        )
+        .await;
+        assert_eq!(
+            reply(&mut fresh).await.unwrap()["error"]["code"],
+            AUTH_FAILED.0
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn external_invocation_started_before_downgrade_checks_the_committed_level() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, created) = core_and_grant(dir.path());
+        let mut socket = connect(&core).await;
+        send(
+            &mut socket,
+            "external_authenticate",
+            json!({"token": created.token}),
+        )
+        .await;
+        assert_eq!(reply(&mut socket).await.unwrap()["result"], json!({}));
+
+        // The same invalid arguments return invalid_input if typed dispatch is reached.
+        let invocation = json!({"command": "item_edit", "args": {}});
+        send(&mut socket, "invoke_command", invocation.clone()).await;
+        assert_eq!(
+            reply(&mut socket).await.unwrap()["result"]["error"]["code"],
+            "invalid_input"
+        );
+
+        let (request_pending, resume) = pause_next(&core, Checkpoint::BeforeGrantLookup);
+        send(&mut socket, "invoke_command", invocation).await;
+        within(request_pending).await.unwrap();
+        core.set_external_grant_level(
+            &settings(),
+            ExternalGrantSetLevelArgs {
+                grant_id: created.grant.id,
+                access_level: ExternalGrantLevel::Read,
+                rev: created.grant.rev,
+            },
+        )
+        .unwrap();
+        resume.send(()).unwrap();
+        assert_eq!(
+            reply(&mut socket).await.unwrap()["result"]["error"]["code"],
+            "permission_denied"
+        );
+    }
 
     #[test]
     fn external_discovery_and_invocation_use_the_same_registry_matrix() {
