@@ -245,6 +245,11 @@ pub fn match_profiles(core: &Core, call: &noter_protocol::CallId) -> Result<usiz
     core.match_profiles(call)
 }
 
+/// Runs the people step of the reconciliation job; returns how many voices it proposed naming.
+pub fn reconcile_people(core: &Core) -> Result<u32, CoreError> {
+    core.reconcile_people_now()
+}
+
 /// The first segment of a live call and the stop of one, as the capture machine runs them.
 pub fn carry_start(core: &Core, call: &noter_protocol::CallId) -> Result<usize, CoreError> {
     core.carry_start(call)

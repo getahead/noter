@@ -156,6 +156,14 @@ fn verdict(mut scores: Vec<Score>) -> Option<Score> {
 }
 // @cpt-end:cpt-noter-algo-core-people-profile-match:p1:inst-match-score
 
+/// A past unnamed voice and the person whose opted-in profile it matches.
+pub(crate) struct VoiceCandidate {
+    pub(crate) speaker: String,
+    pub(crate) person: String,
+    /// The calendar listed the person as an attendee of the call.
+    pub(crate) attended: bool,
+}
+
 /// One stored profile row, still encrypted.
 struct Row {
     id: String,
@@ -688,6 +696,80 @@ impl Core {
         // The decrypted vectors and the key are wiped as they drop here.
         Ok(named)
         // @cpt-end:cpt-noter-algo-core-people-profile-match:p1:inst-match-return
+    }
+
+    /// Past unnamed archive speakers whose voice matches an opted-in profile (the reconciliation's
+    /// people step): the same threshold, margin and attendees-first rule as a new call, and none
+    /// that already has a proposal for the same person in any state.
+    // shortcut: the match threshold is the constant `THRESHOLD`; no Settings key names it yet.
+    pub(crate) fn voice_candidates(&self) -> Result<Vec<VoiceCandidate>, CoreError> {
+        let now = self.deps.clock.now().0;
+        let (speakers, profiles) = rd(self.store(), move |c| {
+            let speakers: Vec<(String, String, Vec<u8>)> = c
+                .prepare(
+                    "SELECT id, call_id, centroid FROM speakers WHERE pass = 'archive'
+                       AND person_id IS NULL AND centroid IS NOT NULL ORDER BY call_id, rowid",
+                )
+                .and_then(|mut q| {
+                    q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                        .collect()
+                })
+                .map_err(internal)?;
+            Ok((speakers, live_profiles(c, now).map_err(internal)?))
+        })?;
+        if speakers.is_empty() || profiles.is_empty() {
+            return Ok(vec![]);
+        }
+        let Some(key) = self.voice_key(false)? else {
+            return Ok(vec![]);
+        };
+        let mut found = vec![];
+        let mut by_call: std::collections::BTreeMap<String, Vec<(String, Vec<u8>)>> =
+            Default::default();
+        for (id, call, blob) in speakers {
+            by_call.entry(call).or_default().push((id, blob));
+        }
+        for (call, list) in by_call {
+            let id = call.clone();
+            let attendees: Vec<String> = rd(self.store(), move |c| {
+                c.prepare("SELECT person_id FROM call_participants WHERE call_id = ?1")
+                    .and_then(|mut q| q.query_map([&id], |r| r.get(0))?.collect())
+                    .map_err(internal)
+            })?;
+            for (speaker, score) in Self::verdicts(&key, &profiles, &list, &attendees) {
+                let (sp, who) = (speaker.clone(), score.person.clone());
+                let known: i64 = rd(self.store(), move |c| {
+                    c.query_row(
+                        "SELECT count(*) FROM changes WHERE proposal_kind = 'name_speaker'
+                           AND entity_type = 'speaker' AND entity_id = ?1
+                           AND field = 'person_id' AND after = ?2",
+                        [&sp, &who],
+                        |r| r.get(0),
+                    )
+                    .map_err(internal)
+                })?;
+                if known == 0 {
+                    found.push(VoiceCandidate {
+                        speaker,
+                        person: score.person.clone(),
+                        attended: attendees.contains(&score.person),
+                    });
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    /// Stages the proposals of the reconciliation's people step outside a job run (tests).
+    pub(crate) fn reconcile_people_now(&self) -> Result<u32, CoreError> {
+        let mut proposed = 0;
+        for candidate in self.voice_candidates()? {
+            let meta = job_meta(self, "Proposed naming a voice", "");
+            if self.stage_voice(&candidate, meta)? {
+                proposed += 1;
+            }
+        }
+        Ok(proposed)
     }
 
     /// The profile each speaker's voice matches, when one does: attendees first, then everyone.

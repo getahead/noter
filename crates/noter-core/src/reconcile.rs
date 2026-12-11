@@ -22,7 +22,20 @@ impl JobHandler for TermsJob {
             let Some(core) = self.0.upgrade() else {
                 return Err(Stop::Cancelled);
             };
-            core.reconcile_terms(ctx).await
+            core.reconcile(ctx).await
+        })
+    }
+}
+
+struct ReDeriveJob(Weak<Core>);
+
+impl JobHandler for ReDeriveJob {
+    fn run<'a>(&'a self, ctx: &'a mut RunCtx) -> BoxFuture<'a, Result<(), Stop>> {
+        Box::pin(async move {
+            let Some(core) = self.0.upgrade() else {
+                return Err(Stop::Cancelled);
+            };
+            core.re_derive(ctx).await
         })
     }
 }
@@ -31,6 +44,10 @@ pub(crate) fn register(core: &Arc<Core>) {
     core.jobs.register(
         JobKind::ReconcileTerms,
         Arc::new(TermsJob(Arc::downgrade(core))),
+    );
+    core.jobs.register(
+        JobKind::ReDerive,
+        Arc::new(ReDeriveJob(Arc::downgrade(core))),
     );
 }
 
@@ -135,14 +152,284 @@ fn candidates(c: &Connection, term: &Term) -> noter_db::rusqlite::Result<Vec<Can
     Ok(found)
 }
 
+/// What one run found, as the run row's counts (numbers only, never text).
+#[derive(Default)]
+struct Counts {
+    terms: u32,
+    items: u32,
+    proposals: u32,
+    references: u32,
+    voices: u32,
+}
+
+impl Counts {
+    fn entries(&self) -> Vec<CountEntry> {
+        let entry = |label: &str, n| CountEntry {
+            label: label.into(),
+            n,
+        };
+        vec![
+            entry("terms checked", self.terms),
+            entry("items proposed", self.items),
+            entry("references proposed", self.references),
+            entry("voices proposed", self.voices),
+            entry("proposals", self.proposals),
+        ]
+    }
+}
+
+/// The project prefixes (`OST` of `OST-12`) the user already links items to: only a key of such
+/// a project is taken for an issue reference, so `ISO-27001` or `SHA-256` are not.
+fn known_projects(c: &Connection) -> noter_db::rusqlite::Result<Vec<String>> {
+    let keys: Vec<String> = c
+        .prepare("SELECT DISTINCT linked_issue_key FROM items WHERE linked_issue_key <> ''")?
+        .query_map([], |r| r.get(0))?
+        .collect::<noter_db::rusqlite::Result<_>>()?;
+    let mut projects: Vec<String> = keys
+        .iter()
+        .filter_map(|k| k.split_once('-').map(|(p, _)| p.to_owned()))
+        .collect();
+    projects.sort();
+    projects.dedup();
+    Ok(projects)
+}
+
+/// The issue keys of `text` that belong to one of `projects`: `PROJ-123` as a whole word.
+fn keys_in(text: &str, projects: &[String]) -> Vec<String> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut keys = vec![];
+    for project in projects {
+        let p: Vec<char> = project.chars().collect();
+        let mut i = 0;
+        while i + p.len() + 2 <= chars.len() {
+            let at = chars[i..i + p.len()] == p[..]
+                && (i == 0 || !chars[i - 1].is_alphanumeric())
+                && chars[i + p.len()] == '-';
+            if at {
+                let digits: String = chars[i + p.len() + 1..]
+                    .iter()
+                    .take_while(|c| c.is_ascii_digit())
+                    .collect();
+                let end = i + p.len() + 1 + digits.len();
+                if !digits.is_empty() && (end == chars.len() || !chars[end].is_alphanumeric()) {
+                    keys.push(format!("{project}-{digits}"));
+                }
+            }
+            i += 1;
+        }
+    }
+    keys
+}
+
+/// Items the user never linked to an issue that name a key of a known project, by key. An
+/// item with a link of its own is the user's and is never proposed, nor is a candidate with a
+/// proposal for the same link in any state.
+fn reference_candidates(
+    c: &Connection,
+) -> noter_db::rusqlite::Result<std::collections::BTreeMap<String, Vec<String>>> {
+    let projects = known_projects(c)?;
+    let mut found: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    if projects.is_empty() {
+        return Ok(found);
+    }
+    let mut stmt = c.prepare(
+        "SELECT id, text FROM items WHERE linked_issue_key IS NULL OR linked_issue_key = '' ORDER BY id",
+    )?;
+    for row in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+        let (id, text) = row?;
+        let Some(key) = keys_in(&text, &projects).into_iter().next() else {
+            continue;
+        };
+        let known: i64 = c.query_row(
+            "SELECT count(*) FROM changes WHERE proposal_kind = 'relink_reference'
+               AND entity_type = 'item' AND entity_id = ?1 AND field = 'linked_issue_key'
+               AND after = ?2",
+            [&id, &key],
+            |r| r.get(0),
+        )?;
+        if known == 0 {
+            found.entry(key).or_default().push(id);
+        }
+    }
+    Ok(found)
+}
+
 impl Core {
-    async fn reconcile_terms(&self, ctx: &mut RunCtx) -> Result<(), Stop> {
+    /// Re-derives what an owning service can rebuild on demand: each finished call's chunks and
+    /// their vectors, from its transcript.
+    // The step also names topics and person statistics: no service rebuilds those on demand
+    // yet, so the algo's derived step carries no marker and stays unticked.
+    async fn re_derive(&self, ctx: &mut RunCtx) -> Result<(), Stop> {
+        ctx.checkpoint().await?;
+        let calls: Vec<String> = self
+            .store()
+            .read(|c| {
+                c.prepare("SELECT id FROM calls WHERE status = 'ready' ORDER BY started_at, id")?
+                    .query_map([], |r| r.get(0))?
+                    .collect()
+            })
+            .map_err(Stop::Failed)?;
+        let total = calls.len().max(1) as f32;
+        let (mut done, mut chunks) = (0u32, 0u32);
+        for id in calls {
+            let indexed = self.rechunk(ctx, &noter_protocol::CallId::new(id)).await?;
+            done += 1;
+            chunks += indexed.chunks as u32;
+            let entry = |label: &str, n| CountEntry {
+                label: label.into(),
+                n,
+            };
+            let counts = vec![entry("calls re-chunked", done), entry("chunks", chunks)];
+            ctx.commit_batch(vec![], counts, Some(done as f32 / total))
+                .await?;
+        }
+        Ok(())
+    }
+
+    async fn reconcile(&self, ctx: &mut RunCtx) -> Result<(), Stop> {
+        let mut counts = Counts::default();
+        self.terms_pass(ctx, &mut counts).await?;
+        self.references_pass(ctx, &mut counts).await?;
+        self.people_pass(ctx, &mut counts).await?;
+        // @cpt-begin:cpt-noter-algo-core-maintenance-reconcile:p1:inst-reconcile-return
+        ctx.commit_batch(vec![], counts.entries(), Some(1.0)).await
+        // @cpt-end:cpt-noter-algo-core-maintenance-reconcile:p1:inst-reconcile-return
+    }
+
+    /// Stages one `name_speaker` proposal for a past voice: the person and how it was named,
+    /// written only when accepted and only while the speaker is still unnamed.
+    // @cpt-begin:cpt-noter-algo-core-maintenance-reconcile:p1:inst-reconcile-people
+    pub(crate) fn stage_voice(
+        &self,
+        candidate: &crate::profiles::VoiceCandidate,
+        mut meta: noter_db::ChangeMeta,
+    ) -> Result<bool, CoreError> {
+        meta.summary = "Proposed naming a past voice".into();
+        meta.reason = if candidate.attended {
+            "Its voice matches an opted-in voice profile and the person was on the invite"
+        } else {
+            "Its voice matches an opted-in voice profile"
+        }
+        .into();
+        meta.undoable = true;
+        let (speaker, person) = (candidate.speaker.clone(), candidate.person.clone());
+        let written = self
+            .store()
+            .write_proposed(meta, "name_speaker", move |tx| {
+                // Rechecked in the writer: a name given meanwhile is never overwritten.
+                let unnamed: bool = tx
+                    .query_row(
+                        "SELECT person_id IS NULL FROM speakers WHERE id = ?1",
+                        [&speaker],
+                        |r| r.get(0),
+                    )
+                    .unwrap_or(false);
+                if !unnamed {
+                    return Err(CoreError::new(
+                        noter_protocol::ErrorCode::Conflict,
+                        "named meanwhile",
+                    ));
+                }
+                let row = |field: &str, after: &str| Logged {
+                    entity_type: "speaker",
+                    entity_id: speaker.clone(),
+                    field: Some(field.into()),
+                    before: None,
+                    after: Some(after.into()),
+                    delta: None,
+                };
+                Ok((
+                    (),
+                    vec![row("person_id", &person), row("named_by", "voice_profile")],
+                ))
+            });
+        Ok(written.is_ok())
+    }
+    // @cpt-end:cpt-noter-algo-core-maintenance-reconcile:p1:inst-reconcile-people
+
+    /// One `relink_reference` proposal per issue key: the items that name it, linked to it only
+    /// when accepted.
+    async fn references_pass(&self, ctx: &mut RunCtx, counts: &mut Counts) -> Result<(), Stop> {
+        ctx.checkpoint().await?;
+        let by_key = self
+            .store()
+            .read(reference_candidates)
+            .map_err(Stop::Failed)?;
+        for (key, ids) in by_key {
+            for batch in ids.chunks(BATCH_MAX) {
+                ctx.checkpoint().await?;
+                let mut meta = ctx
+                    .change_meta("Proposed the issue link for earlier items")
+                    .ok_or(Stop::Cancelled)?;
+                meta.reason = "The items name the issue but are not linked to it".into();
+                meta.undoable = true;
+                let (key_now, ids) = (key.clone(), batch.to_vec());
+                let written = self
+                    .store()
+                    .write_proposed(meta, "relink_reference", move |tx| {
+                        // Rechecked in the writer: an item linked meanwhile is left alone.
+                        let mut logged = vec![];
+                        for id in ids {
+                            let link: Option<Option<String>> = tx
+                                .query_row(
+                                    "SELECT linked_issue_key FROM items WHERE id = ?1",
+                                    [&id],
+                                    |r| r.get(0),
+                                )
+                                .ok();
+                            if link.is_some_and(|l| l.as_deref().unwrap_or("").is_empty()) {
+                                logged.push(Logged {
+                                    entity_type: "item",
+                                    entity_id: id,
+                                    field: Some("linked_issue_key".into()),
+                                    before: None,
+                                    after: Some(key_now.clone()),
+                                    delta: None,
+                                });
+                            }
+                        }
+                        if logged.is_empty() {
+                            return Err(CoreError::new(
+                                noter_protocol::ErrorCode::Conflict,
+                                "nothing left to propose",
+                            ));
+                        }
+                        Ok((logged.len() as u32, logged))
+                    });
+                if let Ok(done) = written {
+                    counts.references += done.value;
+                    counts.proposals += 1;
+                }
+                ctx.commit_batch(vec![], counts.entries(), None).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The people step: unnamed past voices that match an opted-in profile, proposed for naming.
+    async fn people_pass(&self, ctx: &mut RunCtx, counts: &mut Counts) -> Result<(), Stop> {
+        ctx.checkpoint().await?;
+        let found = self.voice_candidates().map_err(Stop::Failed)?;
+        for candidate in found {
+            ctx.checkpoint().await?;
+            let meta = ctx
+                .change_meta("Proposed naming a past voice")
+                .ok_or(Stop::Cancelled)?;
+            if self.stage_voice(&candidate, meta).map_err(Stop::Failed)? {
+                counts.voices += 1;
+                counts.proposals += 1;
+            }
+            ctx.commit_batch(vec![], counts.entries(), None).await?;
+        }
+        Ok(())
+    }
+
+    async fn terms_pass(&self, ctx: &mut RunCtx, counts: &mut Counts) -> Result<(), Stop> {
         ctx.checkpoint().await?;
         // @cpt-begin:cpt-noter-algo-core-maintenance-reconcile:p1:inst-reconcile-terms
         let all = self.store().read(terms).map_err(Stop::Failed)?;
-        let (mut checked, mut items, mut batches) = (0u32, 0u32, 0u32);
         for term in all {
-            checked += 1;
+            counts.terms += 1;
             let found = {
                 let term = Term {
                     id: term.id.clone(),
@@ -160,6 +447,8 @@ impl Core {
                     .change_meta("Proposed the term for earlier items")
                     .ok_or(Stop::Cancelled)?;
                 meta.reason = "Earlier items still use a variant of the term".into();
+                // Accepting the proposal is the user's change, and it can be undone.
+                meta.undoable = true;
                 let (id, name) = (term.id.clone(), term.term.clone());
                 let rows: Vec<(String, String, String)> = batch
                     .iter()
@@ -212,21 +501,10 @@ impl Core {
                 // @cpt-end:cpt-noter-algo-core-maintenance-reconcile:p1:inst-reconcile-propose
                 // Every candidate edited meanwhile: the next run looks again.
                 if let Ok(done) = written {
-                    items += done.value;
-                    batches += 1;
+                    counts.items += done.value;
+                    counts.proposals += 1;
                 }
-                // @cpt-begin:cpt-noter-algo-core-maintenance-reconcile:p1:inst-reconcile-return
-                let entry = |label: &str, n| CountEntry {
-                    label: label.into(),
-                    n,
-                };
-                let counts = vec![
-                    entry("terms checked", checked),
-                    entry("items proposed", items),
-                    entry("proposals", batches),
-                ];
-                ctx.commit_batch(vec![], counts, None).await?;
-                // @cpt-end:cpt-noter-algo-core-maintenance-reconcile:p1:inst-reconcile-return
+                ctx.commit_batch(vec![], counts.entries(), None).await?;
             }
         }
         Ok(())
