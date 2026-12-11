@@ -11,6 +11,7 @@ artifacts = [
   { path = "docs/ADR/0002-ipc-conventions.md", kind = "ADR", traceability = "FULL" },
   { path = "docs/ADR/0003-harness-and-quality-gates.md", kind = "ADR", traceability = "FULL" },
   { path = "docs/ADR/0004-no-app-group-unsandboxed-engine.md", kind = "ADR", traceability = "FULL" },
+  { path = "docs/ADR/0005-external-mcp-access.md", kind = "ADR", traceability = "FULL" },
   # Backend decomposition of DESIGN-core and its FEATURE specs (one entry per file).
   { path = "docs/DECOMPOSITION-core.md", kind = "DECOMPOSITION", traceability = "FULL" },
   { path = "docs/features/core/core-contract.md", kind = "FEATURE", traceability = "FULL" },
@@ -46,6 +47,7 @@ artifacts = [
   { path = "docs/features/core/core-postcall.md", kind = "FEATURE", traceability = "FULL" },
   { path = "docs/features/core/core-retrieval-ask.md", kind = "FEATURE", traceability = "FULL" },
   { path = "docs/features/core/core-speakers-audio.md", kind = "FEATURE", traceability = "FULL" },
+  { path = "docs/features/core/core-external-mcp.md", kind = "FEATURE", traceability = "FULL" },
   # UI decomposition of DESIGN and its FEATURE specs.
   { path = "docs/DECOMPOSITION.md", kind = "DECOMPOSITION", traceability = "FULL" },
   { path = "docs/features/ui/core-bridge.md", kind = "FEATURE", traceability = "FULL" },
@@ -79,6 +81,7 @@ artifacts = [
   { path = "docs/features/ui/privacy-sources.md", kind = "FEATURE", traceability = "FULL" },
   { path = "docs/features/ui/speakers.md", kind = "FEATURE", traceability = "FULL" },
   { path = "docs/features/ui/today.md", kind = "FEATURE", traceability = "FULL" },
+  { path = "docs/features/ui/external-agents.md", kind = "FEATURE", traceability = "FULL" },
 ]
 # The UI DECOMPOSITION and its FEATURE specs (docs/features/ui/) are FULL too: their flow,
 # algo, state and dod IDs have to_code = true, so the code that implements them carries markers.

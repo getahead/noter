@@ -48,13 +48,14 @@ milestones: harness/milestones.toml
   - [2.31 Metrics and Performance - LOW](#231-metrics-and-performance---low)
   - [2.32 Developer workflow skills - MEDIUM](#232-developer-workflow-skills---medium)
   - [2.33 Copilot measured gate - LOW](#233-copilot-measured-gate---low)
+  - [2.34 External MCP access - MEDIUM](#234-external-mcp-access---medium)
 - [3. Feature Dependencies](#3-feature-dependencies)
 
 <!-- /toc -->
 
 ## 1. Overview
 
-This decomposition breaks `docs/DESIGN-core.md` (v0.4) into backend features: the Rust core, the Swift engine sidecar, noter-mcp, the contract crate and the test binary `noter-core-harness`. The UI design (`docs/DESIGN.md`) has its own decomposition; the two meet at the contract (`cpt-noter-interface-core-ipc`) and at the DESIGN.md stories, which this document assigns to the backend feature that makes them work against the real core.
+This decomposition breaks `docs/DESIGN-core.md` (v0.6, `cpt-noter-design-core`) into backend features: the Rust core, the Swift engine sidecar, noter-mcp, the contract crate and the test binary `noter-core-harness`. The UI design (`docs/DESIGN.md`) has its own decomposition. The two meet at the contract (`cpt-noter-interface-core-ipc`) and at the DESIGN.md stories, which this document assigns to the backend feature that makes them work against the real core.
 
 **How it was cut.**
 
@@ -68,15 +69,16 @@ This decomposition breaks `docs/DESIGN-core.md` (v0.4) into backend features: th
 
 | Milestone | Features | Commands | DESIGN.md stories | FEATURE specs |
 | --- | --- | --- | --- | --- |
-| M0 | 7 | 22 | 3 | written |
-| M1 | 5 | 36 | 13 | written |
-| M2 | 9 | 41 | 10 | written |
-| M3 | 5 | 39 | 13 | written |
-| M4 | 2 | 23 | 6 | written |
-| M5 | 3 | 11 | 4 | written |
-| Total | 31 | 172 | 49 | 31 written |
+| M0 | 7 | 23 | 3 | 7 written |
+| M1 | 5 | 39 | 13 | 5 written |
+| M2 | 9 | 45 | 11 | 9 written |
+| M3 | 6 | 41 | 14 | 6 written |
+| M4 | 3 | 30 | 6 | 3 written |
+| M5 | 3 | 11 | 4 | 3 written |
+| M6 External agents (planned) | 1 | 5 planned | 2 | 1 planned |
+| Total | 34 | 189 registered and 5 planned | 53 | 33 written and 1 planned |
 
-**Coverage of DESIGN-core.** Every element is assigned to at least one feature: principles 7 of 7, constraints 8 of 8, components 24 of 24, interfaces 5 of 5, sequences 10 of 10, the database (`cpt-noter-db-core-library`) and dbtables 28 of 28, plus the deployment topology. All 172 commands of `contracts/ipc.manifest.json` and all 49 stories of `harness/milestones.toml` are placed once.
+**Coverage of DESIGN-core.** The feature entries assign 9 principles, 15 constraints, 25 components, 6 interfaces, 10 sequences, the database (`cpt-noter-db-core-library`), 30 tables and the deployment topology. The command totals count milestone placements from `harness/milestones.toml`. M6 counts only the five new commands. Existing commands keep their placements.
 
 **Shared elements, on purpose.** A few elements belong to more than one feature because they are built in stages, one per milestone:
 
@@ -815,6 +817,7 @@ This decomposition breaks `docs/DESIGN-core.md` (v0.4) into backend features: th
 
   - `cpt-noter-seq-call-screen-name-speaker`
   - `cpt-noter-seq-call-page-name-speakers`
+  - `cpt-noter-seq-call-page-split-line`
 
 - **Data**:
 
@@ -1331,6 +1334,7 @@ This decomposition breaks `docs/DESIGN-core.md` (v0.4) into backend features: th
   - `cpt-noter-seq-people-prepare-one-on-one`
   - `cpt-noter-seq-people-name-unnamed-speaker`
   - `cpt-noter-seq-dialogs-set-up-voice-profile`
+  - `cpt-noter-seq-people-find-voice-in-past-calls`
 
 - **Data**:
 
@@ -1777,6 +1781,71 @@ This decomposition breaks `docs/DESIGN-core.md` (v0.4) into backend features: th
 - **Scope**:
   - Latency, cost and usefulness measurements
 
+### 2.34 [External MCP access](features/core/core-external-mcp.md) - MEDIUM
+
+- [ ] `p7` - **ID**: `cpt-noter-feature-core-external-mcp`
+
+- **Milestone**: M6 External agents · **Lane**: owner · **Status**: NOT_STARTED. FEATURE spec: [features/core/core-external-mcp.md](features/core/core-external-mcp.md)
+
+- **Purpose**: Let users give an external Claude Code or Codex client controlled access to Noter data.
+
+- **Depends On**: `cpt-noter-feature-core-mcp`, `cpt-noter-feature-core-speakers-audio`, `cpt-noter-feature-core-library-calls`
+
+- **Scope**:
+  - The bundled `noter-mcp` binary in external mode uses MCP stdio and the existing core socket while Noter is running. M6 depends on the release owner to sign and bundle the binary.
+  - The contract classifies commands as read, edit, delete or never, with never as the default. The never list includes Channel commands, window and OS commands, grant and credential management, account sign-in and external undo and redo. It includes all egress policy changes such as `settings_update`, `capture_set_sensitive` and `source_update`. It includes `storage_move` and commands with ungated effects in any argument variant or deferred job. The core FEATURE lists the fixed exclusions and the eligible reads that omit local-only fields before release.
+  - Grants allow read, read and edit, or read, edit and delete. The core stores only the token hash and reveals the token once.
+  - The external caller identifies the verified grant. The core executes permitted edits and deletes directly and records the external actor in the change log. User undo follows each command's existing semantics.
+  - The whole-call delete transaction checks the grant and every target's policy and records the evidence for release of the count-only acknowledgement.
+  - Each authenticated connection enters the full cloud result gate through its grant. The gate applies privacy mode, call sensitivity and privacy class, source privacy and scope, and redaction. It orders release with changes to these policies and to the grant. Each delivered result has one audit row that identifies the external recipient by grant ID. The connection restores known pseudonyms on writes.
+  - The contract adds a whole-transcript read by call ID without a Channel. It exposes the four existing transcript edit commands at their assigned access level.
+  - Generic discovery and invocation tools use contract schemas and typed dispatch.
+  - The contract adds the `external_agents` Settings pane ID.
+
+- **Out of scope**:
+  - Noter-started runs keep their per-run tokens and staged writes under the existing noter-mcp feature.
+  - The UI feature owns the Settings pane and connection instructions.
+  - Free-text transcript segment replacement is deferred.
+
+- **Requirements Covered** (the PRD has no requirement IDs):
+  - PRD › Scope › External agent access
+  - PRD › LLM orchestration › One way out
+  - PRD › Security, privacy and permissions
+
+- **Design Principles Covered**:
+  - `cpt-noter-principle-core-external-mcp-gate`
+  - `cpt-noter-principle-core-external-mcp-redaction`
+  - `cpt-noter-principle-core-egress-gate` for the external result path
+  - `cpt-noter-principle-core-single-writer` for direct external writes
+
+- **Design Constraints Covered**:
+  - `cpt-noter-constraint-core-external-mcp-access-levels`
+  - `cpt-noter-constraint-core-external-mcp-never-list`
+  - `cpt-noter-constraint-core-external-mcp-caller`
+  - `cpt-noter-constraint-core-external-mcp-actor`
+  - `cpt-noter-constraint-core-external-mcp-transcript-snapshot`
+  - `cpt-noter-constraint-core-external-mcp-transcript-edits`
+  - `cpt-noter-constraint-core-external-mcp-tool-schemas`
+
+- **Domain Model Entities**:
+  - External access grant, grant-bound gate session and external change actor
+
+- **Design Components**:
+  - `cpt-noter-component-core-external-mcp`
+  - `cpt-noter-component-core-mcp` supplies the shared socket. Entry 2.26 owns the per-run tools.
+
+- **API**:
+  - `cpt-noter-interface-external-mcp-tools`
+  - `cpt-noter-interface-core-ipc` gains planned M6 commands `external_grant_list`, `external_grant_create`, `external_grant_set_level`, `external_grant_revoke` and `transcript_snapshot`.
+
+- **Sequences** (DESIGN.md stories this feature supports against the real core):
+  - `cpt-noter-seq-settings-connect-external-agent`
+  - `cpt-noter-seq-settings-revoke-external-agent`
+
+- **Data**:
+  - `cpt-noter-dbtable-external-mcp-grants`
+  - `cpt-noter-dbtable-changes` gains external actor attribution. The History feature owns replay.
+
 ## 3. Feature Dependencies
 
 ```text
@@ -1803,6 +1872,7 @@ M3  postcall + llm-gate + engine-offline ─→ cpt-noter-feature-core-retrieval
 M4  credentials-privacy + llm-gate ─→ cpt-noter-feature-core-agents ─→ cpt-noter-feature-core-copilot (+ retrieval-ask, live-transcript, items-today)
 M5  jobs-scheduler + history-undo ─→ cpt-noter-feature-core-maintenance ─→ cpt-noter-feature-core-evidence-proposals (+ items-today, llm-gate)
     copilot + handoff + jobs-scheduler ─→ cpt-noter-feature-core-metrics-performance
+M6  mcp + speakers-audio + library-calls ─→ cpt-noter-feature-core-external-mcp
 ```
 
 **Dependency Rationale**:
@@ -1818,5 +1888,6 @@ M5  jobs-scheduler + history-undo ─→ cpt-noter-feature-core-maintenance ─�
 - `cpt-noter-feature-core-native-surfaces` requires the capture session and settings: panels and the menu bar show capture state, and hotkeys come from settings.
 - `cpt-noter-feature-core-library-calls` requires the capture session and the live transcript: it reads the call rows, segments, marks and gaps they write.
 - M2 to M5 dependencies follow the crate graph of DESIGN-core 3.4: everything that calls a model needs `cpt-noter-feature-core-llm-gate`, everything that runs in the background needs `cpt-noter-feature-core-jobs-scheduler`, and every user-visible undo needs `cpt-noter-feature-core-history-undo`.
+- External MCP uses the core socket and the gate behind the per-run MCP feature. It exposes eligible operations from the existing speaker, transcript, Library and item features.
 - Parallel tracks: in M0, the engine foundation (engine lane) runs beside storage, the IPC host and the harness (core lane), and the contract lane keeps the conformance suite in step. In M1, engine capture and native surfaces (engine lane) run beside the session manager and the live transcript (core lane).
 
