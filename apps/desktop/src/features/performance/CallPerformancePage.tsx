@@ -27,6 +27,7 @@ function footnote(perf: CallPerf): string {
 }
 
 // @cpt-component:cpt-noter-component-screen-performance:p6
+// @cpt-dod:cpt-noter-dod-ui-performance-call:p6
 export function CallPerformancePage({ callId }: { callId: string }) {
   const bridge = useBridge();
   const s = useCallPerf();
@@ -41,6 +42,7 @@ export function CallPerformancePage({ callId }: { callId: string }) {
 
   const rows = visibleTicks(perf.ticks, s.lateOnly);
   const cardsOf = (id: string) => (perf.cards ?? []).filter((c) => c.tick_id === id);
+  // @cpt-begin:cpt-noter-flow-ui-performance-call:p6:inst-return
   return (
     <div className="pf-cp" data-component="cpt-noter-component-screen-performance" data-state={status.toLowerCase()}>
       <div className="pf-cp-head">
@@ -74,9 +76,11 @@ export function CallPerformancePage({ callId }: { callId: string }) {
                     const stages = [...tick.stages].sort((a, b) => stageRank(a.stage) - stageRank(b.stage));
                     return (
                       <>
+                        {/* @cpt-begin:cpt-noter-algo-ui-performance-metric-presentation:p6:inst-mini */}
                         <div className="e-mini" aria-hidden="true">
                           {stages.map((st) => <span key={st.stage} className="e-mini__seg" data-state={st.state} style={{ flex: `${Math.max(st.ms, 1)} 1 0` }} />)}
                         </div>
+                        {/* @cpt-end:cpt-noter-algo-ui-performance-metric-presentation:p6:inst-mini */}
                         <ul className="pf-sr">
                           {stages.map((st) => (
                             <li key={st.stage} data-state={st.state}>{t("perf.call.stage", { stage: stageLabelKey(st.stage) ? t(stageLabelKey(st.stage)!) : st.stage, ms: Math.round(st.ms), budget: Math.round(st.budget_ms) })} <span>{t(STATE[st.state])}</span></li>
@@ -97,4 +101,5 @@ export function CallPerformancePage({ callId }: { callId: string }) {
       <p className="pf-line">{footnote(perf)}</p>
     </div>
   );
+  // @cpt-end:cpt-noter-flow-ui-performance-call:p6:inst-return
 }

@@ -3618,7 +3618,7 @@ The core owns grants, their permission levels, token hashes and last-use metadat
 
 #### Screen — Performance
 
-- [ ] `p2` - **ID**: `cpt-noter-component-screen-performance`
+- [x] `p2` - **ID**: `cpt-noter-component-screen-performance`
 
 ##### Why this component exists
 
@@ -8055,7 +8055,7 @@ The council runs in fused mode during calls by default and in parallel mode afte
 
 #### Component — Metric tile
 
-- [ ] `p2` - **ID**: `cpt-noter-component-ui-metric-tile`
+- [x] `p2` - **ID**: `cpt-noter-component-ui-metric-tile`
 
 ##### Why this component exists
 
@@ -8138,7 +8138,7 @@ The Performance page shows the success-metrics table as headline tiles, target a
 
 #### Component — Stage timeline
 
-- [ ] `p2` - **ID**: `cpt-noter-component-ui-stage-timeline`
+- [x] `p2` - **ID**: `cpt-noter-component-ui-stage-timeline`
 
 ##### Why this component exists
 
@@ -8219,7 +8219,7 @@ The copilot measures each stage of a tick against its budget (signals, retrieval
 
 #### Component — Bottleneck row
 
-- [ ] `p2` - **ID**: `cpt-noter-component-ui-bottleneck-row`
+- [x] `p2` - **ID**: `cpt-noter-component-ui-bottleneck-row`
 
 ##### Why this component exists
 
