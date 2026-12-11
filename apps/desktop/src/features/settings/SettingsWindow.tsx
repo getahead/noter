@@ -25,7 +25,7 @@ import { UpdatesPane } from "./UpdatesPane";
 import { INITIAL_WINDOW, listKeyAction, windowKind, windowReduce } from "./window";
 
 const ICONS: Record<SettingsPane, IconName> = {
-  general: "gear", audio_and_transcription: "mic", models_and_runtimes: "agent", external_agents: "agent", privacy: "lock", call_screen_and_menu_bar: "display", hotkeys: "keyboard",
+  general: "gear", audio_and_transcription: "mic", models_and_runtimes: "agent", external_agents: "terminal", privacy: "lock", call_screen_and_menu_bar: "display", hotkeys: "keyboard",
   repositories: "branch", knowledge_sources: "books", maintenance: "wand", performance: "gauge", updates: "download",
 };
 
@@ -34,7 +34,9 @@ export const PANES: Partial<Record<SettingsPane, (p: PaneProps) => React.ReactNo
   general: (p) => <GeneralPane {...p} />,
   audio_and_transcription: (p) => <AudioPane {...p} />,
   models_and_runtimes: (p) => <ModelsRuntimesPane {...p} />,
+  // @cpt-begin:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-open-pane
   external_agents: (p) => <ExternalAgentsPane {...p} />,
+  // @cpt-end:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-open-pane
   privacy: (p) => <PrivacyPane {...p} />,
   call_screen_and_menu_bar: (p) => <CallScreenPane {...p} />,
   hotkeys: (p) => <HotkeysPane bridge={p.bridge} />,

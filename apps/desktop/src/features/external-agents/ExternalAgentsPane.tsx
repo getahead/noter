@@ -5,6 +5,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { useWindow } from "../../app/use-window";
 import type { ExternalGrant, ExternalGrantLevel, PrivacyMode, UiPrefs } from "../../core/bindings";
 import { t } from "../../i18n/format";
+import { Icon } from "../../ui/icons";
 import { EmptyState } from "../../ui/feedback/empty-state";
 import { Link } from "../../ui/primitives/link";
 import { PushButton } from "../../ui/primitives/push-button";
@@ -14,7 +15,7 @@ import { TextField } from "../../ui/primitives/text-field";
 import { Group, Row } from "../settings/form";
 import type { PaneProps } from "../settings/pane-props";
 import { createGrant, loadGrants } from "./actions";
-import { CLIENT_KEY, CLIENTS, copyInstructions, creationStep, INITIAL_CREATION, instructionsFor, lastUseText, LEVEL_KEY, LEVELS, listState, type Client, type Creation, type ListState } from "./grants";
+import { CLIENT_KEY, CLIENTS, copyInstructions, creationStep, INITIAL_CREATION, instructionsFor, lastUseText, LEVEL_KEY, LEVEL_NOTE_KEY, LEVELS, listState, type Client, type Creation, type ListState } from "./grants";
 
 const MODE_KEY = { cloud_allowed: "settings.privacy.mode_cloud", cloud_redacted: "settings.privacy.mode_redacted", local_only: "settings.privacy.mode_local" } as const satisfies Record<PrivacyMode, string>;
 
@@ -27,36 +28,48 @@ export interface ExternalAgentsViewProps {
   onPrivacy: () => void;
 }
 
+// @cpt-algo:cpt-noter-algo-ui-external-agents-load-pane:p7
 /** The pane's markup for a list state; data and commands stay with `ExternalAgentsPane`. */
 export function ExternalAgentsView({ state, mode, prefs, onAdd, onRetry, onPrivacy }: ExternalAgentsViewProps) {
+  // @cpt-begin:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-read-privacy
   const modeText = t(MODE_KEY[mode]);
-  if (state.phase === "LOAD_ERROR") {
+  // @cpt-end:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-read-privacy
+  // @cpt-begin:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-if-load-failed
+  const failed = state.phase === "LOAD_ERROR";
+  // @cpt-end:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-if-load-failed
+  // @cpt-begin:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-if-empty
+  const empty = state.phase === "EMPTY";
+  // @cpt-end:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-if-empty
+  if (failed) {
     // @cpt-begin:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-return-load-error
     return (
       <div className="st-banner" role="alert">
         {t("external.load_error")}
-        <PushButton label={t("external.retry")} size="small" onAction={onRetry} />
+        <PushButton label={t("action.try_again")} size="small" onAction={onRetry} />
       </div>
     );
     // @cpt-end:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-return-load-error
   }
   if (state.phase === "LOADING") return null;
   const link = <Link label={t("external.privacy_link")} onAction={onPrivacy} />;
+  // @cpt-begin:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-for-each-grant
+  const rows = state.phase === "READY" ? state.grants.map((g) => <GrantRow key={g.id} grant={g} modeText={modeText} prefs={prefs} />) : null;
+  // @cpt-end:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-for-each-grant
   return (
     <>
-      <div className="np-dim" role="status">{t("external.privacy_now", { mode: modeText })}</div>
-      {state.phase === "EMPTY" ? (
+      {empty ? (
         // @cpt-begin:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-return-empty
-        <EmptyState variant="first-use" icon="agent" title={t("external.empty")} body={t("external.empty_body")} actionLabel={t("external.add")} onAction={onAdd} linkLabel={t("external.privacy_link")} onLink={onPrivacy} />
+        <EmptyState variant="first-use" icon="terminal" title={t("external.empty")} body={t("external.empty_body")} actionLabel={t("external.add")} onAction={onAdd} linkLabel={t("external.privacy_link")} onLink={onPrivacy} />
         // @cpt-end:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-return-empty
       ) : (
         // @cpt-begin:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-return-rows
         <>
           <Group title={t("external.title")}>
-            {state.grants.map((g) => <GrantRow key={g.id} grant={g} modeText={modeText} prefs={prefs} />)}
+            {rows}
           </Group>
           <PushButton label={t("external.add")} onAction={onAdd} />
           <div>{link}</div>
+          <div className="np-dim">{t("external.audit_line")}</div>
         </>
         // @cpt-end:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-return-rows
       )}
@@ -84,6 +97,7 @@ export interface CreationBodyProps {
   onCopy: (client: Client) => void;
 }
 
+// @cpt-dod:cpt-noter-dod-ui-external-agents-token:p7
 /** What the creation sheet shows in its FORM, CREATING and REVEALED phases. */
 export function CreationBody({ creation, onEdit, onSubmit, onCopy }: CreationBodyProps) {
   if (creation.phase === "FORM" || creation.phase === "CREATING") {
@@ -95,7 +109,7 @@ export function CreationBody({ creation, onEdit, onSubmit, onCopy }: CreationBod
     return (
       <>
         <TextField label={t("external.name")} showLabel placeholder={t("external.name_placeholder")} value={creation.name} disabled={busy} onChange={(name) => onEdit({ name })} onEnter={onSubmit} />
-        <RadioGroup name="external-level" label={t("external.level_label")} value={creation.level} options={LEVELS.map((l) => ({ value: l, label: t(LEVEL_KEY[l]), disabled: busy }))} onAction={(level) => onEdit({ level: level as ExternalGrantLevel })} />
+        <RadioGroup name="external-level" label={t("external.level_label")} value={creation.level} options={LEVELS.map((l) => ({ value: l, label: t(LEVEL_KEY[l]), note: t(LEVEL_NOTE_KEY[l]), disabled: busy }))} onAction={(level) => onEdit({ level: level as ExternalGrantLevel })} />
         <div className="np-dim">{t("external.levels_note")}</div>
         {error && <div role="alert" className="it-row__error">{t(error)}</div>}
       </>
@@ -108,30 +122,31 @@ export function CreationBody({ creation, onEdit, onSubmit, onCopy }: CreationBod
   const { token, copied, copyError } = creation;
   // @cpt-begin:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-show-token
   // @cpt-begin:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-connect-client
+  // @cpt-begin:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-use-client
   return (
     <>
       <div>{t("external.token_once")}</div>
       <TextField ariaLabel={t("external.token")} readonly mono value={token} />
-      <div className="np-dim">{t("external.copy_warning")}</div>
+      <div className="np-dim"><Icon name="warning" size={12} /> {t("external.copy_warning")}</div>
       {CLIENTS.map((client) => (
         <section key={client}>
           <h4>{t(CLIENT_KEY[client])}</h4>
           <pre className="np-mono" tabIndex={0}>{instructionsFor(client, token)}</pre>
           {/* @cpt-begin:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-if-copy */}
-          <PushButton label={t("external.copy_for", { client: t(CLIENT_KEY[client]) })} size="small" disabled={copied} onAction={() => onCopy(client)} />
+          <PushButton label={t("external.copy_for", { client: t(CLIENT_KEY[client]) })} size="small" disabled={copied !== null} onAction={() => onCopy(client)} />
           {/* @cpt-end:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-if-copy */}
         </section>
       ))}
-      {copied && <div role="status">{t("external.copied_other")}</div>}
+      {copied && <div role="status">{t("external.copied", { client: t(CLIENT_KEY[copied]) })}</div>}
       {copyError && <div role="alert" className="it-row__error">{t("external.copy_failed")}</div>}
     </>
   );
+  // @cpt-end:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-use-client
   // @cpt-end:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-connect-client
   // @cpt-end:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-show-token
 }
 
 // @cpt-component:cpt-noter-component-ui-external-agents-pane:p7
-// @cpt-dod:cpt-noter-dod-ui-external-agents-pane:p7
 export function ExternalAgentsPane({ bridge, settings }: PaneProps) {
   const prefs = useWindow(bridge, (s) => s.app?.prefs);
   const [state, setState] = useState<ListState>({ phase: "LOADING" });
@@ -146,7 +161,12 @@ export function ExternalAgentsPane({ bridge, settings }: PaneProps) {
     const read = await loadGrants(bridge);
     if (alive.current) setState(listState(read));
   }, [bridge]);
-  useEffect(() => void load(), [load]);
+  // once per instance: a development remount must not ask the core twice
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!asked.current) void load();
+    asked.current = true;
+  }, [load]);
   // @cpt-end:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-load-pane
   // @cpt-begin:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-refresh-last-use
   // @cpt-begin:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-return-last-use
@@ -172,28 +192,33 @@ export function ExternalAgentsPane({ bridge, settings }: PaneProps) {
   };
   const copy = async (client: Client) => {
     if (creation.phase !== "REVEALED") return;
-    dispatch({ t: "copy", result: await copyInstructions(client, creation.token, (text) => globalThis.navigator.clipboard.writeText(text)) });
+    // @cpt-begin:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-copy-instructions
+    dispatch({ t: "copy", client, result: await copyInstructions(client, creation.token, (text) => globalThis.navigator.clipboard.writeText(text)) });
+    // @cpt-end:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-copy-instructions
     setNow((n) => n + 1);
   };
+  // @cpt-begin:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-clear-token
+  const close = () => dispatch({ t: "dismiss" });
+  // @cpt-end:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-clear-token
   const privacy = () => void bridge.act("window:navigate", "window_navigate", () => bridge.core.windowNavigate({ target: { type: "settings", pane: "privacy" } }));
 
   return (
     <>
       <ExternalAgentsView state={state} mode={settings.privacy.mode} prefs={prefs} onAdd={() => dispatch({ t: "open" })} onRetry={() => void load()} onPrivacy={privacy} />
       {creation.phase !== "CLOSED" && (
-        <Sheet title={t("external.sheet_title")} width={520} busy={creation.phase === "CREATING"} onCancel={() => dispatch({ t: "dismiss" })} onDefault={() => (creation.phase === "REVEALED" ? dispatch({ t: "dismiss" }) : void submit())}>
+        <Sheet title={t("external.sheet_title")} width={520} busy={creation.phase === "CREATING"} onCancel={close} onDefault={() => (creation.phase === "REVEALED" ? close() : void submit())}>
           <div className="np-sheet__head">
-            <div className="np-sheet__title">{t("external.sheet_title")}</div>
+            <div className="np-sheet__title">{creation.phase === "REVEALED" ? t("external.created_title", { name: creation.grant.client_label }) : t("external.sheet_title")}</div>
           </div>
           <div className="np-sheet__body">
             <CreationBody creation={creation} onEdit={(patch) => dispatch({ t: "edit", ...patch })} onSubmit={() => void submit()} onCopy={(c) => void copy(c)} />
           </div>
           <SheetFooter
             defaultButton={creation.phase === "REVEALED"
-              ? <PushButton label={t("external.done")} variant="primary" onAction={() => dispatch({ t: "dismiss" })} />
+              ? <PushButton label={t("external.done")} variant="primary" onAction={close} />
               : <PushButton label={t("external.create")} variant="primary" disabled={creation.phase !== "FORM" || !creation.name.trim()} loading={creation.phase === "CREATING"} onAction={() => void submit()} />}
           >
-            {creation.phase !== "REVEALED" && <PushButton label={t("external.cancel")} onAction={() => dispatch({ t: "dismiss" })} />}
+            {creation.phase !== "REVEALED" && <PushButton label={t("external.cancel")} onAction={close} />}
           </SheetFooter>
         </Sheet>
       )}

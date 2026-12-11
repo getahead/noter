@@ -26,18 +26,18 @@ const copied = (page: Page) => page.evaluate(() => (globalThis as unknown as { _
 
 test(`${connect} — Create: Read by default, the token once, copy once, then only metadata remains`, async ({ page }) => {
   await openPane(page);
-  await expect(page.getByText("No external agents")).toBeVisible();
+  await expect(page.getByText("No external agents connected")).toBeVisible();
   await page.getByRole("button", { name: "Add Grant…" }).click();
-  await expect(page.getByRole("radio", { name: "Read", exact: true })).toBeChecked();
+  await expect(page.getByRole("radio", { name: /^Read Reads what the privacy mode allows/ })).toBeChecked();
   await page.getByRole("textbox", { name: "Name" }).fill("Claude Code");
   await page.getByRole("button", { name: "Create" }).click();
   const token = await page.getByRole("textbox", { name: "Token" }).inputValue();
   expect(token.length).toBeGreaterThan(8);
   expect(await sent(page, "external_grant_create")).toEqual([{ client_label: "Claude Code", access_level: "read" }]);
   await clipboard(page);
-  await expect(page.getByText(/other apps can read the clipboard/i)).toBeVisible();
+  await expect(page.getByText(/other apps on this mac can read the clipboard/i)).toBeVisible();
   await page.getByRole("button", { name: "Copy for Claude Code" }).click();
-  await expect(page.getByText("Copied")).toBeVisible();
+  await expect(page.getByText("Copied the Claude Code instructions.")).toBeVisible();
   const [text] = await copied(page);
   expect(text).toContain(token);
   expect(text).toContain("~/.claude.json");
@@ -62,12 +62,12 @@ test(`${connect} — Refusals: a refused create keeps the form, a clipboard fail
   await page.getByRole("button", { name: "Create" }).click();
   await expect(page.getByText(/couldn.t create the grant/i)).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue("Codex");
-  await expect(page.getByRole("radio", { name: "Read and Edit", exact: true })).toBeChecked();
+  await expect(page.getByRole("radio", { name: /^Read and Edit Also changes/ })).toBeChecked();
   await page.getByRole("button", { name: "Create" }).click();
   await expect(page.getByRole("textbox", { name: "Token" })).toBeVisible();
   await clipboard(page, true);
   await page.getByRole("button", { name: "Copy for Codex" }).click();
-  await expect(page.getByText(/select the text/i)).toBeVisible();
+  await expect(page.getByText(/select the text and copy it by hand/i)).toBeVisible();
   await expect(page.getByRole("button", { name: "Copy for Codex" })).toBeEnabled();
   await clipboard(page);
   await page.getByRole("button", { name: "Copy for Codex" }).click();

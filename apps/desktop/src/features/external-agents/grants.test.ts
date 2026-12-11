@@ -15,9 +15,11 @@ describe("grant list state (cpt-noter-state-ui-external-agents-grant-list)", () 
 });
 
 describe("last use (cpt-noter-algo-ui-external-agents-load-pane)", () => {
-  it("reads Never used until the core reports a last use, then its date and time", () => {
-    expect(lastUseText(grant(), prefs)).toBe("Never used");
-    expect(lastUseText(grant({ last_used_at: Date.UTC(2026, 11, 11, 9, 30) }), prefs)).toMatch(/Dec 11.*09:30/);
+  it("reads Never used until the core reports a last use, then today with its time or its day and time", () => {
+    const now = Date.UTC(2026, 11, 11, 15, 0);
+    expect(lastUseText(grant(), prefs, now)).toBe("Never used");
+    expect(lastUseText(grant({ last_used_at: Date.UTC(2026, 11, 11, 9, 30) }), prefs, now)).toBe("last used today 09:30");
+    expect(lastUseText(grant({ last_used_at: Date.UTC(2026, 11, 9, 17, 5) }), prefs, now)).toMatch(/^last used Dec 9 17:05$/);
   });
 });
 
@@ -39,7 +41,7 @@ describe("creation view (cpt-noter-state-ui-external-agents-creation-view)", () 
   it("reveals the token once and drops it on dismissal", () => {
     const creating = creationStep(creationStep(form, { t: "edit", name: "Codex" }), { t: "submit" });
     const shown = creationStep(creating, { t: "created", grant: grant({ client_label: "Codex" }), token: "secret-token" });
-    expect(shown).toMatchObject({ phase: "REVEALED", token: "secret-token", copied: false, copyError: false });
+    expect(shown).toMatchObject({ phase: "REVEALED", token: "secret-token", copied: null, copyError: false });
     const closed = creationStep(shown, { t: "dismiss" });
     expect(closed).toEqual(INITIAL_CREATION);
     expect(JSON.stringify(closed)).not.toContain("secret-token");
@@ -51,9 +53,9 @@ describe("creation view (cpt-noter-state-ui-external-agents-creation-view)", () 
   });
   it("tracks the copy result: failure keeps the content, the first success locks both copy controls", () => {
     const shown = creationStep(creationStep(creationStep(form, { t: "edit", name: "x" }), { t: "submit" }), { t: "created", grant: grant(), token: "tok" }) as Extract<Creation, { phase: "REVEALED" }>;
-    expect(creationStep(shown, { t: "copy", result: "failed" })).toMatchObject({ copyError: true, copied: false });
-    const retried = creationStep(creationStep(shown, { t: "copy", result: "failed" }), { t: "copy", result: "copied" });
-    expect(retried).toMatchObject({ copyError: false, copied: true });
+    expect(creationStep(shown, { t: "copy", client: "codex", result: "failed" })).toMatchObject({ copyError: true, copied: null });
+    const retried = creationStep(creationStep(shown, { t: "copy", client: "codex", result: "failed" }), { t: "copy", client: "codex", result: "copied" });
+    expect(retried).toMatchObject({ copyError: false, copied: "codex" });
   });
 });
 
@@ -73,6 +75,6 @@ describe("connection instructions (cpt-noter-algo-ui-external-agents-copy-instru
     expect(await copyInstructions("codex", "tok-2", async () => { throw new Error("denied"); })).toBe("failed");
   });
   it("warns that other apps can read the clipboard", () => {
-    expect(t("external.copy_warning")).toMatch(/other apps can read the clipboard/i);
+    expect(t("external.copy_warning")).toMatch(/other apps on this mac can read the clipboard/i);
   });
 });

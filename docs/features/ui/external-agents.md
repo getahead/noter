@@ -87,7 +87,7 @@ The core feature owns grant storage, command authorization, the result gate, aud
 
 ### Create and connect an external agent
 
-- [ ] `p7` - **ID**: `cpt-noter-flow-ui-external-agents-create-and-connect`
+- [x] `p7` - **ID**: `cpt-noter-flow-ui-external-agents-create-and-connect`
 
 **Actor**: Primary user
 
@@ -103,22 +103,22 @@ The core feature owns grant storage, command authorization, the result gate, aud
 - A lost token calls for revoking the old grant and creating a replacement.
 
 **Steps**:
-1. [ ] - `p7` - User opens External Agents in Settings - `inst-open-pane`
-2. [ ] - `p7` - Run `cpt-noter-algo-ui-external-agents-load-pane` to show the current grants and privacy mode - `inst-load-pane`
-3. [ ] - `p7` - User selects **Add Grant…** and enters a name - `inst-open-form`
-4. [ ] - `p7` - Show **Read** as the default and offer **Read and Edit** and **Read, Edit and Delete** - `inst-show-levels`
-5. [ ] - `p7` - Explain that permitted edits and deletions take effect directly - `inst-explain-levels`
-6. [ ] - `p7` - API: `external_grant_create` with the name and selected level on submission - `inst-api-create`
-7. [ ] - `p7` - **IF** the core refuses creation - `inst-if-create-refused`
-   1. [ ] - `p7` - **RETURN** the open form with its values and a localized typed error - `inst-show-create-error`
-8. [ ] - `p7` - Add the confirmed row and show the token once in the creation view with separate connection instructions for each client - `inst-show-token`
-9. [ ] - `p7` - **IF** the user chooses a copy control - `inst-if-copy`
-   1. [ ] - `p7` - Run `cpt-noter-algo-ui-external-agents-copy-instructions` for the chosen client - `inst-copy-instructions`
-10. [ ] - `p7` - Clear the token and any content that includes it when the creation view closes - `inst-clear-token`
-11. [ ] - `p7` - User configures and starts the chosen client while Noter runs - `inst-connect-client`
-12. [ ] - `p7` - User sends a tool request from the connected client and receives the result the core releases through the gate - `inst-use-client`
-13. [ ] - `p7` - Refresh grant metadata when the user returns to check last use - `inst-refresh-last-use`
-14. [ ] - `p7` - **RETURN** the grant list with the last use the core reports - `inst-return-last-use`
+1. [x] - `p7` - User opens External Agents in Settings - `inst-open-pane`
+2. [x] - `p7` - Run `cpt-noter-algo-ui-external-agents-load-pane` to show the current grants and privacy mode - `inst-load-pane`
+3. [x] - `p7` - User selects **Add Grant…** and enters a name - `inst-open-form`
+4. [x] - `p7` - Show **Read** as the default and offer **Read and Edit** and **Read, Edit and Delete** - `inst-show-levels`
+5. [x] - `p7` - Explain that permitted edits and deletions take effect directly - `inst-explain-levels`
+6. [x] - `p7` - API: `external_grant_create` with the name and selected level on submission - `inst-api-create`
+7. [x] - `p7` - **IF** the core refuses creation - `inst-if-create-refused`
+   1. [x] - `p7` - **RETURN** the open form with its values and a localized typed error - `inst-show-create-error`
+8. [x] - `p7` - Add the confirmed row and show the token once in the creation view with separate connection instructions for each client - `inst-show-token`
+9. [x] - `p7` - **IF** the user chooses a copy control - `inst-if-copy`
+   1. [x] - `p7` - Run `cpt-noter-algo-ui-external-agents-copy-instructions` for the chosen client - `inst-copy-instructions`
+10. [x] - `p7` - Clear the token and any content that includes it when the creation view closes - `inst-clear-token`
+11. [x] - `p7` - User configures and starts the chosen client while Noter runs - `inst-connect-client`
+12. [x] - `p7` - User sends a tool request from the connected client and receives the result the core releases through the gate - `inst-use-client`
+13. [x] - `p7` - Refresh grant metadata when the user returns to check last use - `inst-refresh-last-use`
+14. [x] - `p7` - **RETURN** the grant list with the last use the core reports - `inst-return-last-use`
 
 ### Change a grant's level
 
@@ -173,39 +173,39 @@ The core feature owns grant storage, command authorization, the result gate, aud
 
 ### Load and present grant metadata
 
-- [ ] `p7` - **ID**: `cpt-noter-algo-ui-external-agents-load-pane`
+- [x] `p7` - **ID**: `cpt-noter-algo-ui-external-agents-load-pane`
 
 **Input**: a pane open, return or retry and the Settings bridge
 
 **Output**: current grant rows and privacy text, the empty state or a retryable load error
 
 **Steps**:
-1. [ ] - `p7` - Read the current privacy mode from the Settings state backed by `settings_get` - `inst-read-privacy`
-2. [ ] - `p7` - API: `external_grant_list` for active grant metadata including `rev` - `inst-api-list`
-3. [ ] - `p7` - **IF** either read fails - `inst-if-load-failed`
-   1. [ ] - `p7` - **RETURN** a localized load error with retry - `inst-return-load-error`
-4. [ ] - `p7` - **IF** the core returns no active grants - `inst-if-empty`
-   1. [ ] - `p7` - **RETURN** the empty state with **Add Grant…** and the Privacy audit link - `inst-return-empty`
-5. [ ] - `p7` - **FOR EACH** active grant - `inst-for-each-grant`
-   1. [ ] - `p7` - Show its name, confirmed level, current privacy mode, **Sensitive data blocked**, last use and **Revoke…** - `inst-show-grant`
-   2. [ ] - `p7` - **IF** the core reports no last use - `inst-if-never-used`
-      1. [ ] - `p7` - Show **Never used** - `inst-show-never-used`
-6. [ ] - `p7` - **RETURN** the grant rows with **Add Grant…** and a link to **What left this Mac** in Settings › Privacy - `inst-return-rows`
+1. [x] - `p7` - Read the current privacy mode from the Settings state backed by `settings_get` - `inst-read-privacy`
+2. [x] - `p7` - API: `external_grant_list` for active grant metadata including `rev` - `inst-api-list`
+3. [x] - `p7` - **IF** either read fails - `inst-if-load-failed`
+   1. [x] - `p7` - **RETURN** a localized load error with retry - `inst-return-load-error`
+4. [x] - `p7` - **IF** the core returns no active grants - `inst-if-empty`
+   1. [x] - `p7` - **RETURN** the empty state with **Add Grant…** and the Privacy audit link - `inst-return-empty`
+5. [x] - `p7` - **FOR EACH** active grant - `inst-for-each-grant`
+   1. [x] - `p7` - Show its name, confirmed level, current privacy mode, **Sensitive data blocked**, last use and **Revoke…** - `inst-show-grant`
+   2. [x] - `p7` - **IF** the core reports no last use - `inst-if-never-used`
+      1. [x] - `p7` - Show **Never used** - `inst-show-never-used`
+6. [x] - `p7` - **RETURN** the grant rows with **Add Grant…** and a link to **What left this Mac** in Settings › Privacy - `inst-return-rows`
 
 ### Copy connection instructions
 
-- [ ] `p7` - **ID**: `cpt-noter-algo-ui-external-agents-copy-instructions`
+- [x] `p7` - **ID**: `cpt-noter-algo-ui-external-agents-copy-instructions`
 
 **Input**: the selected client and one-time token in the open creation view
 
 **Output**: a clipboard result and localized text feedback
 
 **Steps**:
-1. [ ] - `p7` - Resolve the catalogue template for the selected client and substitute the token for this view - `inst-render-client-instructions`
-2. [ ] - `p7` - **TRY** copying that client's instructions and token to the clipboard after warning that other apps can read the clipboard - `inst-try-copy`
-3. [ ] - `p7` - **CATCH** a clipboard failure - `inst-catch-copy`
-   1. [ ] - `p7` - **RETURN** a text error beside the copy control and keep the instructions selectable for retry or manual copy - `inst-return-copy-error`
-4. [ ] - `p7` - **RETURN** a text confirmation that the selected instructions were copied. Disable both copy controls after the first successful clipboard write - `inst-return-copied`
+1. [x] - `p7` - Resolve the catalogue template for the selected client and substitute the token for this view - `inst-render-client-instructions`
+2. [x] - `p7` - **TRY** copying that client's instructions and token to the clipboard after warning that other apps can read the clipboard - `inst-try-copy`
+3. [x] - `p7` - **CATCH** a clipboard failure - `inst-catch-copy`
+   1. [x] - `p7` - **RETURN** a text error beside the copy control and keep the instructions selectable for retry or manual copy - `inst-return-copy-error`
+4. [x] - `p7` - **RETURN** a text confirmation that the selected instructions were copied. Disable both copy controls after the first successful clipboard write - `inst-return-copied`
 
 Both templates tell the user to keep Noter running and use the installed path to the bundled `noter-mcp` binary in external mode. The templates pass the token in the child environment described in the [core FEATURE](../core/core-external-mcp.md). Claude Code keeps the token in its private MCP entry in `~/.claude.json`. Codex keeps it in its own MCP entry in `~/.codex/config.toml` by default. Tell the user to keep the token out of shared project files. Follow the published client configuration syntax. [Claude Code MCP docs](https://code.claude.com/docs/en/mcp), [Codex MCP docs](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
 
@@ -230,20 +230,20 @@ Both templates tell the user to keep Noter running and use the installed path to
 
 ### Grant creation view
 
-- [ ] `p7` - **ID**: `cpt-noter-state-ui-external-agents-creation-view`
+- [x] `p7` - **ID**: `cpt-noter-state-ui-external-agents-creation-view`
 
 **States**: CLOSED, FORM, CREATING, REVEALED
 
 **Initial State**: CLOSED
 
 **Transitions**:
-1. [ ] - `p7` - **FROM** CLOSED **TO** FORM **WHEN** the user chooses **Add Grant…** - `inst-open-creation`
-2. [ ] - `p7` - **FROM** FORM **TO** CREATING **WHEN** the user submits the name and level - `inst-submit-creation`
-3. [ ] - `p7` - **FROM** CREATING **TO** FORM **WHEN** the core refuses creation - `inst-return-to-form`
-4. [ ] - `p7` - **FROM** CREATING **TO** REVEALED **WHEN** the core returns the created grant and the one-time token for the open view - `inst-reveal-created-token`
-5. [ ] - `p7` - **FROM** REVEALED **TO** REVEALED **WHEN** the copy result changes the text feedback - `inst-update-copy-feedback`
-6. [ ] - `p7` - **FROM** FORM, CREATING or REVEALED **TO** CLOSED **WHEN** the view closes or the user leaves the pane - `inst-dismiss-creation`
-7. [ ] - `p7` - **FROM** any state **TO** the same state **WHEN** a dismissed submission completes. Discard its token and refresh confirmed grant metadata when the pane is available - `inst-handle-dismissed-submission`
+1. [x] - `p7` - **FROM** CLOSED **TO** FORM **WHEN** the user chooses **Add Grant…** - `inst-open-creation`
+2. [x] - `p7` - **FROM** FORM **TO** CREATING **WHEN** the user submits the name and level - `inst-submit-creation`
+3. [x] - `p7` - **FROM** CREATING **TO** FORM **WHEN** the core refuses creation - `inst-return-to-form`
+4. [x] - `p7` - **FROM** CREATING **TO** REVEALED **WHEN** the core returns the created grant and the one-time token for the open view - `inst-reveal-created-token`
+5. [x] - `p7` - **FROM** REVEALED **TO** REVEALED **WHEN** the copy result changes the text feedback - `inst-update-copy-feedback`
+6. [x] - `p7` - **FROM** FORM, CREATING or REVEALED **TO** CLOSED **WHEN** the view closes or the user leaves the pane - `inst-dismiss-creation`
+7. [x] - `p7` - **FROM** any state **TO** the same state **WHEN** a dismissed submission completes. Discard its token and refresh confirmed grant metadata when the pane is available - `inst-handle-dismissed-submission`
 
 ### Active grant row
 
@@ -282,7 +282,7 @@ The pane **MUST** use the `external_agents` ID from the `SettingsPane` contract 
 
 ### Reveal and copy the token once
 
-- [ ] `p7` - **ID**: `cpt-noter-dod-ui-external-agents-token`
+- [x] `p7` - **ID**: `cpt-noter-dod-ui-external-agents-token`
 
 The creation view **MUST** show the plaintext token once from the create response. It **MUST** warn about clipboard access before copying and allow one successful copy of token-bearing instructions per creation. The pane **MUST** clear the token and rendered instructions on dismissal. The pane **MUST** keep plaintext out of later reads, persisted UI state, logs and errors. The core persists only the token hash under ADR-0005. The user can keep a saved copy of the plaintext token in their macOS Keychain. Settings keeps plaintext only for the open creation view.
 
