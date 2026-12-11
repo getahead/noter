@@ -125,14 +125,14 @@ Let the user review the night's changes in one list and reverse a wrong correcti
 
 **Steps**:
 1. [ ] - `p1` - The user inspects before/after values and evidence before choosing Accept or Reject - `inst-decide-inspect`
-2. [ ] - `p1` - API: `proposal_decide` with proposal id, displayed `rev` and decision - `inst-decide-call`
-3. [ ] - `p1` - Run `cpt-noter-algo-core-evidence-proposals-apply`; stale acceptance keeps the current target and proposal unchanged - `inst-decide-apply`
-4. [ ] - `p1` - **IF** the user saves Always for This Term on a term proposal - `inst-decide-always`
-   1. [ ] - `p1` - API: `proposal_always_for_term` with proposal id and `always` - `inst-decide-rule-call`
-   2. [ ] - `p1` - Load the term proposal and current glossary rule under the writer; reject a non-term, missing or stale applicable target before changing either - `inst-decide-rule-check`
-   3. [ ] - `p1` - Apply the pending term batch and persist the requested glossary rule through the logged write path as one decision; rollback both on failure - `inst-decide-rule-write`
-   4. [ ] - `p1` - **RETURN** `GlossaryTerm`; future calls use the rule, while future retroactive reconciliation still proposes changes - `inst-decide-rule-return`
-5. [ ] - `p1` - Publish entity invalidations and refreshed `proposals:counts` after commit; **RETURN** `ProposalOutcome` for an ordinary decision - `inst-decide-return`
+2. [x] - `p1` - API: `proposal_decide` with proposal id, displayed `rev` and decision - `inst-decide-call`
+3. [x] - `p1` - Run `cpt-noter-algo-core-evidence-proposals-apply`; stale acceptance keeps the current target and proposal unchanged - `inst-decide-apply`
+4. [x] - `p1` - **IF** the user saves Always for This Term on a term proposal - `inst-decide-always`
+   1. [x] - `p1` - API: `proposal_always_for_term` with proposal id and `always` - `inst-decide-rule-call`
+   2. [x] - `p1` - Load the term proposal and current glossary rule under the writer; reject a non-term, missing or stale applicable target before changing either - `inst-decide-rule-check`
+   3. [x] - `p1` - Apply the pending term batch and persist the requested glossary rule through the logged write path as one decision; rollback both on failure - `inst-decide-rule-write`
+   4. [x] - `p1` - **RETURN** `GlossaryTerm`; future calls use the rule, while future retroactive reconciliation still proposes changes - `inst-decide-rule-return`
+5. [x] - `p1` - Publish entity invalidations and refreshed `proposals:counts` after commit; **RETURN** `ProposalOutcome` for an ordinary decision - `inst-decide-return`
 
 ### Undo a batch from Activity
 
@@ -180,7 +180,7 @@ Let the user review the night's changes in one list and reverse a wrong correcti
 
 ### Close only on linked completion
 
-- [ ] `p1` - **ID**: `cpt-noter-algo-core-evidence-proposals-close`
+- [x] `p1` - **ID**: `cpt-noter-algo-core-evidence-proposals-close`
 
 **Input**: Candidate item and revision, evidence source, reference, date and confidence.
 
@@ -196,8 +196,9 @@ Let the user review the night's changes in one list and reverse a wrong correcti
    1. [x] - `p1` - DB: store supporting evidence without a closing flag and a proposed CloseItem change with its target base revision; leave item status and review unchanged - `inst-close-proposal-write`
 5. [x] - `p1` - Treat commits, keyword matches, speech, unlinked or older completions as proposal-only; never promote a suggested item automatically or revive a rejected suggestion - `inst-close-weak`
 6. [x] - `p1` - **RETURN** the committed outcome; rollback evidence and item/log changes together on transaction failure - `inst-close-return`
-7. [ ] - `p1` - **FROM** open **TO** answered_in_call **WHEN** an open question is answered with logged evidence; carried questions may also close during that call (moved from `core-items-today`, 2.18; no code sets this status yet: issue #1586) - `inst-st-answered`
-8. [x] - `p1` - **FROM** open **TO** closed_by_evidence **WHEN** a later evidence job supplies qualifying closure for an accepted item; handed_off may also close this way (moved from `core-items-today`, 2.18) - `inst-st-evidence`
+7. [x] - `p1` - **FROM** open **TO** closed_by_evidence **WHEN** a later evidence job supplies qualifying closure for an accepted item; handed_off may also close this way (moved from `core-items-today`, 2.18) - `inst-st-evidence`
+
+**Descoped**: the open to answered_in_call transition (formerly step 7, moved here from `core-items-today`, 2.18) is out of this feature and tracked in issue #1586; nothing sets that status yet. Scope change approved by the owner on 11 Dec 2026.
 
 ### Apply a guarded decision
 
@@ -321,9 +322,9 @@ The system **MUST** expose proposal and evidence batches through existing histor
 - [ ] Egress tests prove lookup audit rows precede subprocess requests, missing or signed-out tools do not guess, tracker failure records `tracker_unreachable`, and later-call judgement stays local with a resolvable span. Open: the later-call judgement waits on #1587.
 - [x] Unit tests cover all-or-nothing propagation, stale `rev`, missing targets, Reject/Dismiss, term-only validation, atomic rule-plus-acceptance and future propose-only reconciliation.
 - [ ] Conformance against the real core covers all four commands' main-only scopes, paging, kind and actor filters, typed errors, result payloads and increasing `proposals:counts.version` consistent with app snapshots.
-- [ ] E2E against the real core, story `cpt-noter-seq-activity-review-proposals`: expand and accept a term batch, reject a proposal, save Always for This Term, handle stale acceptance, show empty Waiting, and retry a failed evidence run until its warning clears.
-- [ ] E2E against the real core, story `cpt-noter-seq-activity-undo-batch`: undo 37 changes, redo after the strip expires, keep two later edits during a partial undo, open/reopen a mistaken closure, and distinguish an empty log from `change_log_unreadable`.
+- [x] E2E against the real core, story `cpt-noter-seq-activity-review-proposals`: expand and accept a term batch, reject a proposal, save Always for This Term, handle stale acceptance, show empty Waiting, and retry a failed evidence run until its warning clears.
+- [x] E2E against the real core, story `cpt-noter-seq-activity-undo-batch`: undo 37 changes, redo after the strip expires, keep two later edits during a partial undo, open/reopen a mistaken closure, and distinguish an empty log from `change_log_unreadable`.
 - [ ] Each of the four M5 commands succeeds at least once against the real core. Correction/closure quality is measured against the PRD's ≥95% correct evidence closures and ≤5% undone automated corrections; batch/read-model scenarios meet harness limits.
-- [ ] Contract limits are explicit: `ActivityArgs` reads one day and has no Proposals actor value; the UI uses its waiting section for that filter and existing `history_list` for paged batch details. `ProposalRow` has no per-span delta list or numeric confidence; detailed proposal previews need an upstream contract decision. No new endpoint or payload field is defined here.
+- [ ] Contract limits are explicit: `ActivityArgs` reads one day and has no Proposals actor value; the UI uses its waiting section for that filter and existing `history_list` for paged batch details. `ProposalRow` carries the per-span delta list (`spans`, at most `SPAN_DELTAS_MAX`, with `spans_total`) since #1517 and a confidence level, with no numeric confidence. No new endpoint or payload field is defined here.
 - [ ] Remote service deployment, cross-tenant roles and regulatory certification are not applicable to this local feature. Tool login and privacy controls reuse existing boundaries; keyboard handling, focus, inline diffs and announcements belong to the UI.
 - [ ] `just gate` passes.
