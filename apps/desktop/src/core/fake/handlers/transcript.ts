@@ -4,15 +4,25 @@ import { coreError } from "../fake-core";
 import { callTime } from "../../../i18n/format";
 import * as shared from "./shared";
 
+function emptySnapshot(c: Bindings.CallRow): Bindings.TranscriptSnapshot {
+  return { subscription_id: null, call_id: c.id, live: false, pass: "archive", archive: c.archive, segments: [], hypotheses: [], marks: [], gaps: [], speakers: [], last_seq: 0, audio_available: !c.audio_deleted };
+}
+
 export function transcriptHandlers(fake: Core.FakeCore): Core.Handlers {
   const newId = (prefix: string) => shared.nextId(fake, prefix);
   return {
   // ── Transcript ───────────────────────────────────────────────────────
+  transcript_snapshot: (a, { world }) => {
+    const call = shared.call(world, a.call_id);
+    const snap = world.transcripts.find((t) => t.call_id === a.call_id);
+    if (!snap) return emptySnapshot(call);
+    const live = snap.live && world.app.capture.call_id === a.call_id && shared.live(world.app.capture);
+    return { ...snap, subscription_id: null, live, audio_available: snap.audio_available && !call.audio_deleted };
+  },
   transcript_subscribe: (a, { world, fake, send }) => {
     const snap = world.transcripts.find((t) => t.call_id === a.call_id);
     if (!snap) {
-      const c = shared.call(world, a.call_id);
-      return { subscription_id: null, call_id: c.id, live: false, pass: "archive", archive: c.archive, segments: [], hypotheses: [], marks: [], gaps: [], speakers: [], last_seq: 0, audio_available: !c.audio_deleted };
+      return emptySnapshot(shared.call(world, a.call_id));
     }
     const isLive = snap.live && world.app.capture.call_id === a.call_id && shared.live(world.app.capture);
     // Deleting a call's audio keeps its transcript and ends replay.

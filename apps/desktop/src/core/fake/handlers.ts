@@ -12,6 +12,7 @@ import { libraryHandlers } from "./handlers/library-search-ask-topics";
 import { historyHandlers } from "./handlers/history-undo";
 import { peopleHandlers } from "./handlers/people";
 import { agentsHandlers } from "./handlers/agents";
+import { externalGrantHandlers } from "./handlers/external-grants";
 import { settingsHandlers } from "./handlers/settings-credentials";
 import { performanceHandlers } from "./handlers/performance";
 import { firstRunHandlers } from "./handlers/first-run-permissions";
@@ -32,6 +33,7 @@ export function createDefaultHandlers(fake: FakeCore): Handlers {
     ...peopleHandlers(fake),
     ...agentsHandlers(fake),
     ...settingsHandlers(fake),
+    ...externalGrantHandlers(fake),
     ...performanceHandlers(fake),
     ...firstRunHandlers(fake),
     ...windowsHandlers(fake),

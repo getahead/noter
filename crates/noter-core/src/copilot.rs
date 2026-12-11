@@ -1816,6 +1816,7 @@ mod provenance_tests {
     fn line(id: &str, t0: u32, t1: u32) -> SegmentView {
         SegmentView {
             id: SegmentId::new(id),
+            release_token: None,
             call_id: CallId::new("call_now"),
             channel: AudioChannel::Sys,
             speaker: SpeakerRef {

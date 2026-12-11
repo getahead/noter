@@ -14,7 +14,7 @@
 # Advanced by the owner when a milestone gate passes. The E2E
 # coverage gate counts what milestones.toml lists up to here.
 current = "M4"
-order = ["pre-M0", "M0", "M1", "M2", "M3", "M4", "M5"]
+order = ["pre-M0", "M0", "M1", "M2", "M3", "M4", "M5", "M6"]
 
 [gates.unit]
 # Line coverage of the unit test suites, measured per side, plus the lines a PR adds or changes.

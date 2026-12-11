@@ -35,6 +35,11 @@ design: docs/DESIGN-core.md
 - [4. States (CDSL)](#4-states-cdsl)
   - [Grant lifecycle](#grant-lifecycle)
 - [5. Definitions of Done](#5-definitions-of-done)
+  - [Command access metadata contract](#command-access-metadata-contract)
+  - [External identity contract](#external-identity-contract)
+  - [Settings grant contract](#settings-grant-contract)
+  - [Transcript request and release token contract](#transcript-request-and-release-token-contract)
+  - [Generic tool schema contract](#generic-tool-schema-contract)
   - [Command access levels](#command-access-levels)
   - [Fixed command exclusions](#fixed-command-exclusions)
   - [Verified external caller](#verified-external-caller)
@@ -295,6 +300,70 @@ A failed transaction preserves the previous state. Active grants survive restart
 
 ## 5. Definitions of Done
 
+### Command access metadata contract
+
+- [x] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-contract-access`
+
+Every registry entry declares and exports an external access level. The effective level defaults to `never` when omitted. Registry tests require explicit classification and pin the fixed exclusions.
+
+**Implements**:
+- `cpt-noter-algo-core-external-mcp-authorize`
+
+**Touches**:
+- Command registry and IPC manifest.
+
+### External identity contract
+
+- [x] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-contract-identity`
+
+`Caller::External` carries a stable grant ID. `Actor::External` carries the grant ID and client label. Existing caller and actor wire forms continue to deserialize.
+
+**Implements**:
+- `cpt-noter-flow-core-external-mcp-authenticate`
+- `cpt-noter-flow-core-external-mcp-edit`
+- `cpt-noter-flow-core-external-mcp-delete`
+
+**Touches**:
+- `Caller` and `Actor`.
+
+### Settings grant contract
+
+- [x] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-contract-grants`
+
+The four grant commands are scoped to Settings and classified `never` for external access. List returns active grant metadata, including `rev` and the optional last-use timestamp. Only creation returns the token. Setting the level requires `rev` and returns confirmed metadata. Revocation takes a grant ID and returns an acknowledgement.
+
+**Implements**:
+- `cpt-noter-flow-core-external-mcp-grant`
+- `cpt-noter-flow-core-external-mcp-revoke`
+
+**Touches**:
+- Grant IPC arguments and reply types.
+
+### Transcript request and release token contract
+
+- [x] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-contract-transcript`
+
+`transcript_snapshot` is a read-level command that takes a call ID and returns the existing `TranscriptSnapshot` without requiring a Channel. `SegmentView`, `SplitSegmentArgs` and `FixTermArgs` accept an optional `release_token`.
+
+**Implements**:
+- `cpt-noter-flow-core-external-mcp-read`
+- `cpt-noter-flow-core-external-mcp-edit`
+
+**Touches**:
+- Transcript IPC registry and models.
+
+### Generic tool schema contract
+
+- [x] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-contract-tool-schemas`
+
+Generate JSON schemas from protocol types for `list_commands` and `invoke_command`. Discovery describes command names, argument and result type names, and levels. Invocation takes a command name and a JSON object of arguments. The existing per-run tool schemas stay available.
+
+**Implements**:
+- `cpt-noter-flow-core-external-mcp-discover`
+
+**Touches**:
+- Protocol MCP types and contract exporter.
+
 ### Command access levels
 
 - [ ] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-access-levels`
@@ -404,7 +473,7 @@ The core **MUST** return the existing `TranscriptSnapshot` by call ID through th
 
 ### External Agents pane contract
 
-- [ ] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-pane`
+- [x] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-pane`
 
 The contract **MUST** serialize the External Agents `SettingsPane` as `external_agents` and include it in generated bindings. The External Agents UI feature owns its position after Models & Runtimes, copyable instructions and accessibility behavior.
 
@@ -512,8 +581,8 @@ The delivered feature **MUST** pass the unit, conformance and real-core E2E crit
 
 ## 6. Acceptance Criteria
 
-- [ ] Protocol unit tests enumerate the complete IPC registry, check the exported level of every command, verify the default `never` and enforce every fixed exclusion. Cover destructive side effects during merges, the four transcript edits, and read-level `transcript_snapshot`.
-- [ ] Protocol unit tests check the two generated tool schemas, external caller and actor serialization, the four Settings grant commands and the `external_agents` pane ID. Existing callers, actors and pane IDs still deserialize.
+- [x] Protocol unit tests enumerate the complete IPC registry, check the exported level of every command, verify the default `never` and enforce every fixed exclusion. Cover destructive side effects during merges, the four transcript edits, and read-level `transcript_snapshot`.
+- [x] Protocol unit tests check the two generated tool schemas, external caller and actor serialization, the four Settings grant commands and the `external_agents` pane ID. Existing callers, actors and pane IDs still deserialize.
 - [ ] Core unit and integration tests verify one-time token return, digest-only persistence, active grants after restart, stale level edits, revocation after restart and missing or wrong tokens. Verify open connections lose access on revocation and use the new level after a downgrade. Race revoke and downgrade against dispatch and result release.
 - [ ] Core integration tests exercise the three grant levels against both discovery and exact-name invocation. They cover forbidden commands, malformed arguments, unknown commands, missing records and stale revisions. They verify the same refusal even when the client skips discovery.
 - [ ] Real-core tests try to weaken call sensitivity and source privacy or scope through `capture_set_sensitive` and `source_update` at each grant level. Assert exact-name denials and unchanged call and source policy. Verify `settings_update` cannot change privacy mode at any grant level.

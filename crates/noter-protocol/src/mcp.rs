@@ -13,6 +13,8 @@
 //! is exported from these types into `contracts/mcp-tools.schema.json` and
 //! served by noter-mcp in `tools/list`.
 
+use std::collections::BTreeMap;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -20,6 +22,7 @@ use crate::common::{
     AudioChannel, CallId, CallTypeId, ChunkId, DocumentId, ItemId, Lang, LocalDate, OffsetMs,
     PersonId, SegmentId, TimestampMs, TopicId,
 };
+use crate::ipc::ExternalAccess;
 use crate::skills::CardCandidate;
 
 /// Tool names exactly as the CLIs see them (`mcp__noter__<name>`).
@@ -42,6 +45,28 @@ pub const TOOLS: &[(&str, bool)] = &[
     ("propose_correction", true),
     ("emit_card", true),
 ];
+
+/// Arguments for the external `invoke_command` tool. Typed dispatch validates the object.
+// @cpt-dod:cpt-noter-dod-core-external-mcp-contract-tool-schemas:p1
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InvokeCommandInput {
+    pub command: String,
+    pub args: BTreeMap<String, serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ListCommandsOutput {
+    pub commands: Vec<ExternalCommand>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ExternalCommand {
+    pub name: String,
+    pub args: String,
+    pub result: String,
+    pub access_level: ExternalAccess,
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct McpCallFilter {

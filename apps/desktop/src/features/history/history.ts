@@ -98,7 +98,7 @@ export const undoTarget = (r: ChangeRow): UndoTarget => (r.batch_id && r.batch_s
 
 export const sameTarget = (a: UndoTarget, b: UndoTarget) => JSON.stringify(a) === JSON.stringify(b);
 
-export const actorLabel = (r: ChangeRow): string => (r.actor.type === "you" ? t("history.actor_you") : r.actor.type === "job" ? t("history.actor_job", { name: r.actor.name }) : t("history.actor_model", { runtime: runtimeLabel(r.actor.runtime) }));
+export const actorLabel = (r: ChangeRow): string => (r.actor.type === "you" ? t("history.actor_you") : r.actor.type === "job" ? t("history.actor_job", { name: r.actor.name }) : r.actor.type === "external" ? r.actor.client_label : t("history.actor_model", { runtime: runtimeLabel(r.actor.runtime) }));
 
 const FIELDS = new Set(["title", "call_type", "tags", "review_state", "text", "body", "status", "owner_person_id", "due_date", "topic_id", "current_version_id", "name", "person_id", "speakers", "prompt_md", "repos", "hotkeys", "general", "audio", "privacy", "runtimes", "copilot", "call_screen", "menu_bar", "today", "performance", "maintenance", "evidence", "updates", "setup"]);
 /** A change's field in words (**Review**, **Version**); a field without words is left out, never shown as its column name (#1065). */

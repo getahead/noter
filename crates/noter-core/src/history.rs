@@ -837,6 +837,7 @@ fn markdown_of(scope: &str, rows: &[ChangeRow], local: LocalTime) -> String {
             Actor::You => "You".to_string(),
             Actor::Job { name, .. } => format!("Job {name}"),
             Actor::Model { model, .. } => format!("Model {model}"),
+            Actor::External { client_label, .. } => client_label.clone(),
         };
         out.push_str(&format!(
             "- {} · {who} · {}: {}",

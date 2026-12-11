@@ -190,6 +190,7 @@ async fn archive_install_keeps_speaker_and_term_edits_made_during_the_offline_pa
             &main_window(),
             FixTermArgs {
                 call_id: CallId::new(CALL),
+                release_token: None,
                 segment_id: SegmentId::new(format!("{CALL}_seg_0")),
                 range: TextRange { start: 3, end: 8 },
                 replacement: "concur".into(),
@@ -758,6 +759,7 @@ async fn a_failed_archive_keeps_the_live_transcript_and_sends_the_users_names() 
             &main_window(),
             FixTermArgs {
                 call_id: CallId::new(CALL),
+                release_token: None,
                 segment_id: SegmentId::new(format!("{CALL}_seg_0")),
                 range: TextRange { start: 3, end: 8 },
                 replacement: "concur".into(),
@@ -947,6 +949,7 @@ async fn cpt_noter_seq_call_page_name_speakers_rerun_preserves_archive_edits() {
             &main_window(),
             FixTermArgs {
                 call_id: CallId::new(CALL),
+                release_token: None,
                 segment_id: segment_id.clone(),
                 range: TextRange { start: 3, end: 8 },
                 replacement: "concur".into(),

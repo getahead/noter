@@ -471,6 +471,7 @@ async fn naming_validates_the_call_the_speaker_and_the_line() {
 fn fix(segment: &str, start: u32, end: u32, to: &str, teach: bool) -> FixTermArgs {
     FixTermArgs {
         call_id: CallId::new("call_a"),
+        release_token: None,
         segment_id: SegmentId::new(segment),
         range: TextRange { start, end },
         replacement: to.into(),
@@ -874,6 +875,7 @@ async fn splitting_a_stored_line_keeps_the_citation_and_undo_restores_the_index(
         .unwrap();
     let args = SplitSegmentArgs {
         call_id: CallId::new("call_a"),
+        release_token: None,
         segment_id: SegmentId::new("seg_u"),
         at: 20,
         speaker: SplitSpeaker::New,
@@ -1031,6 +1033,7 @@ async fn splitting_uses_word_times_and_keeps_the_corrected_text_and_speaker_choi
 
     let base = SplitSegmentArgs {
         call_id: call.clone(),
+        release_token: None,
         segment_id: id,
         at: 6,
         speaker: SplitSpeaker::Existing {
@@ -1062,6 +1065,7 @@ async fn splitting_uses_word_times_and_keeps_the_corrected_text_and_speaker_choi
 
     let assignment = SplitSegmentArgs {
         call_id: call,
+        release_token: None,
         segment_id: second.id,
         at: 6 + 1,
         speaker: SplitSpeaker::Person {
@@ -1135,6 +1139,7 @@ async fn splitting_is_post_call_only() {
     seed(&core);
     let args = SplitSegmentArgs {
         call_id: CallId::new("call_a"),
+        release_token: None,
         segment_id: SegmentId::new("seg_1"),
         at: 10,
         speaker: SplitSpeaker::New,

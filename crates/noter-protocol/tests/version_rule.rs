@@ -70,10 +70,15 @@ fn surface_bump(old: Option<&Value>, new: Option<&Value>) -> Bump {
         // @cpt-end:cpt-noter-algo-core-contract-version-rule:p2:inst-if-draft
         // @cpt-begin:cpt-noter-algo-core-contract-version-rule:p2:inst-if-additive
         // @cpt-begin:cpt-noter-state-core-contract-stability:p2:inst-st-additive
-        // A frozen surface may only open to more windows.
+        // A frozen surface may open to more windows or gain external access metadata.
         (Some(o), Some(n)) => {
             let mut widened = o.clone();
             widened["windows"] = n["windows"].clone();
+            if o.get("external_access").is_none() {
+                if let Some(level) = n.get("external_access") {
+                    widened["external_access"] = level.clone();
+                }
+            }
             if widened == *n && windows(n).is_superset(&windows(o)) {
                 // @cpt-begin:cpt-noter-algo-core-contract-version-rule:p2:inst-return-additive-minor
                 return Bump::Minor;
@@ -226,6 +231,14 @@ fn the_rule_asks_minor_for_draft_or_additive_changes_and_major_otherwise() {
     let mut doc_only = same.clone();
     doc_only["commands"][0]["doc"] = json!("reworded");
     assert_eq!(required_bump(&base, &doc_only), Bump::None);
+
+    let mut classified = same.clone();
+    classified["commands"][0]["external_access"] = json!("read");
+    assert_eq!(required_bump(&base, &classified), Bump::Minor);
+
+    let mut reshaped = classified.clone();
+    reshaped["commands"][0]["args"] = json!("CallIdArgs");
+    assert_eq!(required_bump(&base, &reshaped), Bump::Major);
 
     let draft_changed = with(
         json!([

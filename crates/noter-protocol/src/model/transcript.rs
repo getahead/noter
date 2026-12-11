@@ -71,6 +71,11 @@ pub struct SegmentView {
     pub state: SegmentState,
     pub pass: TranscriptPass,
     pub corrections: Vec<TermCorrection>,
+    /// Identifies one view of this segment released to an external client.
+    #[serde(default)]
+    #[specta(optional)]
+    // @cpt-dod:cpt-noter-dod-core-external-mcp-contract-transcript:p1
+    pub release_token: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -146,7 +151,7 @@ pub struct ArchiveRerunArgs {
 /// delivers strictly after `last_seq` (snapshot, then stream; DESIGN 3.3).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct TranscriptSnapshot {
-    /// `null` when the call is not live (nothing will stream).
+    /// `null` on a snapshot-only read or when the call is not live.
     pub subscription_id: Option<SubscriptionId>,
     pub call_id: CallId,
     pub live: bool,
@@ -314,13 +319,17 @@ pub struct SpeakerMutation {
 pub struct SplitSegmentArgs {
     pub call_id: CallId,
     pub segment_id: SegmentId,
-    /// UTF-16 offset of a word start in the stored line.
+    /// UTF-16 offset of a word start in the stored line, or in the released view for external callers.
     pub at: u32,
     pub speaker: SplitSpeaker,
     /// The text being previewed, to reject edits made while the popover is open.
     #[serde(default)]
     #[specta(optional)]
     pub expected_text: Option<String>,
+    /// Identifies the released text used for an external split.
+    #[serde(default)]
+    #[specta(optional)]
+    pub release_token: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -346,6 +355,10 @@ pub struct FixTermArgs {
     pub replacement: String,
     /// Add to the glossary so future decoding is biased (default on).
     pub add_to_glossary: bool,
+    /// Identifies the released text used for an external term fix.
+    #[serde(default)]
+    #[specta(optional)]
+    pub release_token: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]

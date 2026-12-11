@@ -17,7 +17,7 @@ pub(super) fn app_snapshot(core: &Core, ctx: &CommandCtx) -> AppSnapshot {
     snapshot.accounts = core.accounts.view();
     snapshot.window = match ctx.caller {
         Caller::Window { label } => label,
-        Caller::Native { .. } => WindowLabel::Main,
+        Caller::Native { .. } | Caller::External { .. } => WindowLabel::Main,
     };
     // @cpt-end:cpt-noter-flow-core-ipc-host-window-open:p1:inst-app-snapshot
     snapshot

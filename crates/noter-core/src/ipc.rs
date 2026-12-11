@@ -829,7 +829,7 @@ impl CoreApi for Core {
             Caller::Native {
                 surface: NativeSurface::Hotkey,
             } => true,
-            Caller::Native { .. } => false,
+            Caller::Native { .. } | Caller::External { .. } => false,
         };
         Ok(self.show_call(key_if_visible))
         // @cpt-end:cpt-noter-flow-core-native-surfaces-call-window:p1:inst-show-call

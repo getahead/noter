@@ -87,7 +87,7 @@ export type ActivityView = {
 	groups: ActivityGroup[],
 };
 
-export type Actor = { type: "you" } | { type: "job"; job_id: JobId; name: string } | { type: "model"; llm_run_id: LlmRunId; runtime: RuntimeChoice; model: string };
+export type Actor = { type: "you" } | { type: "job"; job_id: JobId; name: string } | { type: "model"; llm_run_id: LlmRunId; runtime: RuntimeChoice; model: string } | { type: "external"; grant_id: ExternalGrantId; client_label: string };
 
 export type ActorFilter = "all" | "you" | "jobs" | "models";
 
@@ -1723,6 +1723,45 @@ export type ExportResult = {
 	files: number,
 };
 
+export type ExternalGrant = {
+	id: ExternalGrantId,
+	client_label: string,
+	access_level: ExternalGrantLevel,
+	rev: Rev,
+	created_at: TimestampMs,
+	last_used_at: TimestampMs | null,
+};
+
+export type ExternalGrantCreateArgs = {
+	client_label: string,
+	access_level: ExternalGrantLevel,
+};
+
+/**  The token appears only in this reply. Avoid printing the reply in diagnostics. */
+export type ExternalGrantCreated = {
+	grant: ExternalGrant,
+	token: string,
+};
+
+/**  Opaque identifier: a core-generated ULID with a type prefix (see `PREFIX`); the UI never parses it. */
+export type ExternalGrantId = string;
+
+export type ExternalGrantIdArgs = {
+	grant_id: ExternalGrantId,
+};
+
+export type ExternalGrantLevel = "read" | "edit" | "delete";
+
+export type ExternalGrantList = {
+	grants: ExternalGrant[],
+};
+
+export type ExternalGrantSetLevelArgs = {
+	grant_id: ExternalGrantId,
+	access_level: ExternalGrantLevel,
+	rev: Rev,
+};
+
 export type ExternalTarget = 
 /**  http(s) only; opened in the default browser. */
 { type: "url"; url: string } | { type: "document"; document_id: DocumentId; chunk_id?: ChunkId | null } | { type: "system_settings"; permission: PermissionKind } | { type: "reveal_in_finder"; path: string };
@@ -1784,6 +1823,8 @@ export type FixTermArgs = {
 	replacement: string,
 	/**  Add to the glossary so future decoding is biased (default on). */
 	add_to_glossary: boolean,
+	/**  Identifies the released text used for an external term fix. */
+	release_token?: string | null,
 };
 
 /**  Whether the Edit menu's **Fix Term…** is enabled: a confirmed-text selection is on screen. */
@@ -3227,6 +3268,8 @@ export type SegmentView = {
 	state: SegmentState,
 	pass: TranscriptPass,
 	corrections: TermCorrection[],
+	/**  Identifies one view of this segment released to an external client. */
+	release_token?: string | null,
 };
 
 export type SelfTestArgs = {
@@ -3300,7 +3343,7 @@ export type Settings = {
 	updates: UpdateSettings,
 };
 
-export type SettingsPane = "general" | "audio_and_transcription" | "models_and_runtimes" | "privacy" | "call_screen_and_menu_bar" | "hotkeys" | "repositories" | "knowledge_sources" | "maintenance" | "performance" | "updates";
+export type SettingsPane = "general" | "audio_and_transcription" | "models_and_runtimes" | "external_agents" | "privacy" | "call_screen_and_menu_bar" | "hotkeys" | "repositories" | "knowledge_sources" | "maintenance" | "performance" | "updates";
 
 /**  One whole section to replace. */
 export type SettingsSection = { section: "general"; value: GeneralSettings } | { section: "audio"; value: AudioSettings } | { section: "privacy"; value: PrivacySettings } | { section: "runtimes"; value: RuntimeSettings } | { section: "copilot"; value: CopilotSettings } | { section: "call_screen"; value: CallScreenSettings } | { section: "menu_bar"; value: MenuBarSettings } | { section: "today"; value: TodaySettings } | { section: "performance"; value: PerformanceSettings } | { section: "maintenance"; value: MaintenanceSettings } | { section: "evidence"; value: EvidenceSettings } | { section: "updates"; value: UpdateSettings };
@@ -3581,11 +3624,13 @@ export type SpeakerView = {
 export type SplitSegmentArgs = {
 	call_id: CallId,
 	segment_id: SegmentId,
-	/**  UTF-16 offset of a word start in the stored line. */
+	/**  UTF-16 offset of a word start in the stored line, or in the released view for external callers. */
 	at: number,
 	speaker: SplitSpeaker,
 	/**  The text being previewed, to reject edits made while the popover is open. */
 	expected_text?: string | null,
+	/**  Identifies the released text used for an external split. */
+	release_token?: string | null,
 };
 
 export type SplitSegmentResult = {
@@ -3919,7 +3964,7 @@ export type TranscriptPass = "live" |
  *  delivers strictly after `last_seq` (snapshot, then stream; DESIGN 3.3).
  */
 export type TranscriptSnapshot = {
-	/**  `null` when the call is not live (nothing will stream). */
+	/**  `null` on a snapshot-only read or when the call is not live. */
 	subscription_id: SubscriptionId | null,
 	call_id: CallId,
 	live: boolean,
@@ -4135,7 +4180,7 @@ export type WriterInfo = {
 // ───────────────────────── contract surface ─────────────────────────
 
 // @cpt-interface:cpt-noter-interface-ui-core-ipc:p1
-export const CONTRACT_VERSION = "2.47";
+export const CONTRACT_VERSION = "2.48";
 
 export type Result<T, E = CoreError> = { status: "ok"; data: T } | { status: "error"; error: E };
 
@@ -4169,6 +4214,7 @@ export const COMMANDS = {
   transcript_split_segment: { group: "transcript", stability: "frozen", windows: ["main"], channel: false },
   transcript_fix_term: { group: "transcript", stability: "frozen", windows: ["call-screen", "main"], channel: false },
   transcript_name_speakers: { group: "transcript", stability: "frozen", windows: ["main"], channel: false },
+  transcript_snapshot: { group: "transcript", stability: "frozen", windows: ["main", "call-screen"], channel: false },
   transcript_span: { group: "transcript", stability: "frozen", windows: ["call-screen", "main"], channel: false },
   audio_play: { group: "transcript", stability: "frozen", windows: ["call-screen", "main"], channel: false },
   audio_stop: { group: "transcript", stability: "frozen", windows: ["call-screen", "main"], channel: false },
@@ -4296,6 +4342,10 @@ export const COMMANDS = {
   account_bind_agents: { group: "settings_and_credentials", stability: "frozen", windows: ["main", "settings", "first-run"], channel: false },
   account_test: { group: "settings_and_credentials", stability: "frozen", windows: ["settings", "first-run", "main"], channel: false },
   account_sign_out: { group: "settings_and_credentials", stability: "frozen", windows: ["settings", "first-run", "main"], channel: false },
+  external_grant_list: { group: "settings_and_credentials", stability: "frozen", windows: ["settings"], channel: false },
+  external_grant_create: { group: "settings_and_credentials", stability: "frozen", windows: ["settings"], channel: false },
+  external_grant_set_level: { group: "settings_and_credentials", stability: "frozen", windows: ["settings"], channel: false },
+  external_grant_revoke: { group: "settings_and_credentials", stability: "frozen", windows: ["settings"], channel: false },
   sources_list: { group: "settings_and_credentials", stability: "frozen", windows: ["settings"], channel: false },
   source_add_folder: { group: "settings_and_credentials", stability: "frozen", windows: ["settings"], channel: false },
   source_add_mcp: { group: "settings_and_credentials", stability: "frozen", windows: ["settings"], channel: false },
@@ -4363,6 +4413,7 @@ export interface CommandArgs {
   transcript_split_segment: SplitSegmentArgs;
   transcript_fix_term: FixTermArgs;
   transcript_name_speakers: NameSpeakersArgs;
+  transcript_snapshot: CallIdArgs;
   transcript_span: SpanArgs;
   audio_play: PlayAudioArgs;
   audio_stop: NoArgs;
@@ -4490,6 +4541,10 @@ export interface CommandArgs {
   account_bind_agents: AccountBindArgs;
   account_test: AccountProviderArgs;
   account_sign_out: SignOutArgs;
+  external_grant_list: NoArgs;
+  external_grant_create: ExternalGrantCreateArgs;
+  external_grant_set_level: ExternalGrantSetLevelArgs;
+  external_grant_revoke: ExternalGrantIdArgs;
   sources_list: NoArgs;
   source_add_folder: SourceAddFolderArgs;
   source_add_mcp: SourceAddMcpArgs;
@@ -4555,6 +4610,7 @@ export interface CommandResults {
   transcript_split_segment: SplitSegmentResult;
   transcript_fix_term: FixTermResult;
   transcript_name_speakers: SpeakerMutation;
+  transcript_snapshot: TranscriptSnapshot;
   transcript_span: SpanPreview;
   audio_play: PlaybackState;
   audio_stop: PlaybackState;
@@ -4682,6 +4738,10 @@ export interface CommandResults {
   account_bind_agents: AccountBindResult;
   account_test: AccountTestResult;
   account_sign_out: AccountsView;
+  external_grant_list: ExternalGrantList;
+  external_grant_create: ExternalGrantCreated;
+  external_grant_set_level: ExternalGrant;
+  external_grant_revoke: Ack;
   sources_list: SourceList;
   source_add_folder: SourceRow;
   source_add_mcp: SourceRow;
@@ -5053,6 +5113,10 @@ export function createCore(transport: Transport) {
      */
     transcriptNameSpeakers: (args: NameSpeakersArgs) => call("transcript_name_speakers", args),
     /**
+     * Whole transcript by call ID, without opening a subscription.
+     */
+    transcriptSnapshot: (args: CallIdArgs) => call("transcript_snapshot", args),
+    /**
      * Segments of an evidence span, for the popover and the span preview.
      */
     transcriptSpan: (args: SpanArgs) => call("transcript_span", args),
@@ -5355,6 +5419,22 @@ export function createCore(transport: Transport) {
      * Sign out in Noter (agents fall back to the API key or pause); optionally in the CLI too.
      */
     accountSignOut: (args: SignOutArgs) => call("account_sign_out", args),
+    /**
+     * List active external grants, with the time of each grant's last audited tool result.
+     */
+    externalGrantList: (args: NoArgs) => call("external_grant_list", args),
+    /**
+     * Create a grant and return its token once.
+     */
+    externalGrantCreate: (args: ExternalGrantCreateArgs) => call("external_grant_create", args),
+    /**
+     * Set a grant's level using its current revision. The token stays valid.
+     */
+    externalGrantSetLevel: (args: ExternalGrantSetLevelArgs) => call("external_grant_set_level", args),
+    /**
+     * Revoke a grant by ID. Revocation is terminal and idempotent.
+     */
+    externalGrantRevoke: (args: ExternalGrantIdArgs) => call("external_grant_revoke", args),
     sourcesList: (args: NoArgs) => call("sources_list", args),
     sourceAddFolder: (args: SourceAddFolderArgs) => call("source_add_folder", args),
     sourceAddMcp: (args: SourceAddMcpArgs) => call("source_add_mcp", args),
