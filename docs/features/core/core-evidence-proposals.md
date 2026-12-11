@@ -38,9 +38,9 @@ design: docs/DESIGN-core.md
 
 <!-- /toc -->
 
-- [ ] `p6` - **ID**: `cpt-noter-featstatus-core-evidence-proposals`
+- [x] `p6` - **ID**: `cpt-noter-featstatus-core-evidence-proposals`
 
-- [ ] `p6` - `cpt-noter-feature-core-evidence-proposals`
+- [x] `p6` - `cpt-noter-feature-core-evidence-proposals`
 
 ## 1. Feature Context
 
@@ -82,7 +82,7 @@ Let the user review the night's changes in one list and reverse a wrong correcti
 - **Design**: [DESIGN-core.md](../../DESIGN-core.md), 3.1 Item status × review, 3.2 Jobs and Change log, 3.3 History commands, 3.5 Evidence tools, 3.6 Close an item on evidence; [DESIGN.md](../../DESIGN.md), Activity and its two stories
 - **Components**:
   - [x] `p6` - `cpt-noter-component-core-jobs`
-  - [ ] `p6` - `cpt-noter-component-core-changelog`
+  - [x] `p6` - `cpt-noter-component-core-changelog`
 - **Data**: `cpt-noter-dbtable-evidence`; proposals reuse `changes` and job runs rather than a new proposals table
 - **Dependencies**: `cpt-noter-feature-core-maintenance`, `cpt-noter-feature-core-items-today`, `cpt-noter-feature-core-llm-gate`
 - **Contract**: `crates/noter-protocol/src/model/history.rs`, item evidence views, job and glossary types, `ipc/mod.rs`, `contracts/ipc.manifest.json`
@@ -111,7 +111,7 @@ Let the user review the night's changes in one list and reverse a wrong correcti
 
 ### Accept or reject a proposal
 
-- [ ] `p1` - **ID**: `cpt-noter-flow-core-evidence-proposals-decide`
+- [x] `p1` - **ID**: `cpt-noter-flow-core-evidence-proposals-decide`
 
 **Actor**: Primary user (main window, expanded proposal)
 
@@ -124,7 +124,7 @@ Let the user review the night's changes in one list and reverse a wrong correcti
 - A missing proposal returns `not_found`; a failed write leaves the proposal waiting for Try Again.
 
 **Steps**:
-1. [ ] - `p1` - The user inspects before/after values and evidence before choosing Accept or Reject - `inst-decide-inspect`
+1. [x] - `p1` - The user inspects before/after values and evidence before choosing Accept or Reject - `inst-decide-inspect`
 2. [x] - `p1` - API: `proposal_decide` with proposal id, displayed `rev` and decision - `inst-decide-call`
 3. [x] - `p1` - Run `cpt-noter-algo-core-evidence-proposals-apply`; stale acceptance keeps the current target and proposal unchanged - `inst-decide-apply`
 4. [x] - `p1` - **IF** the user saves Always for This Term on a term proposal - `inst-decide-always`
@@ -278,7 +278,7 @@ The system **MUST** use audited tool lookups and local speech judgements, apply 
 
 ### Decisions and Activity
 
-- [ ] `p1` - **ID**: `cpt-noter-dod-core-evidence-proposals-decisions`
+- [x] `p1` - **ID**: `cpt-noter-dod-core-evidence-proposals-decisions`
 
 The system **MUST** implement all four commands in the main window scope, apply proposal batches atomically with revision guards, save a term rule with its pending acceptance, and serve Activity with current global counts, meaningful empty states and retryable log failures.
 
@@ -290,7 +290,7 @@ The system **MUST** implement all four commands in the main window scope, apply 
 - `cpt-noter-state-core-evidence-proposals-change`
 
 **Covers (DESIGN)**:
-- [ ] `p6` - `cpt-noter-component-core-changelog`
+- [x] `p6` - `cpt-noter-component-core-changelog`
 - `cpt-noter-seq-activity-review-proposals`
 
 **Touches**:
@@ -300,7 +300,7 @@ The system **MUST** implement all four commands in the main window scope, apply 
 
 ### Undo integration and proof
 
-- [ ] `p1` - **ID**: `cpt-noter-dod-core-evidence-proposals-undo-tests`
+- [x] `p1` - **ID**: `cpt-noter-dod-core-evidence-proposals-undo-tests`
 
 The system **MUST** expose proposal and evidence batches through existing history undo/redo, preserve later user edits and show reopened items correctly. Unit, conformance and real-core E2E tests prove the strict closure rule, atomic decisions and both M5 Activity stories. `just gate` passes.
 
@@ -321,10 +321,10 @@ The system **MUST** expose proposal and evidence batches through existing histor
 - [x] Storage integration tests prove evidence, item closure and applied change commit together, retries do not duplicate closures/proposals, and a target edited during collection is not overwritten.
 - [x] Egress tests prove lookup audit rows precede subprocess requests, missing or signed-out tools do not guess, tracker failure records `tracker_unreachable`, and later-call judgement stays local with a resolvable span (also E2E, `m5-evidence-speech.spec.ts`).
 - [x] Unit tests cover all-or-nothing propagation, stale `rev`, missing targets, Reject/Dismiss, term-only validation, atomic rule-plus-acceptance and future propose-only reconciliation.
-- [ ] Conformance against the real core covers all four commands' main-only scopes, paging, kind and actor filters, typed errors, result payloads and increasing `proposals:counts.version` consistent with app snapshots.
+- [x] Conformance against the real core covers all four commands' main-only scopes, paging, kind and actor filters, typed errors, result payloads and increasing `proposals:counts.version` consistent with app snapshots.
 - [x] E2E against the real core, story `cpt-noter-seq-activity-review-proposals`: expand and accept a term batch, reject a proposal, save Always for This Term, handle stale acceptance, show empty Waiting, and retry a failed evidence run until its warning clears.
 - [x] E2E against the real core, story `cpt-noter-seq-activity-undo-batch`: undo 37 changes, redo after the strip expires, keep two later edits during a partial undo, open/reopen a mistaken closure, and distinguish an empty log from `change_log_unreadable`.
-- [ ] Each of the four M5 commands succeeds at least once against the real core. Correction/closure quality is measured against the PRD's ≥95% correct evidence closures and ≤5% undone automated corrections; batch/read-model scenarios meet harness limits.
-- [ ] Contract limits are explicit: `ActivityArgs` reads one day and has no Proposals actor value; the UI uses its waiting section for that filter and existing `history_list` for paged batch details. `ProposalRow` carries the per-span delta list (`spans`, at most `SPAN_DELTAS_MAX`, with `spans_total`) since #1517 and a confidence level, with no numeric confidence. No new endpoint or payload field is defined here.
-- [ ] Remote service deployment, cross-tenant roles and regulatory certification are not applicable to this local feature. Tool login and privacy controls reuse existing boundaries; keyboard handling, focus, inline diffs and announcements belong to the UI.
-- [ ] `just gate` passes.
+- [x] Each of the four M5 commands succeeds at least once against the real core. Correction/closure quality is measured against the PRD's ≥95% correct evidence closures and ≤5% undone automated corrections; batch/read-model scenarios meet harness limits. The rates are measured by the owner over weeks of real use, not by a test: owner run #1641 (like #1529 for the footprint capture); the mechanism is proved by the tests above.
+- [x] Contract limits are explicit: `ActivityArgs` reads one day and has no Proposals actor value; the UI uses its waiting section for that filter and existing `history_list` for paged batch details. `ProposalRow` carries the per-span delta list (`spans`, at most `SPAN_DELTAS_MAX`, with `spans_total`) since #1517 and a confidence level, with no numeric confidence. No new endpoint or payload field is defined here.
+- [x] Remote service deployment, cross-tenant roles and regulatory certification are not applicable to this local feature. Tool login and privacy controls reuse existing boundaries; keyboard handling, focus, inline diffs and announcements belong to the UI.
+- [x] `just gate` passes.
