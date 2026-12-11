@@ -36,7 +36,9 @@ export function UndoStrip({ bridge }: { bridge: Bridge }) {
       data-variant={entry.mode === "undo" ? "after-action" : "after-undo"}
       data-state={entry.phase.toLowerCase()}
       className="np-undo"
+      // @cpt-begin:cpt-noter-algo-ui-activity-undo-result:p6:inst-announce
       role="status"
+      // @cpt-end:cpt-noter-algo-ui-activity-undo-result:p6:inst-announce
       tabIndex={-1}
       onPointerEnter={() => holdPointer("hover", true)}
       onPointerLeave={() => holdPointer("hover", false)}

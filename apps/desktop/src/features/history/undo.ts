@@ -138,10 +138,15 @@ export function holdPointer(kind: "hover" | "focus", on: boolean) {
   }
 }
 
+// @cpt-begin:cpt-noter-algo-ui-activity-undo-result:p6:inst-full
+// @cpt-begin:cpt-noter-algo-ui-activity-undo-result:p6:inst-partial
+// @cpt-algo:cpt-noter-algo-ui-activity-undo-result:p6
 const done = (r: UndoResult, mode: "undo" | "redo") =>
   r.skipped_edited_later > 0
     ? t(mode === "undo" ? "undo.partial" : "undo.partial_redo", { done: r.undone, total: r.undone + r.skipped_edited_later, kept: r.skipped_edited_later })
     : t(mode === "undo" ? "undo.undone" : "undo.redone", { count: r.undone });
+// @cpt-end:cpt-noter-algo-ui-activity-undo-result:p6:inst-partial
+// @cpt-end:cpt-noter-algo-ui-activity-undo-result:p6:inst-full
 
 // @cpt-flow:cpt-noter-flow-ui-history-undo-reverse:p1
 /** Runs the strip's action on its own target; a second call while the first runs does nothing. */
@@ -179,7 +184,9 @@ export async function runUndo(bridge: Bridge): Promise<void> {
     // @cpt-begin:cpt-noter-state-ui-history-undo-strip:p1:inst-undo
     // @cpt-begin:cpt-noter-state-ui-history-undo-strip:p1:inst-partial
     set({ target: e.target, message: said, what, mode: e.mode === "undo" ? "redo" : "undo", phase: partial ? "PARTIAL" : "SWITCHED", show: partial && keptHandler ? () => keptHandler(kept) : undefined });
+    // @cpt-begin:cpt-noter-algo-ui-activity-undo-result:p6:inst-return
     last = { target: e.target, message: said, what, mode: e.mode === "undo" ? "redo" : "undo", refresh: reread };
+    // @cpt-end:cpt-noter-algo-ui-activity-undo-result:p6:inst-return
     // @cpt-end:cpt-noter-state-ui-history-undo-strip:p1:inst-partial
     // @cpt-end:cpt-noter-state-ui-history-undo-strip:p1:inst-undo
     // @cpt-end:cpt-noter-algo-ui-history-undo-strip:p1:inst-switch
@@ -196,10 +203,14 @@ export async function runUndo(bridge: Bridge): Promise<void> {
     // @cpt-end:cpt-noter-flow-ui-history-undo-reverse:p1:inst-keep
     // @cpt-end:cpt-noter-flow-ui-history-undo-reverse:p1:inst-failed
   }
+  // @cpt-begin:cpt-noter-algo-ui-activity-undo-result:p6:inst-strip
   arm();
+  // @cpt-end:cpt-noter-algo-ui-activity-undo-result:p6:inst-strip
   // @cpt-begin:cpt-noter-flow-ui-history-undo-reverse:p1:inst-refresh
   // @cpt-begin:cpt-noter-flow-ui-history-undo-reverse:p1:inst-finish
+  // @cpt-begin:cpt-noter-algo-ui-activity-undo-result:p6:inst-refresh
   await refresh?.();
+  // @cpt-end:cpt-noter-algo-ui-activity-undo-result:p6:inst-refresh
   // @cpt-end:cpt-noter-flow-ui-history-undo-reverse:p1:inst-finish
   // @cpt-end:cpt-noter-flow-ui-history-undo-reverse:p1:inst-refresh
 }

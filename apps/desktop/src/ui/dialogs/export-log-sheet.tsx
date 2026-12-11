@@ -24,7 +24,9 @@ export function ExportLogSheet({ close, bridge, callId, callTitle, onExported }:
   async function run() {
     setBusy(true);
     // @cpt-begin:cpt-noter-flow-ui-history-undo-export:p1:inst-export
+    // @cpt-begin:cpt-noter-flow-ui-activity-browse:p6:inst-export-command
     const res = await bridge.act("history:export", "history_export", () => bridge.core.historyExport({ scope: callId ? { type: "call", call_id: callId } : { type: period }, format }), { screen: "export-log" });
+    // @cpt-end:cpt-noter-flow-ui-activity-browse:p6:inst-export-command
     // @cpt-end:cpt-noter-flow-ui-history-undo-export:p1:inst-export
     setBusy(false);
     if (res.status === "ok") {

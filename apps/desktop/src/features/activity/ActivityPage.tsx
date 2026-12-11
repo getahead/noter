@@ -36,6 +36,7 @@ const FILTERS: { value: ActivityFilter; label: "history.all" | "activity.proposa
 ];
 
 // @cpt-component:cpt-noter-component-screen-activity:p6
+// @cpt-dod:cpt-noter-dod-ui-activity-proposals:p6
 export function ActivityPage({ filter, setFilter, focusId = null }: { filter: ActivityFilter; setFilter: (f: ActivityFilter) => void; /** A proposal a Today link names: opened and focused once it is in the queue. */ focusId?: string | null }) {
   const bridge = useBridge();
   const prefs = useWindow(bridge, (s) => s.app?.prefs);
@@ -110,8 +111,11 @@ export function ActivityPage({ filter, setFilter, focusId = null }: { filter: Ac
   }, [data, dispatch]);
 
   const loaded = data?.filter === filter;
+  // @cpt-begin:cpt-noter-flow-ui-activity-browse:p6:inst-if-log-error
   const failed = failedFor === filter;
+  // @cpt-end:cpt-noter-flow-ui-activity-browse:p6:inst-if-log-error
   useEffect(() => afterTimer(300, !loaded && !failed, setLate), [loaded, failed]);
+  // @cpt-begin:cpt-noter-flow-ui-activity-browse:p6:inst-sections
   const base = loaded ? sectionsOf(data.view, filter, decisions?.filter === filter ? decisions.rows : []) : { failures: [], proposals: [], changes: [] };
   const withProposals = filter === "all" || filter === "proposals" ? { ...base, proposals: shownProposals(base.proposals, rows, retained) } : base;
   const log = more?.filter === filter ? mergeRows(withProposals.changes, more.rows) : withProposals.changes;
@@ -120,6 +124,7 @@ export function ActivityPage({ filter, setFilter, focusId = null }: { filter: Ac
   const retry = Object.values(held).filter((r) => running.has(r.job_id) && !withProposals.failures.some((f) => f.job_id === r.job_id));
   const sections = filter === "all" || filter === "jobs" ? { ...windowed, failures: [...withProposals.failures, ...retry] } : windowed;
   const state = activityState({ loaded, failed, sections, filtered: filter !== "all" });
+  // @cpt-end:cpt-noter-flow-ui-activity-browse:p6:inst-sections
 
   const reverse = (row: Change, mode: "undo" | "redo") => {
     if (undoWorking()) return;
@@ -174,7 +179,11 @@ export function ActivityPage({ filter, setFilter, focusId = null }: { filter: Ac
     dispatch(row.id, retry ? { t: "retry" } : { t: "apply", op });
     const r = op === "rule" ? await saveRule(bridge, row) : await decide(bridge, row, op);
     if (r.kind === "ok") {
+      // @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-if-success
+      // @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-return
       dispatch(row.id, { t: "done", outcome: r.outcome });
+      // @cpt-end:cpt-noter-flow-ui-activity-decide:p6:inst-return
+      // @cpt-end:cpt-noter-flow-ui-activity-decide:p6:inst-if-success
       if (op !== "dismiss") {
         // @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-outcome
         // the shared strip offers Undo for 10 s and ⌘Z acts on it: the decision's batch, else its own change
@@ -186,13 +195,19 @@ export function ActivityPage({ filter, setFilter, focusId = null }: { filter: Ac
         setRetained((x) => ({ ...x, [row.id]: row }));
         void announce({ kind: "confirmation", text: op === "reject" ? t("activity.announce_rejected") : t("activity.announce_accepted", { count: r.outcome?.applied ?? row.count }), key: row.id });
       }
+      // @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-rule-feedback
       if (op === "rule") setSaved(row.term);
+      // @cpt-end:cpt-noter-flow-ui-activity-decide:p6:inst-rule-feedback
       void load();
+    // @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-if-conflict
     } else if (r.kind === "stale") {
+    // @cpt-end:cpt-noter-flow-ui-activity-decide:p6:inst-if-conflict
       dispatch(row.id, { t: "stale" });
       setCurrent((x) => ({ ...x, [row.id]: null }));
       void readCurrent(bridge, row).then((text) => setCurrent((x) => ({ ...x, [row.id]: text })));
+    // @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-else-failure
     } else dispatch(row.id, { t: "fail" });
+    // @cpt-end:cpt-noter-flow-ui-activity-decide:p6:inst-else-failure
   };
   // @cpt-end:cpt-noter-flow-ui-activity-decide:p6:inst-if-decision
   // @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-rule-preview
@@ -230,11 +245,19 @@ export function ActivityPage({ filter, setFilter, focusId = null }: { filter: Ac
         focus={focusRow === row.id}
         onToggle={() => dispatch(row.id, { t: "toggle" })}
         onDecide={(op) => void run(row, op)}
+        // @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-if-rule
         onRule={() => openRule(row)}
+        // @cpt-end:cpt-noter-flow-ui-activity-decide:p6:inst-if-rule
         onSaveRule={() => void run(row, "rule")}
+        // @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-dismiss
         onDismiss={() => void run(row, "dismiss")}
+        // @cpt-end:cpt-noter-flow-ui-activity-decide:p6:inst-dismiss
+        // @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-failure
         onRetry={() => void run(row, state.op ?? "accept", true)}
+        // @cpt-end:cpt-noter-flow-ui-activity-decide:p6:inst-failure
+        // @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-if-undo
         onUndo={() => undoDecision(row)}
+        // @cpt-end:cpt-noter-flow-ui-activity-decide:p6:inst-if-undo
         onLog={(hadFocus) => {
           // @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-log-outcome
           dispatch(row.id, { t: "log" });
@@ -250,6 +273,7 @@ export function ActivityPage({ filter, setFilter, focusId = null }: { filter: Ac
   // @cpt-begin:cpt-noter-flow-ui-activity-browse:p6:inst-export
   const exportLog = () => sheets.open("export-log", { bridge, onExported: setExported });
   // @cpt-end:cpt-noter-flow-ui-activity-browse:p6:inst-export
+  // @cpt-begin:cpt-noter-flow-ui-activity-browse:p6:inst-return
   if (!prefs) return null;
   return (
     <ActivityView
@@ -274,7 +298,9 @@ export function ActivityPage({ filter, setFilter, focusId = null }: { filter: Ac
       bridge={bridge}
       renderProposal={renderProposal}
       busyTarget={strip?.phase === "WORKING" ? strip.target : null}
+      // @cpt-begin:cpt-noter-flow-ui-activity-browse:p6:inst-filter
       onFilter={(f) => setFilter(f as ActivityFilter)}
+      // @cpt-end:cpt-noter-flow-ui-activity-browse:p6:inst-filter
       onExport={exportLog}
       // @cpt-begin:cpt-noter-flow-ui-activity-browse:p6:inst-log-retry
       onRetry={() => void load()}
@@ -282,6 +308,7 @@ export function ActivityPage({ filter, setFilter, focusId = null }: { filter: Ac
       onReverse={reverse}
     />
   );
+  // @cpt-end:cpt-noter-flow-ui-activity-browse:p6:inst-return
 }
 
 export interface ActivityViewProps {
@@ -323,7 +350,11 @@ export interface ActivityViewProps {
 /** The page's markup for a read state; data and commands stay with `ActivityPage`. */
 export function ActivityView(p: ActivityViewProps) {
   const { state, sections, prefs } = p;
+  // @cpt-begin:cpt-noter-algo-ui-activity-sections:p6:inst-days
+  // @cpt-begin:cpt-noter-algo-ui-activity-sections:p6:inst-day
   const groups = groupByDay(sections.changes, p.now ?? Date.now(), prefs);
+  // @cpt-end:cpt-noter-algo-ui-activity-sections:p6:inst-day
+  // @cpt-end:cpt-noter-algo-ui-activity-sections:p6:inst-days
   const filterName = t(FILTERS.find((f) => f.value === p.filter)!.label).toLowerCase();
   return (
     <section data-component="cpt-noter-component-screen-activity" data-state={state.toLowerCase()} className="pc-hist ac-page" aria-label={t("activity.title")}>
