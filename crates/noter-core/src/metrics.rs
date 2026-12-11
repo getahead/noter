@@ -46,6 +46,7 @@ impl Footprint for NoFootprint {
 }
 
 #[derive(Default)]
+// @cpt-dod:cpt-noter-dod-core-metrics-performance-measure:p1
 pub(crate) struct Metrics {
     /// Lag observations not written yet: a hypothesis never touches the database.
     lags: Mutex<Vec<Row>>,

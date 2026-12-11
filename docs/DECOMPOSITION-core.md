@@ -1701,7 +1701,7 @@ This decomposition breaks `docs/DESIGN-core.md` (v0.6, `cpt-noter-design-core`) 
 
 ### 2.31 Metrics and Performance - LOW
 
-- [ ] `p6` - **ID**: `cpt-noter-feature-core-metrics-performance`
+- [x] `p6` - **ID**: `cpt-noter-feature-core-metrics-performance`
 
 - **Milestone**: M5 · **Lane**: core · **Status**: NOT_STARTED. FEATURE spec: [features/core/core-metrics-performance.md](features/core/core-metrics-performance.md)
 
@@ -1734,7 +1734,7 @@ This decomposition breaks `docs/DESIGN-core.md` (v0.6, `cpt-noter-design-core`) 
 
 - **Design Components**:
 
-  - [ ] `p6` - `cpt-noter-component-core-metrics`
+  - [x] `p6` - `cpt-noter-component-core-metrics`
 
 - **API**:
   - Commands (frozen unless noted in DESIGN-core 3.3): `perf_overview`, `perf_call`, `perf_brief`
