@@ -59,7 +59,14 @@ pub struct InvokeCommandInput {
 /// the tool's MCP output schema has an object root.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct InvokeCommandOutput {
+    #[schemars(schema_with = "any_value")]
     pub result: serde_json::Value,
+}
+
+/// An empty schema object: any JSON value. MCP needs every output property to be an object
+/// schema, and schemars writes `true` for an unconstrained value.
+fn any_value(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::Schema::default()
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

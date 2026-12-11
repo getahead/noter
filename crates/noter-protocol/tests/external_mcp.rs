@@ -319,6 +319,7 @@ fn external_tools_export_two_generic_schemas() {
     assert_eq!(invoke["input"]["required"], json!(["command", "args"]));
     assert_eq!(invoke["output"]["type"], "object");
     assert_eq!(invoke["output"]["required"], json!(["result"]));
+    assert_eq!(invoke["output"]["properties"]["result"], json!({}));
     use noter_protocol::mcp::InvokeCommandOutput;
     round_trip::<InvokeCommandOutput>(json!({"result": {"call_id": "call_1", "segments": []}}));
     use noter_protocol::mcp::InvokeCommandInput;
