@@ -704,3 +704,48 @@ describe("fake core cards", () => {
 });
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+describe("fake external MCP contract", () => {
+  it("isolates grants by world and rejects malformed arguments", async () => {
+    const first = core("settings");
+    await expect(first.invoke("external_grant_create", { client_label: " " })).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(first.invoke("external_grant_create", { client_label: "Editor", access_level: "never" })).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(first.invoke("external_grant_set_level", { grant_id: "missing", access_level: "edit", rev: 1 })).rejects.toMatchObject({ code: "not_found" });
+    await expect(first.invoke("external_grant_revoke", {})).rejects.toMatchObject({ code: "invalid_input" });
+
+    const api = createCore(first);
+    const created = await api.externalGrantCreate({ client_label: " Editor ", access_level: "read" });
+    expect(created).toMatchObject({ status: "ok", data: { grant: { client_label: "Editor", rev: 1 } } });
+    if (created.status !== "ok") return;
+    const { grant } = created.data;
+    const otherWindow = new FakeCore({ window: "settings", world: first.world });
+    cores.push(otherWindow);
+    const otherApi = createCore(otherWindow);
+    expect(await otherApi.externalGrantList({})).toEqual({ status: "ok", data: { grants: [grant] } });
+    expect(await createCore(core("settings")).externalGrantList({})).toEqual({ status: "ok", data: { grants: [] } });
+    expect(await otherApi.externalGrantSetLevel({ grant_id: grant.id, access_level: "edit", rev: grant.rev })).toMatchObject({
+      status: "ok", data: { access_level: "edit", rev: 2 },
+    });
+    expect(await api.externalGrantRevoke({ grant_id: grant.id })).toEqual({ status: "ok", data: {} });
+    expect(await otherApi.externalGrantList({})).toEqual({ status: "ok", data: { grants: [] } });
+  });
+
+  it("reads a live transcript without starting the fake Channel script", async () => {
+    vi.useFakeTimers();
+    const fake = core("main");
+    const api = createCore(fake);
+    const callId = fake.world.app.capture.call_id!;
+    const stored = fake.world.transcripts.find((snapshot) => snapshot.call_id === callId)!;
+    const before = structuredClone(stored.segments);
+    expect(await api.transcriptSnapshot({ call_id: callId })).toMatchObject({
+      status: "ok", data: { subscription_id: null, segments: before },
+    });
+    await vi.runAllTimersAsync();
+    expect(stored.segments).toEqual(before);
+
+    fake.world.transcripts = [];
+    expect(await api.transcriptSnapshot({ call_id: callId })).toMatchObject({
+      status: "ok", data: { subscription_id: null, segments: [] },
+    });
+  });
+});

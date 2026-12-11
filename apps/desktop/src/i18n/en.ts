@@ -751,6 +751,7 @@ export const en = {
   "settings.pane.general": "General",
   "settings.pane.audio_and_transcription": "Audio & Transcription",
   "settings.pane.models_and_runtimes": "Models & Runtimes",
+  "settings.pane.external_agents": "External Agents",
   "settings.pane.privacy": "Privacy",
   "settings.pane.call_screen_and_menu_bar": "Call Screen & Menu Bar",
   "settings.pane.hotkeys": "Hotkeys",

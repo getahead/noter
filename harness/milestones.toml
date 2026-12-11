@@ -150,7 +150,10 @@ stories = [
 
 [M6]
 why = "External agents: access grants and the External Agents pane (ADR-0005)"
-commands = []
+commands = [
+  "external_grant_list", "external_grant_create", "external_grant_set_level", "external_grant_revoke",
+  "transcript_snapshot",
+]
 stories = [
   "cpt-noter-seq-settings-connect-external-agent",
   "cpt-noter-seq-settings-revoke-external-agent",

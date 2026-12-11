@@ -830,6 +830,7 @@ async fn splitting_suggests_a_matching_profile_without_naming_the_speaker() {
             &ctx(),
             SplitSegmentArgs {
                 call_id: CallId::new("call_retained"),
+                release_token: None,
                 segment_id: SegmentId::new("sg_past"),
                 at: 7,
                 speaker: SplitSpeaker::New,

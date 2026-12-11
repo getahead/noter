@@ -820,7 +820,7 @@ impl Core {
         // @cpt-begin:cpt-noter-flow-core-ipc-host-window-open:p1:inst-subscribe
         let window = match ctx.caller {
             Caller::Window { label } => Some(label),
-            Caller::Native { .. } => None,
+            Caller::Native { .. } | Caller::External { .. } => None,
         };
         // @cpt-end:cpt-noter-flow-core-ipc-host-window-open:p1:inst-subscribe
         // @cpt-begin:cpt-noter-flow-core-ipc-host-window-open:p1:inst-run-subscribe
@@ -957,7 +957,7 @@ impl Core {
     ) -> ChangeMeta {
         let surface = match ctx.caller {
             Caller::Native { surface } => Some(surface),
-            Caller::Window { .. } => None,
+            Caller::Window { .. } | Caller::External { .. } => None,
         };
         ChangeMeta {
             actor: Actor::You,

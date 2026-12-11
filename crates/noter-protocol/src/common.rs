@@ -57,6 +57,7 @@ id_type!(SubscriptionId, "sub");
 id_type!(AskThreadId, "ask");
 id_type!(AskTurnId, "turn");
 id_type!(DetectionId, "det");
+id_type!(ExternalGrantId, "grt");
 id_type!(SignInSessionId, "sis");
 id_type!(ContextItemId, "ctx");
 id_type!(GlossaryTermId, "gls");
@@ -280,7 +281,7 @@ pub struct Page<T> {
 }
 
 /// Arguments of a command that needs none.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct NoArgs {}
 
 /// Result of a command that returns nothing but success.

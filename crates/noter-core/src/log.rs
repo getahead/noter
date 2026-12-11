@@ -21,6 +21,7 @@ pub(super) fn log_ui(core: &Core, ctx: &CommandCtx, args: UiLogArgs) -> Result<A
     let window = match ctx.caller {
         Caller::Window { label } => label.as_str(),
         Caller::Native { .. } => "native",
+        Caller::External { .. } => "external",
     };
     let record = serde_json::json!({
         "level": args.level,

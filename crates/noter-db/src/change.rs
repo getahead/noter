@@ -593,6 +593,7 @@ fn actor_column(actor: &Actor) -> String {
         Actor::You => "you".into(),
         Actor::Job { job_id, .. } => format!("job:{job_id}"),
         Actor::Model { llm_run_id, .. } => format!("llm_run:{llm_run_id}"),
+        Actor::External { grant_id, .. } => format!("external:{grant_id}"),
     }
 }
 

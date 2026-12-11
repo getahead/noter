@@ -24,7 +24,7 @@ import { UpdatesPane } from "./UpdatesPane";
 import { INITIAL_WINDOW, listKeyAction, windowKind, windowReduce } from "./window";
 
 const ICONS: Record<SettingsPane, IconName> = {
-  general: "gear", audio_and_transcription: "mic", models_and_runtimes: "agent", privacy: "lock", call_screen_and_menu_bar: "display", hotkeys: "keyboard",
+  general: "gear", audio_and_transcription: "mic", models_and_runtimes: "agent", external_agents: "agent", privacy: "lock", call_screen_and_menu_bar: "display", hotkeys: "keyboard",
   repositories: "branch", knowledge_sources: "books", maintenance: "wand", performance: "gauge", updates: "download",
 };
 

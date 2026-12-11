@@ -391,7 +391,7 @@
       "transcription_language": null,
       "version": 1
     },
-    "contract_version": "2.47",
+    "contract_version": "2.48",
     "copilot": {
       "agents": [
         {
@@ -2132,6 +2132,7 @@
         "lang": "en",
         "lang_p": 0.9300000071525574,
         "pass": "live",
+        "release_token": null,
         "speaker": {
           "label": {
             "person": {
@@ -2167,6 +2168,7 @@
         "lang": "en",
         "lang_p": 0.9300000071525574,
         "pass": "live",
+        "release_token": null,
         "speaker": {
           "label": {
             "person": {
@@ -2202,6 +2204,7 @@
         "lang": "de",
         "lang_p": 0.9300000071525574,
         "pass": "live",
+        "release_token": null,
         "speaker": {
           "label": {
             "person": {
@@ -2237,6 +2240,7 @@
         "lang": "de",
         "lang_p": 0.9300000071525574,
         "pass": "live",
+        "release_token": null,
         "speaker": {
           "label": {
             "person": {
@@ -3180,6 +3184,7 @@
           "lang": "en",
           "lang_p": 0.9300000071525574,
           "pass": "live",
+          "release_token": null,
           "speaker": {
             "label": {
               "person": {
@@ -3225,6 +3230,7 @@
           "lang": "en",
           "lang_p": 0.9300000071525574,
           "pass": "live",
+          "release_token": null,
           "speaker": {
             "label": {
               "person": {
@@ -3253,6 +3259,7 @@
           "lang": "ru",
           "lang_p": 0.9300000071525574,
           "pass": "live",
+          "release_token": null,
           "speaker": {
             "label": {
               "person": {
@@ -3281,6 +3288,7 @@
           "lang": "en",
           "lang_p": 0.9300000071525574,
           "pass": "live",
+          "release_token": null,
           "speaker": {
             "label": {
               "type": "you"
@@ -3302,6 +3310,7 @@
           "lang": "de",
           "lang_p": 0.9300000071525574,
           "pass": "live",
+          "release_token": null,
           "speaker": {
             "label": {
               "n": 3,
@@ -3324,6 +3333,7 @@
           "lang": "ru",
           "lang_p": 0.9300000071525574,
           "pass": "live",
+          "release_token": null,
           "speaker": {
             "label": {
               "person": {
@@ -3352,6 +3362,7 @@
           "lang": "en",
           "lang_p": 0.9300000071525574,
           "pass": "live",
+          "release_token": null,
           "speaker": {
             "label": {
               "person": {
@@ -3380,6 +3391,7 @@
           "lang": "en",
           "lang_p": 0.9300000071525574,
           "pass": "live",
+          "release_token": null,
           "speaker": {
             "label": {
               "person": {
@@ -3408,6 +3420,7 @@
           "lang": "en",
           "lang_p": 0.9300000071525574,
           "pass": "live",
+          "release_token": null,
           "speaker": {
             "label": {
               "type": "you"
@@ -3569,6 +3582,7 @@
           "lang": "ru",
           "lang_p": 0.949999988079071,
           "pass": "archive",
+          "release_token": null,
           "speaker": {
             "label": {
               "person": {
@@ -3597,6 +3611,7 @@
           "lang": "en",
           "lang_p": 0.949999988079071,
           "pass": "archive",
+          "release_token": null,
           "speaker": {
             "label": {
               "type": "you"

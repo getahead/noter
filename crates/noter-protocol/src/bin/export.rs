@@ -305,6 +305,7 @@ fn manifest() -> Value {
             json!({
                 "name": c.name,
                 "group": c.group,
+                "external_access": c.external_access,
                 "stability": c.stability,
                 "windows": c.windows.iter().map(|w| w.as_str()).collect::<Vec<_>>(),
                 "args": ty(c.args),
@@ -347,6 +348,8 @@ fn mcp_schemas() -> Value {
         "pin_item": tool!(PinItemInput, StagedOutput),
         "propose_correction": tool!(ProposeCorrectionInput, StagedOutput),
         "emit_card": tool!(EmitCardInput, StagedOutput),
+        "list_commands": tool!(noter_protocol::NoArgs, ListCommandsOutput),
+        "invoke_command": tool!(InvokeCommandInput, InvokeCommandOutput),
         "$socket": { "request": schema_for!(CoreSocketRequest), "response": schema_for!(CoreSocketResponse) },
     })
 }

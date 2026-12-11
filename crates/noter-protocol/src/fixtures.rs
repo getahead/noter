@@ -248,6 +248,7 @@ fn seg(
     state: SegmentState,
 ) -> SegmentView {
     SegmentView {
+        release_token: None,
         id: SegmentId(format!("seg_live_{n:03}")),
         call_id: CallId(s(LIVE)),
         channel: ch,
@@ -991,6 +992,7 @@ pub fn world() -> FakeWorld {
     let past_seg = |n: u32, speaker_at: usize, t0_s: u32, text: &str, lang: Lang| {
         let spk = &past_speakers[speaker_at];
         SegmentView {
+            release_token: None,
             id: SegmentId(format!("seg_backend_{n:03}")),
             call_id: CallId(s(BACKEND)),
             channel: spk.channel,

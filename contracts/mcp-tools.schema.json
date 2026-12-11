@@ -897,6 +897,99 @@
       "type": "object"
     }
   },
+  "invoke_command": {
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Arguments for the external `invoke_command` tool. Typed dispatch validates the object.",
+      "properties": {
+        "args": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "command": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "args"
+      ],
+      "title": "InvokeCommandInput",
+      "type": "object"
+    },
+    "output": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "What `invoke_command` returns: the invoked command's typed IPC result, inside an object so\nthe tool's MCP output schema has an object root.",
+      "properties": {
+        "result": {}
+      },
+      "required": [
+        "result"
+      ],
+      "title": "InvokeCommandOutput",
+      "type": "object"
+    }
+  },
+  "list_commands": {
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Arguments of a command that needs none.",
+      "title": "NoArgs",
+      "type": "object"
+    },
+    "output": {
+      "$defs": {
+        "ExternalAccess": {
+          "description": "The minimum grant level for external MCP access to a command.",
+          "enum": [
+            "read",
+            "edit",
+            "delete",
+            "never"
+          ],
+          "type": "string"
+        },
+        "ExternalCommand": {
+          "properties": {
+            "access_level": {
+              "$ref": "#/$defs/ExternalAccess"
+            },
+            "args": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "result": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "args",
+            "result",
+            "access_level"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "commands": {
+          "items": {
+            "$ref": "#/$defs/ExternalCommand"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "commands"
+      ],
+      "title": "ListCommandsOutput",
+      "type": "object"
+    }
+  },
   "pin_item": {
     "input": {
       "$defs": {

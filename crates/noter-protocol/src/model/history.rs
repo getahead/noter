@@ -19,6 +19,11 @@ pub enum Actor {
         runtime: RuntimeChoice,
         model: String,
     },
+    // @cpt-dod:cpt-noter-dod-core-external-mcp-contract-identity:p1
+    External {
+        grant_id: ExternalGrantId,
+        client_label: String,
+    },
 }
 
 /// The change machine: `proposed → applied | rejected`, `applied → undone` (undo) and

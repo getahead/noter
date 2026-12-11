@@ -55,7 +55,7 @@ impl CoreApi for Answering {
         self.acked.lock().unwrap().push((
             args.subscription_id.as_str().to_string(),
             args.seq.0,
-            ctx.caller,
+            ctx.caller.clone(),
         ));
         Ok(Ack {})
     }

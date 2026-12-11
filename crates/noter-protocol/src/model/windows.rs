@@ -103,6 +103,8 @@ pub enum SettingsPane {
     General,
     AudioAndTranscription,
     ModelsAndRuntimes,
+    // @cpt-dod:cpt-noter-dod-core-external-mcp-pane:p1
+    ExternalAgents,
     Privacy,
     CallScreenAndMenuBar,
     Hotkeys,

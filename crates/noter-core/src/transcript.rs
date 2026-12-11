@@ -904,6 +904,7 @@ fn segments_query(
         crosstalk.push(serde_json::from_str(&r.get::<_, String>(15)?).unwrap_or_default());
         Ok(SegmentView {
             id: SegmentId::new(r.get::<_, String>(0)?),
+            release_token: None,
             call_id: call_id.clone(),
             channel,
             speaker: SpeakerRef {
@@ -1213,6 +1214,7 @@ fn speaker_label_of(
 fn segment_view(seg: &EngineSegment, id: SegmentId, speaker: SpeakerRef) -> SegmentView {
     SegmentView {
         id,
+        release_token: None,
         call_id: seg.call_id.clone(),
         channel: seg.channel,
         speaker,

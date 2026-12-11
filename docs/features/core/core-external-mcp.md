@@ -35,6 +35,11 @@ design: docs/DESIGN-core.md
 - [4. States (CDSL)](#4-states-cdsl)
   - [Grant lifecycle](#grant-lifecycle)
 - [5. Definitions of Done](#5-definitions-of-done)
+  - [Command access metadata contract](#command-access-metadata-contract)
+  - [External identity contract](#external-identity-contract)
+  - [Settings grant contract](#settings-grant-contract)
+  - [Transcript request and release token contract](#transcript-request-and-release-token-contract)
+  - [Generic tool schema contract](#generic-tool-schema-contract)
   - [Command access levels](#command-access-levels)
   - [Fixed command exclusions](#fixed-command-exclusions)
   - [Verified external caller](#verified-external-caller)
@@ -295,6 +300,70 @@ A failed transaction preserves the previous state. Active grants survive restart
 
 ## 5. Definitions of Done
 
+### Command access metadata contract
+
+- [x] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-contract-access`
+
+Every registry entry declares and exports an external access level. The effective level defaults to `never` when omitted. Registry tests require explicit classification and pin the fixed exclusions.
+
+**Implements**:
+- `cpt-noter-algo-core-external-mcp-authorize`
+
+**Touches**:
+- Command registry and IPC manifest.
+
+### External identity contract
+
+- [x] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-contract-identity`
+
+`Caller::External` carries a stable grant ID. `Actor::External` carries the grant ID and client label. Existing caller and actor wire forms continue to deserialize.
+
+**Implements**:
+- `cpt-noter-flow-core-external-mcp-authenticate`
+- `cpt-noter-flow-core-external-mcp-edit`
+- `cpt-noter-flow-core-external-mcp-delete`
+
+**Touches**:
+- `Caller` and `Actor`.
+
+### Settings grant contract
+
+- [x] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-contract-grants`
+
+The four grant commands are scoped to Settings and classified `never` for external access. List returns active grant metadata, including `rev` and the optional last-use timestamp. Only creation returns the token. Setting the level requires `rev` and returns confirmed metadata. Revocation takes a grant ID and returns an acknowledgement.
+
+**Implements**:
+- `cpt-noter-flow-core-external-mcp-grant`
+- `cpt-noter-flow-core-external-mcp-revoke`
+
+**Touches**:
+- Grant IPC arguments and reply types.
+
+### Transcript request and release token contract
+
+- [x] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-contract-transcript`
+
+`transcript_snapshot` is a read-level command that takes a call ID and returns the existing `TranscriptSnapshot` without requiring a Channel. `SegmentView`, `SplitSegmentArgs` and `FixTermArgs` accept an optional `release_token`.
+
+**Implements**:
+- `cpt-noter-flow-core-external-mcp-read`
+- `cpt-noter-flow-core-external-mcp-edit`
+
+**Touches**:
+- Transcript IPC registry and models.
+
+### Generic tool schema contract
+
+- [x] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-contract-tool-schemas`
+
+Generate JSON schemas from protocol types for `list_commands` and `invoke_command`. Discovery describes command names, argument and result type names, and levels. Invocation takes a command name and a JSON object of arguments. The existing per-run tool schemas stay available.
+
+**Implements**:
+- `cpt-noter-flow-core-external-mcp-discover`
+
+**Touches**:
+- Protocol MCP types and contract exporter.
+
 ### Command access levels
 
 - [ ] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-access-levels`
@@ -313,7 +382,11 @@ The contract **MUST** export an effective `read`, `edit`, `delete` or `never` le
 
 - [ ] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-never-list`
 
-The core **MUST** deny `transcript_subscribe`, `levels_subscribe`, `cards_subscribe`, `ask_start` and `self_test_run`. It **MUST** also deny commands that require a window or OS action, manage grants or credentials, handle account sign-in, or replay changes through `change_undo` or `change_redo`. In M6 every command that can change egress policy **MUST** be `never`. This includes `settings_update`, `capture_set_sensitive`, `source_update` and every other command that can change privacy mode, a call's sensitivity or privacy class, or a source's privacy or scope.
+The core **MUST** deny `transcript_subscribe`, `levels_subscribe`, `cards_subscribe`, `ask_start` and `self_test_run`. It **MUST** also deny commands that require a window or OS action, manage grants or credentials, handle account sign-in, or replay changes through `change_undo` or `change_redo`. In M6 every command that can change egress policy **MUST** be `never`. This includes `settings_update`, `capture_set_sensitive`, `source_update` and every other command that can change privacy mode, a call's sensitivity or privacy class, or a source's privacy or scope. It also includes `agent_update` and `council_set_mode`, which can change where model calls go or turn on model processing for a call type, and `people_merge`, which can carry a biometric opt-in onto another person. Agent writes that choose which agents run, their order, budget or model route are `never`: `agent_create`, `agents_reorder`, `agents_set_shares` and `agent_remove`. `call_update` (council eligibility and source scope), `person_delete` (it erases a voice profile), `repo_remove` and `handoff_set_target` (an outbound destination) are `never`. `archive_rerun` is `never` in M6, because the rerun replaces the speaker rows that source authorization reads.
+
+Some edits stay available with a field rule for `Caller::External`. The core checks the rule before mutation and refuses with `invalid_input` through the gate.
+- `item_edit` refuses a patch that sets `linked_issue` or `is_engineering`, because these fields choose a handoff's project, tool and availability. Text, kind, owner, due date and topic stay editable.
+- `transcript_rename_speaker`, `transcript_name_speakers` and `transcript_split_segment` may assign only a person who is already named on a speaker of the same call. Assigning a new person to the call is refused, because speaker rows set the people that source authorization uses.
 
 A command is eligible only if every argument variant and every deferred job it starts keep their effects inside the core's data folder and pass any release through the egress gate. The core **MUST** classify `storage_move` and any command that can write files outside the data folder, use the clipboard, open a URL or start a process as `never`. Discovery excludes these commands at all grant levels. The core denies exact-name invocation before dispatch, job creation or any other side effect. The process rule covers programs that can act outside the core's trust boundary, such as a shell, a browser, a CLI runtime or an evidence tool. It does not cover Noter's own offline engine (`noter-engine`). That engine has no network access and no networking code (PRD, ADR-0004). It runs only the local work of the core, so a command's normal local follow-up may start it, for example the chunk-vector refresh or the voice suggestion after `transcript_split_segment`.
 
@@ -391,7 +464,7 @@ The core **MUST** return the existing `TranscriptSnapshot` by call ID through th
 
 - [ ] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-tool-schemas`
 
-`noter-protocol` **MUST** define and export schemas for `list_commands` and `invoke_command`. The bridge serves those schemas through `tools/list`. The command registry supplies discovery metadata and typed dispatch validates each actual command's arguments.
+`noter-protocol` **MUST** define and export schemas for `list_commands` and `invoke_command`. `invoke_command` returns the command's typed result inside an object, `{ "result": … }`, so its output schema has an object root as MCP requires. The bridge serves those schemas through `tools/list`. The command registry supplies discovery metadata and typed dispatch validates each actual command's arguments.
 
 **Implements**:
 - `cpt-noter-flow-core-external-mcp-discover`
@@ -404,7 +477,7 @@ The core **MUST** return the existing `TranscriptSnapshot` by call ID through th
 
 ### External Agents pane contract
 
-- [ ] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-pane`
+- [x] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-pane`
 
 The contract **MUST** serialize the External Agents `SettingsPane` as `external_agents` and include it in generated bindings. The External Agents UI feature owns its position after Models & Runtimes, copyable instructions and accessibility behavior.
 
@@ -512,8 +585,8 @@ The delivered feature **MUST** pass the unit, conformance and real-core E2E crit
 
 ## 6. Acceptance Criteria
 
-- [ ] Protocol unit tests enumerate the complete IPC registry, check the exported level of every command, verify the default `never` and enforce every fixed exclusion. Cover destructive side effects during merges, the four transcript edits, and read-level `transcript_snapshot`.
-- [ ] Protocol unit tests check the two generated tool schemas, external caller and actor serialization, the four Settings grant commands and the `external_agents` pane ID. Existing callers, actors and pane IDs still deserialize.
+- [x] Protocol unit tests enumerate the complete IPC registry, check the exported level of every command, verify the default `never` and enforce every fixed exclusion. Cover destructive side effects during merges, the four transcript edits, and read-level `transcript_snapshot`.
+- [x] Protocol unit tests check the two generated tool schemas, external caller and actor serialization, the four Settings grant commands and the `external_agents` pane ID. Existing callers, actors and pane IDs still deserialize.
 - [ ] Core unit and integration tests verify one-time token return, digest-only persistence, active grants after restart, stale level edits, revocation after restart and missing or wrong tokens. Verify open connections lose access on revocation and use the new level after a downgrade. Race revoke and downgrade against dispatch and result release.
 - [ ] Core integration tests exercise the three grant levels against both discovery and exact-name invocation. They cover forbidden commands, malformed arguments, unknown commands, missing records and stale revisions. They verify the same refusal even when the client skips discovery.
 - [ ] Real-core tests try to weaken call sensitivity and source privacy or scope through `capture_set_sensitive` and `source_update` at each grant level. Assert exact-name denials and unchanged call and source policy. Verify `settings_update` cannot change privacy mode at any grant level.
@@ -525,6 +598,8 @@ The delivered feature **MUST** pass the unit, conformance and real-core E2E crit
 - [ ] Gate tests pause a result before release. In one case commit a change to Local only. In separate cases reclassify the affected call or source to block release. Resume delivery and assert that the client receives no protected result. Exercise call sensitivity, call privacy class and source privacy.
 - [ ] Gate tests pause an otherwise cloud-eligible source-derived result before release. Narrow its source scope so that it excludes the result's call context. Keep the source privacy class unchanged. Resume release and verify that no source-derived data reaches the client. Verify the gate also withholds the data when it cannot establish the applicable scope.
 - [ ] A real-core test splits a segment and fixes a term after a length-changing redaction earlier in the same segment, and verifies the stored change lands on the selected text. Tests cover a missing token, a token from an earlier read after the transcript changed, an unmapped segment and a selection that overlaps a placeholder: each is refused before mutation. A contract test proves window callers that omit `release_token` keep today's behaviour.
+- [ ] Real-core tests send `item_edit` with `linked_issue` and with `is_engineering` through an Edit grant and assert `invalid_input` before mutation. A text, owner and due-date edit of the same item commits.
+- [ ] Real-core tests name and split speakers through an Edit grant with a person already named in the call, which commits, and with a person absent from the call, which is refused before mutation.
 - [ ] A real-core test runs `transcript_split_segment` through external stdio with the offline engine stopped, with and without the new-speaker variant. The split commits, the engine starts for the local follow-up, and no other process starts.
 - [ ] Core integration tests confirm pseudonym consistency during a connection and recognized-name restoration before writing. Unknown pseudonyms fail before mutation. Reconnecting clears the map. IDs, revisions and change handles survive redaction.
 - [ ] Core integration tests verify a direct item edit and whole-call deletion with external History actors. Replayable edits can be undone by the user. Whole-call deletions have no undo handle and the change rows retain no deleted record content. Force a disconnect after commit and verify the bridge does not replay the write.
