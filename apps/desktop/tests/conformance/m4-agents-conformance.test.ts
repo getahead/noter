@@ -30,14 +30,11 @@ describe.skipIf(isFake)("agents on the real core (core-agents)", () => {
     await expect(call("call-screen", "agents_get")).rejects.toMatchObject({ code: "window_not_allowed" });
   });
 
-  // #1424: `reasons` lists every current reason beside the single `status`, which is its first.
-  // The core answers an empty list until #1537 fills it; from then on every agent's status is
-  // `reasons[0]`, or ok when the list is empty.
+  // #1424, #1537: `reasons` lists every current reason beside the single `status`, which is its
+  // first; an agent with no reason is ok.
   it("reasons sit beside the status, and the status is the first of them", async () => {
     for (const a of (await get()).agents) {
-      expect(Array.isArray(a.reasons)).toBe(true);
-      if (a.reasons?.length) expect(a.status).toEqual(a.reasons[0]);
-      if (a.status.type === "ok") expect(a.reasons).toEqual([]);
+      expect(a.status).toEqual(a.reasons?.[0] ?? { type: "ok" });
     }
   });
 
