@@ -57,6 +57,13 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "durable archive rerun request",
         sql: include_str!("../migrations/0006_archive_rerun_request.sql"),
     },
+    // @cpt-dbtable:cpt-noter-dbtable-external-mcp-grants:p1
+    Migration {
+        owner: "noter-db",
+        version: 7,
+        name: "external MCP grants",
+        sql: include_str!("../migrations/0007_external_mcp_grants.sql"),
+    },
 ];
 
 const HISTORY: &str = "CREATE TABLE IF NOT EXISTS schema_migrations (

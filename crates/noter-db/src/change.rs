@@ -59,7 +59,7 @@ impl Store {
     /// Write one row with its change row.
     // @cpt-dod:cpt-noter-dod-core-storage-change-log:p1
     pub fn write(&self, mutation: Mutation, meta: ChangeMeta) -> Result<Written, CoreError> {
-        let mut written = self.commit(vec![mutation], meta)?;
+        let mut written = self.commit(vec![mutation], meta, |_| Ok(()))?;
         Ok(written.remove(0))
     }
 
@@ -68,11 +68,21 @@ impl Store {
     pub fn write_batch(
         &self,
         mutations: Vec<Mutation>,
+        meta: ChangeMeta,
+    ) -> Result<Vec<Written>, CoreError> {
+        self.write_batch_checked(mutations, meta, |_| Ok(()))
+    }
+
+    /// Validate mutable prerequisites on the writer before applying any row in the batch.
+    pub fn write_batch_checked(
+        &self,
+        mutations: Vec<Mutation>,
         mut meta: ChangeMeta,
+        check: impl FnOnce(&Transaction<'_>) -> Result<(), CoreError> + Send + 'static,
     ) -> Result<Vec<Written>, CoreError> {
         meta.batch_id
             .get_or_insert_with(|| BatchId::new(format!("bat_{}", ulid::Ulid::generate())));
-        self.commit(mutations, meta)
+        self.commit(mutations, meta, check)
     }
 
     // @cpt-flow:cpt-noter-flow-core-storage-write:p1
@@ -80,6 +90,7 @@ impl Store {
         &self,
         mutations: Vec<Mutation>,
         meta: ChangeMeta,
+        check: impl FnOnce(&Transaction<'_>) -> Result<(), CoreError> + Send + 'static,
     ) -> Result<Vec<Written>, CoreError> {
         // @cpt-begin:cpt-noter-flow-core-storage-write:p1:inst-submit
         let targets: Vec<(&'static str, String)> = mutations
@@ -89,7 +100,7 @@ impl Store {
         let batch_id = meta.batch_id.clone();
         // @cpt-end:cpt-noter-flow-core-storage-write:p1:inst-submit
         // @cpt-begin:cpt-noter-flow-core-storage-write:p1:inst-run-change-tx
-        let result = self.on_writer(move |conn| change_tx(conn, &mutations, &meta));
+        let result = self.on_writer(move |conn| change_tx(conn, &mutations, &meta, check));
         // @cpt-end:cpt-noter-flow-core-storage-write:p1:inst-run-change-tx
         let committed = match result {
             // @cpt-begin:cpt-noter-flow-core-storage-write:p1:inst-if-conflict
@@ -126,12 +137,14 @@ fn change_tx(
     conn: &mut rusqlite::Connection,
     mutations: &[Mutation],
     meta: &ChangeMeta,
+    check: impl FnOnce(&Transaction<'_>) -> Result<(), CoreError>,
 ) -> Result<Vec<Committed>, CoreError> {
     // @cpt-begin:cpt-noter-algo-core-storage-change-tx:p1:inst-begin
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(internal)?;
     // @cpt-end:cpt-noter-algo-core-storage-change-tx:p1:inst-begin
+    check(&tx)?;
     let mut out = Vec::with_capacity(mutations.len());
     for m in mutations {
         let (after, rev, change) = apply_mutation(&tx, m)?;

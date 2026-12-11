@@ -134,6 +134,26 @@ fn resolve(
     }
 }
 
+fn require_call_person(
+    conn: &Connection,
+    call_id: &str,
+    person: &PersonRef,
+) -> Result<(), CoreError> {
+    let PersonRef::Existing { person_id } = person else {
+        return Err(belongs("person"));
+    };
+    let named: bool = db(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM speakers WHERE call_id = ?1 AND person_id = ?2)",
+        [call_id, person_id.as_str()],
+        |r| r.get(0),
+    ))?;
+    if named {
+        Ok(())
+    } else {
+        Err(belongs("person"))
+    }
+}
+
 /// The lines of a speaker on the system channel as `(id, t0, t1)`, in time order.
 fn spans_of(c: &Connection, speaker_id: &str) -> Result<Vec<(String, i64, i64)>, CoreError> {
     let mut stmt = db(c.prepare(
@@ -356,18 +376,30 @@ impl Core {
         // @cpt-begin:cpt-noter-flow-core-speakers-audio-name:p1:inst-name-validate
         let id = call_id.as_str().to_string();
         let now = self.deps.clock.now().0;
-        let plan = self.store().read(move |c| {
+        let external = matches!(ctx.caller, noter_protocol::ipc::Caller::External { .. });
+        let check_names = move |c: &Connection, id: &str, assignments: &[Assignment]| {
+            if external {
+                for person in assignments.iter().filter_map(|a| a.person.as_ref()) {
+                    require_call_person(c, id, person)?;
+                }
+            }
+            Ok(())
+        };
+        let plan = self.store().read(|c| {
             let known: bool = c.query_row(
                 "SELECT EXISTS (SELECT 1 FROM calls WHERE id = ?1)",
                 [&id],
                 |r| r.get(0),
             )?;
             Ok(if known {
-                plan_names(c, &id, &assignments, now)
+                check_names(c, &id, &assignments)
+                    .and_then(|()| plan_names(c, &id, &assignments, now))
             } else {
                 Err(not_found("call"))
             })
         })??;
+        let check =
+            move |tx: &noter_db::rusqlite::Transaction<'_>| check_names(tx, &id, &assignments);
         // @cpt-end:cpt-noter-flow-core-speakers-audio-name:p1:inst-name-validate
         // @cpt-begin:cpt-noter-flow-core-speakers-audio-name:p1:inst-name-correct
         // Every speaker skipped (or already that person): nothing changes, but the answer still
@@ -376,7 +408,8 @@ impl Core {
             let mut meta = self.change_meta(ctx, "Named no speakers".into(), "speaker_name");
             meta.undoable = false;
             let call = call_id.as_str().to_string();
-            let done = self.store().write_with(meta, move |_| {
+            let done = self.store().write_with(meta, move |tx| {
+                check(tx)?;
                 let logged = noter_db::Logged {
                     entity_type: "call",
                     entity_id: call,
@@ -397,7 +430,9 @@ impl Core {
         // Naming writes text rows only: it works the same once the audio is gone.
         // @cpt-begin:cpt-noter-algo-core-speakers-audio-correct:p1:inst-correct-log
         let meta = self.change_meta(ctx, summary.into(), "speaker_name");
-        let written = self.store().write_batch(plan.mutations, meta)?;
+        let written = self
+            .store()
+            .write_batch_checked(plan.mutations, meta, check)?;
         // @cpt-end:cpt-noter-algo-core-speakers-audio-correct:p1:inst-correct-log
         // @cpt-end:cpt-noter-flow-core-speakers-audio-name:p1:inst-name-no-audio
         // @cpt-end:cpt-noter-flow-core-speakers-audio-name:p1:inst-name-correct

@@ -5,6 +5,38 @@ use noter_protocol::model::*;
 use noter_protocol::*;
 
 impl CoreApi for Core {
+    async fn external_grant_list(
+        &self,
+        ctx: &CommandCtx,
+        _args: NoArgs,
+    ) -> Result<ExternalGrantList, CoreError> {
+        self.list_external_grants(ctx)
+    }
+
+    async fn external_grant_create(
+        &self,
+        ctx: &CommandCtx,
+        args: ExternalGrantCreateArgs,
+    ) -> Result<ExternalGrantCreated, CoreError> {
+        self.create_external_grant(ctx, args)
+    }
+
+    async fn external_grant_set_level(
+        &self,
+        ctx: &CommandCtx,
+        args: ExternalGrantSetLevelArgs,
+    ) -> Result<ExternalGrant, CoreError> {
+        self.set_external_grant_level(ctx, args)
+    }
+
+    async fn external_grant_revoke(
+        &self,
+        ctx: &CommandCtx,
+        args: ExternalGrantIdArgs,
+    ) -> Result<Ack, CoreError> {
+        self.revoke_external_grant(ctx, args)
+    }
+
     async fn setup_status(
         &self,
         _ctx: &CommandCtx,

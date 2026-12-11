@@ -19,6 +19,7 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
+mod external;
 #[path = "mcp_tools.rs"]
 mod tools;
 
@@ -29,7 +30,8 @@ use noter_protocol::mcp::*;
 use noter_protocol::model::*;
 use noter_protocol::model::{Actor, ItemKind};
 use noter_protocol::{
-    CallId, CoreError, ErrorCode, EvidenceId, LlmRunId, LocalDate, RuntimeChoice, SegmentId,
+    CallId, CoreError, ErrorCode, EvidenceId, ExternalGrantId, LlmRunId, LocalDate, RuntimeChoice,
+    SegmentId,
 };
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -112,6 +114,7 @@ struct Run {
 
 pub(crate) struct McpRuns {
     runs: Mutex<Vec<Run>>,
+    external: Mutex<HashMap<ExternalGrantId, watch::Sender<()>>>,
     serving: Mutex<Option<PathBuf>>,
     /// `true` when the core shuts down.
     stop: watch::Sender<bool>,
@@ -123,6 +126,7 @@ impl Default for McpRuns {
     fn default() -> Self {
         McpRuns {
             runs: Mutex::default(),
+            external: Mutex::default(),
             serving: Mutex::default(),
             stop: watch::channel(false).0,
             core: Arc::default(),
@@ -382,7 +386,11 @@ impl Core {
 
     /// Ends the socket and every run; called by `shutdown`.
     pub(crate) fn close_mcp(&self) {
-        let _ = self.mcp.stop.send(true);
+        {
+            let mut external = lock(&self.mcp.external);
+            self.mcp.stop.send_replace(true);
+            external.clear();
+        }
         let ids: Vec<String> = lock(&self.mcp.runs)
             .iter()
             .map(|r| r.ctx.llm_run_id.clone())
@@ -1420,16 +1428,18 @@ async fn connection(core: Weak<Core>, stream: UnixStream) {
     let (read, mut write) = stream.into_split();
     let mut read = BufReader::new(read);
     let mut bound: Option<Trusted> = None;
+    let mut external_bound: Option<external::ExternalSession> = None;
     loop {
         let mut line = String::new();
         let mut limited = (&mut read).take(MAX_FRAME + 1);
         let got = limited.read_line(&mut line);
         let ended = async {
-            match bound.as_mut() {
-                Some(t) => {
-                    let _ = t.cancel.wait_for(|c| *c).await;
-                }
-                None => std::future::pending().await,
+            if let Some(session) = external_bound.as_mut() {
+                let _ = session.revoked.changed().await;
+            } else if let Some(t) = bound.as_mut() {
+                let _ = t.cancel.wait_for(|c| *c).await;
+            } else {
+                std::future::pending().await
             }
         };
         // Biased: a run closed before the request was read still gets no answer, never a
@@ -1440,11 +1450,43 @@ async fn connection(core: Weak<Core>, stream: UnixStream) {
             n = got => if !matches!(n, Ok(n) if n > 0 && n as u64 <= MAX_FRAME) { return },
         }
         let Some(core) = core.upgrade() else { return };
-        let mut bytes = to_json(&core.answer(&line, &mut bound).await)
-            .to_string()
-            .into_bytes();
+        let route = serde_json::from_str::<external::SocketRoute>(&line).ok();
+        let external_method = route.as_ref().is_some_and(external::SocketRoute::external);
+        let response = if external_method || external_bound.is_some() {
+            let mixed = bound.is_some()
+                || (external_bound.is_some()
+                    && route.as_ref().is_some_and(|r| r.context.is_some()));
+            let id = route.as_ref().map_or_else(
+                || {
+                    serde_json::from_str::<Value>(&line)
+                        .ok()
+                        .and_then(|v| v["id"].as_u64())
+                        .unwrap_or(0)
+                },
+                |r| r.id,
+            );
+            if mixed {
+                respond(id, Err(external::AUTH_FAILED))
+            } else {
+                core.answer_external(&line, id, &mut external_bound).await
+            }
+        } else {
+            core.answer(&line, &mut bound).await
+        };
+        let mut bytes = to_json(&response).to_string().into_bytes();
         bytes.push(b'\n');
-        if write.write_all(&bytes).await.is_err() {
+        let written = if let Some(session) = external_bound.as_mut() {
+            // @cpt-begin:cpt-noter-flow-core-external-mcp-revoke:p1:inst-revoke-refuse
+            tokio::select! {
+                biased;
+                _ = session.revoked.changed() => return,
+                result = write.write_all(&bytes) => result,
+            }
+            // @cpt-end:cpt-noter-flow-core-external-mcp-revoke:p1:inst-revoke-refuse
+        } else {
+            write.write_all(&bytes).await
+        };
+        if written.is_err() {
             return;
         }
     }
