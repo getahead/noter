@@ -10,6 +10,13 @@ const row = { id: "c1", at: 1, actor: { type: "job", job_id: "j", name: "Reconci
 const stub = (): Bridge => ({ act: (_k: string, _c: string, run: () => unknown) => run(), core: { historyList: vi.fn(async () => ({ status: "ok", data: { rows: [], next_cursor: null } })) } }) as unknown as Bridge;
 
 describe("BatchRow", () => {
+  it("Return on the row expands it like Show 37 changes", async () => {
+    const bridge = stub();
+    const tree = rendered(BatchRow, { bridge, row, prefs, busy: false, tabIndex: 0, onReverse: vi.fn() });
+    (tree.props.onActivate as () => void)();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(bridge.core.historyList).toHaveBeenCalledWith(expect.objectContaining({ batch_id: "bat_1" }));
+  });
   it("offers Show 37 changes, and the button reads the batch's first page", async () => {
     const bridge = stub();
     const props = { bridge, row, prefs, busy: false, tabIndex: 0, onReverse: vi.fn() };
