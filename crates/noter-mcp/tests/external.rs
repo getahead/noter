@@ -304,7 +304,7 @@ async fn cutting_core(revokes: bool) -> CuttingCore {
     }
 }
 
-// @cpt-flow:cpt-noter-flow-core-external-mcp-revoke:p1
+// @cpt-begin:cpt-noter-flow-core-external-mcp-revoke:p1:inst-revoke-refuse
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_request_cut_by_a_revocation_is_refused_as_unauthenticated_and_not_replayed() {
     let core = cutting_core(true).await;
@@ -315,6 +315,7 @@ async fn a_request_cut_by_a_revocation_is_refused_as_unauthenticated_and_not_rep
     assert_eq!(reply["error"]["code"], -32001, "{reply}");
     assert_eq!(core.requests.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
+// @cpt-end:cpt-noter-flow-core-external-mcp-revoke:p1:inst-revoke-refuse
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_request_cut_without_a_revocation_is_not_ready_and_not_replayed() {
