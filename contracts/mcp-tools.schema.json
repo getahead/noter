@@ -920,7 +920,15 @@
     },
     "output": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "title": "AnyValue"
+      "description": "What `invoke_command` returns: the invoked command's typed IPC result, inside an object so\nthe tool's MCP output schema has an object root.",
+      "properties": {
+        "result": true
+      },
+      "required": [
+        "result"
+      ],
+      "title": "InvokeCommandOutput",
+      "type": "object"
     }
   },
   "list_commands": {

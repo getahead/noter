@@ -55,6 +55,13 @@ pub struct InvokeCommandInput {
     pub args: BTreeMap<String, serde_json::Value>,
 }
 
+/// What `invoke_command` returns: the invoked command's typed IPC result, inside an object so
+/// the tool's MCP output schema has an object root.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct InvokeCommandOutput {
+    pub result: serde_json::Value,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ListCommandsOutput {
     pub commands: Vec<ExternalCommand>,

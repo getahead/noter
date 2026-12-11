@@ -349,7 +349,7 @@ fn mcp_schemas() -> Value {
         "propose_correction": tool!(ProposeCorrectionInput, StagedOutput),
         "emit_card": tool!(EmitCardInput, StagedOutput),
         "list_commands": tool!(noter_protocol::NoArgs, ListCommandsOutput),
-        "invoke_command": tool!(InvokeCommandInput, Value),
+        "invoke_command": tool!(InvokeCommandInput, InvokeCommandOutput),
         "$socket": { "request": schema_for!(CoreSocketRequest), "response": schema_for!(CoreSocketResponse) },
     })
 }

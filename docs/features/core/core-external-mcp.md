@@ -386,7 +386,7 @@ The core **MUST** deny `transcript_subscribe`, `levels_subscribe`, `cards_subscr
 
 Some edits stay available with a field rule for `Caller::External`. The core checks the rule before mutation and refuses with `invalid_input` through the gate.
 - `item_edit` refuses a patch that sets `linked_issue` or `is_engineering`, because these fields choose a handoff's project, tool and availability. Text, kind, owner, due date and topic stay editable.
-- `transcript_rename_speaker`, `transcript_name_speakers` and `transcript_split_segment` may assign only a person who is already named on a speaker of the same call, or clear a name. Assigning a new person to the call is refused, because speaker rows set the people that source authorization uses.
+- `transcript_rename_speaker`, `transcript_name_speakers` and `transcript_split_segment` may assign only a person who is already named on a speaker of the same call. Assigning a new person to the call is refused, because speaker rows set the people that source authorization uses.
 
 A command is eligible only if every argument variant and every deferred job it starts keep their effects inside the core's data folder and pass any release through the egress gate. The core **MUST** classify `storage_move` and any command that can write files outside the data folder, use the clipboard, open a URL or start a process as `never`. Discovery excludes these commands at all grant levels. The core denies exact-name invocation before dispatch, job creation or any other side effect. The process rule covers programs that can act outside the core's trust boundary, such as a shell, a browser, a CLI runtime or an evidence tool. It does not cover Noter's own offline engine (`noter-engine`). That engine has no network access and no networking code (PRD, ADR-0004). It runs only the local work of the core, so a command's normal local follow-up may start it, for example the chunk-vector refresh or the voice suggestion after `transcript_split_segment`.
 
@@ -464,7 +464,7 @@ The core **MUST** return the existing `TranscriptSnapshot` by call ID through th
 
 - [ ] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-tool-schemas`
 
-`noter-protocol` **MUST** define and export schemas for `list_commands` and `invoke_command`. The bridge serves those schemas through `tools/list`. The command registry supplies discovery metadata and typed dispatch validates each actual command's arguments.
+`noter-protocol` **MUST** define and export schemas for `list_commands` and `invoke_command`. `invoke_command` returns the command's typed result inside an object, `{ "result": … }`, so its output schema has an object root as MCP requires. The bridge serves those schemas through `tools/list`. The command registry supplies discovery metadata and typed dispatch validates each actual command's arguments.
 
 **Implements**:
 - `cpt-noter-flow-core-external-mcp-discover`
