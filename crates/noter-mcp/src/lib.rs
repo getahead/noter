@@ -251,6 +251,18 @@ const NOT_READY: (i32, &str) = (-32002, "not_ready");
 
 type Connection = (BufReader<OwnedReadHalf>, OwnedWriteHalf);
 
+/// Where external mode finds the core socket: the command-line argument, else the environment
+/// (`NOTER_MCP_SOCKET`), else the default `~/Library/Application Support/Noter/run/core.sock`.
+pub fn external_socket(
+    argument: Option<String>,
+    environment: Option<String>,
+    home: Option<std::ffi::OsString>,
+) -> Option<PathBuf> {
+    argument.or(environment).map(PathBuf::from).or_else(|| {
+        home.map(|home| PathBuf::from(home).join("Library/Application Support/Noter/run/core.sock"))
+    })
+}
+
 /// External mode: serves MCP on `input`/`output` for the grant `token`, forwarding
 /// `list_commands` and `invoke_command` to the core socket at `socket`. The core does not have to
 /// be running when this starts: initialization and `tools/list` answer from the embedded

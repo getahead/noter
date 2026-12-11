@@ -7,16 +7,11 @@ async fn main() {
     // token in `NOTER_MCP_TOKEN`; the socket is the argument, else `NOTER_MCP_SOCKET`, else the
     // default `~/Library/Application Support/Noter/run/core.sock`.
     if std::env::args().nth(1).as_deref() == Some("--external") {
-        let socket = std::env::args()
-            .nth(2)
-            .or_else(|| std::env::var("NOTER_MCP_SOCKET").ok())
-            .map(std::path::PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("HOME").map(|home| {
-                    std::path::PathBuf::from(home)
-                        .join("Library/Application Support/Noter/run/core.sock")
-                })
-            });
+        let socket = noter_mcp::external_socket(
+            std::env::args().nth(2),
+            std::env::var("NOTER_MCP_SOCKET").ok(),
+            std::env::var_os("HOME"),
+        );
         let (Some(socket), Ok(token)) = (socket, std::env::var("NOTER_MCP_TOKEN")) else {
             eprintln!("noter-mcp: missing socket or token");
             std::process::exit(2);
