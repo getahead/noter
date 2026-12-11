@@ -2,11 +2,12 @@
 title: "Technical Design — Noter UI"
 description: "Layouts, reusable components, user paths and UX decisions for every surface of the Noter macOS app, designed from the PRD."
 status: ACCEPTED
-version: "1.1"
+version: "1.2"
 date: "2026-10-17"
 prd: docs/PRD.md
 note: "The PRD is not yet a registered kit artifact, so this design traces to PRD sections by name and uses no PRD IDs."
 history:
+  - "1.2 (11 Dec 2026): adds the External Agents Settings pane and the grant connection and revocation stories for M6."
   - "1.0 (17 Oct 2026): accepted; the clickable prototype is the UI prototype of record (PM-59)."
   - "1.1 (17 Oct 2026): owner decisions of the backend design review, docs/REVIEW-2026-10-17-design-core.md (PM-60 to PM-68): Record is never gated on setup or permissions, Microphone off, System audio silent and Not recording · engine stopped states, Today ranking default, agents switch themselves off at 80 % dismissed, behaviour metrics counted from when they are switched on, post-call analysis during a back-to-back call, headphones marked per output device, retention applied at the next nightly run, live MCP lookups only in Cloud allowed; the test approach and traceability follow the quality-gate harness of ADR-0003."
 ---
@@ -72,6 +73,8 @@ The UI is a thin, honest view of the core. The core owns every record, and each 
 Requirements that significantly influence architecture decisions.
 
 **ADRs**: `cpt-noter-adr-0001-contract-source-of-truth` and `cpt-noter-adr-0002-ipc-conventions` (the contract the core bridge and the generated types follow), `cpt-noter-adr-0003-harness-and-quality-gates` (how the UI is tested and gated). Other architecture decisions are recorded in PRD › Decision log, and UI decisions in section 4.1 of this document.
+
+`cpt-noter-adr-external-mcp-access` defines the Settings grants and the cloud gate for external clients in M6.
 
 The PRD has no requirement IDs, so the first column of each table names the PRD section and item instead.
 
@@ -582,6 +585,7 @@ The screen map shows every surface and the trigger that moves the user between t
 | Screen — Activity | `cpt-noter-component-screen-activity` | Main window | WebView | PRD › Feature specification › 11; PRD › Maintenance jobs, evidence collection and history › History UI | screens-b |
 | Screen — Agents | `cpt-noter-component-screen-agents` | Main window | WebView | PRD › Feature specification › 8. Role council | screens-b |
 | Screen — Settings window | `cpt-noter-component-screen-settings` | Settings window | WebView | PRD › Feature specification › 14, 7 and 10; PRD › Security, privacy and permissions | screens-b |
+| External Agents Settings pane | `cpt-noter-component-ui-external-agents-pane` | Settings window | WebView | PRD › Scope › External agent access | screens-b |
 | Screen — Performance | `cpt-noter-component-screen-performance` | Main window, with Call performance | WebView | PRD › Feature specification › 12 | screens-b |
 
 **Index table B — components.** Row 0 is the inventory of the 26 primitives; rows 1 to 56 are the complex components in the UX order, which is also the entry order.
@@ -3354,7 +3358,8 @@ Settings holds what the user sets once and the fix for anything that fails: keys
 
 ##### Responsibility scope
 
-- Shows 11 panes in a fixed order, with a search field that filters settings by name.
+- Shows 12 panes in a fixed order in M6, with a search field that filters settings by name.
+- Hosts **External Agents** immediately after **Models & Runtimes**. The `external_agents` pane ID adds a variant to the `SettingsPane` contract in `crates/noter-protocol`.
 - Applies each change at once, as macOS settings do; credentials are the exception and are saved in their own sheet, then never shown again (DESIGN 3.3).
 - Shows proof of privacy: the privacy mode with the mode in force, audio retention with **Never store audio**, the Calendar permission, the behaviour-metrics switch, **What left this Mac** with export, and the **Screen Share Test…** (PRD › Security, privacy and permissions › Audit log; PM-34, D96).
 - Lets the user add API keys, and sign in separately with their own Claude account and their own ChatGPT account, then choose the runtime for each task; every agent picks its own runtime in Agents (PM-58).
@@ -3406,7 +3411,7 @@ Settings holds what the user sets once and the fix for anything that fails: keys
 
 | Region | Size and position | Elements | References |
 | --- | --- | --- | --- |
-| ST-R1 Pane list | 200 pt, leading, full height under the window's 40-pt title bar, which shows the selected pane's name with a hairline under it | Search field at the top that filters settings by name; 11 panes with icons, in this order: **General**, **Audio & Transcription**, **Models & Runtimes**, **Privacy**, **Call Screen & Menu Bar**, **Hotkeys**, **Repositories**, **Knowledge Sources**, **Maintenance**, **Performance**, **Updates** | D14 |
+| ST-R1 Pane list | 200 pt, leading, full height under the window's 40-pt title bar, which shows the selected pane's name with a hairline under it | Search filters settings by name. M6 pane order is **General**, **Audio & Transcription**, **Models & Runtimes**, **External Agents**, **Privacy**, **Call Screen & Menu Bar**, **Hotkeys**, **Repositories**, **Knowledge Sources**, **Maintenance**, **Performance**, **Updates**. Each pane has an icon. | D14, `cpt-noter-component-ui-external-agents-pane` |
 | ST-R3 Banner slot | Top of the pane, full pane width | One `cpt-noter-component-ui-inline-banner` for pane-level errors, such as **Keychain is locked** | D35 |
 | ST-R2 Pane | Fills the rest; pane title (Title 3) above a grouped inset form at most 560 pt wide, scrolling | The controls of the selected pane, in the Elements table | UX B.13 |
 
@@ -3582,6 +3587,34 @@ The **Hotkeys** pane:
 | Update ready | Updates | **Version 1.2 installs on next launch** · **Restart Now** | UX B.13 | `cpt-noter-seq-settings-check-privacy` (Other — Install an update) |
 | Storage folder in iCloud or Dropbox | General, **Storage location** | Warning line under the path: **This folder is in iCloud Drive, so your recordings sync off this Mac. Choose a local folder.** | PRD › Feature specification › 14 | `cpt-noter-seq-settings-check-privacy` (Error — Storage folder in iCloud Drive) |
 | No setting matches | ST-R1 | **No settings match “zoom calls”** in place of the pane list | UX B.13 | `cpt-noter-seq-settings-set-hotkeys` (Empty — No setting matches the search) |
+
+#### External Agents Settings pane
+
+- [ ] `p2` - **ID**: `cpt-noter-component-ui-external-agents-pane`
+
+##### Why the External Agents pane exists
+
+The pane lets the user grant and revoke access for a Claude Code or Codex session they start themselves. It shows the permission and privacy policy that apply to each grant. See PRD › Scope › External agent access and [ADR-0005](ADR/0005-external-mcp-access.md).
+
+##### External Agents pane responsibilities
+
+- Show each grant's name, permission level, sensitive-data status, last use, and **Revoke…** control. Show **Never used** until the core reports a last use.
+- Show the current privacy mode and **Sensitive data blocked** in words on each row. Local only blocks external data release. Cloud with redaction applies the core's redaction policy. Cloud allowed permits eligible results. The gate blocks sensitive data at every grant level.
+- Offer **Add Grant…** with a name and a permission level. Default to **Read**. The other choices are **Read and Edit** and **Read, Edit and Delete**. Let the user change a grant's level from its row. Explain that permitted edits and deletions take effect directly.
+- Show the token once after creation. Offer separate copyable connection instructions for Claude Code and Codex. Both tell the user to keep Noter running. Closing the creation view clears the token from UI state. If the user loses it, they revoke the old grant and create a replacement.
+- Confirm revocation in a native alert. Explain that it ends future access and that the client may keep data it already received.
+- Link to **What left this Mac** in Settings › Privacy. The audit entry identifies the external recipient and tool or command. History identifies the external client that made a write.
+- Use the shared message catalogue for all pane strings. Support keyboard navigation and VoiceOver, including text status for copy results. Allow labels to wrap for longer translations.
+
+##### External Agents pane boundaries
+
+The core owns grants, their permission levels, token hashes and last-use metadata. The core applies the cloud gate and records the audit row for every tool result it releases. Claude Code or Codex starts the stdio process, which connects to the core over its existing Unix socket. The pane tells the user how to configure the client and shows the grant state reported by the core.
+
+##### External Agents pane relationships
+
+- `cpt-noter-component-screen-settings` hosts the pane and its deep links.
+- `cpt-noter-component-app-core-bridge` sends the pane's grant commands through the UI-core interface.
+- `cpt-noter-component-screen-dialogs` provides the native revocation alert.
 
 #### Screen — Performance
 
@@ -8977,13 +9010,13 @@ Noter has no toasts; a confirmation appears on the control that was used, where 
 
 ### 3.3 API Contracts
 
-The UI exposes no interface of its own and consumes one: the IPC between its windows and the Rust core. The operation groups below are the reference until the core defines the exact command, event and stream names; this design names groups, not identifiers.
+The UI consumes the IPC between its windows and the Rust core. The operation groups below summarize the interface. The External Agents group names the commands the pane uses.
 
 - [ ] `p1` - **ID**: `cpt-noter-interface-ui-core-ipc`
 
-- **Contracts**: Not applicable yet because no contract artifact exists; a machine-readable contract file is not applicable until the core exists, and the operation groups in this section are the reference until then.
+- **Contracts**: [IPC command manifest](../contracts/ipc.manifest.json).
 - **Technology**: Tauri 2 IPC: commands for actions (request and response), events for low-rate changes, and Channels for ordered streams (PRD › Architecture overview).
-- **Location**: the core bridge, planned under `apps/desktop/src/` with types generated from the core (PM-09); no file exists yet.
+- **Location**: The desktop core bridge uses [bindings generated from the core](../apps/desktop/src/core/bindings.ts) (PM-09).
 
 **Endpoints Overview**:
 
@@ -9001,6 +9034,7 @@ The UI exposes no interface of its own and consumes one: the IPC between its win
 | Command | Agents | Add from a template, edit, enable or disable, reorder, remove, reset a skill, set the council mode per call type, set an agent's runtime choice (API key, the user's own Claude or ChatGPT account, or the local model; PM-58) | unstable |
 | Command | Settings and credentials | Read and write settings; store, replace or remove a key; check that Claude Code or Codex is installed and install it; sign in with the user's own Claude or ChatGPT account through the CLI (start, reuse the CLI's existing sign-in, cancel, check the plan, send a test request), switch agents to it, test it and sign out of it in Noter, optionally also in the CLI (PM-58); add, re-index or remove a source; revoke a token; run a job; map a repository; register and test hotkeys; run the screen share capture test (D96) | unstable |
 | Command | Performance | Read a period, open a call's tick table, export the improvement brief or open it in Claude Code or Codex | unstable |
+| Command | External Agents | `external_grant_list` lists grant metadata. `external_grant_create` creates a named grant at the chosen level and returns its token once. `external_grant_set_level` changes the level. `external_grant_revoke` revokes the grant. `settings_get` reads the current privacy mode. | planned for M6 |
 | Command | First run and permissions | Download, pause or resume models; run the self-test; request a permission; choose the call display | unstable |
 | Command | Windows | Show the call window without making it key and make it key on a second request (PM-40), use the floating panel, collapse or expand it, hide for presenting, show Noter, open in Noter at a span | unstable |
 | Channel | Transcript stream | Hypothesis and confirmed segments, speaker turns, gap rows and mark rows, in order | unstable |
@@ -9019,6 +9053,8 @@ The UI exposes no interface of its own and consumes one: the IPC between its win
 **Reload and replay.** After a window opens, reloads or comes back from a crash, the store asks for a snapshot of what the window shows and then subscribes to the streams (snapshot, then stream), so nothing the core has is lost. After a crash the call window comes back with the same transcript, cards, pins and marks (PM-46).
 
 **Window scoping.** Each window can call only the commands it needs (PM-08). The record prompt can start capture and dismiss itself; the call window cannot delete calls or change credentials; only the Settings window and the first-run wizard can store a key; account sign-in can also start from the agent editor in the main window, which opens the same sign-in sheet there (PM-58).
+
+Grant commands require the Settings window. The core returns current state or a typed error and excludes every grant command and `settings_update` from external discovery and dispatch. The token appears only in the creation response. The Settings list and subsequent reads carry grant metadata.
 
 External APIs are not applicable because the UI exposes no interface to other programs; it talks only to the Noter core, and v1 has no public URL scheme (D17).
 
@@ -9174,6 +9210,8 @@ SLA expectations, circuit breakers and rate limiting toward external systems are
 | `cpt-noter-seq-settings-sign-in-account` | Sign in with your own Claude or ChatGPT account | Settings window | Other: Add the second account; Other: Choose the account for one agent; Other: Claude Code already signed in; Other: Sheet closed while the browser is open; Other: Sign out; Error: Codex not installed; Error: Cancelled in the browser; Error: Sign-in timed out; Error: No paid plan; Error: No connection; Error: The tool’s login failed; Error: The test request failed; Error: Session ended by Claude | No | stories-b |
 | `cpt-noter-seq-settings-check-privacy` | Check what left this Mac | Settings window | Empty: Nothing has left this Mac; Other: Screen share test; Error: Screen Recording not allowed; Error: Capture test failed; Error: Storage folder in iCloud Drive; Other: Install an update | No | stories-b |
 | `cpt-noter-seq-settings-add-knowledge-source` | Add a folder as a knowledge source | Settings window | Error: Sync failed; Error: Sign-in expired; Other: Remove the source | No | stories-b |
+| `cpt-noter-seq-settings-connect-external-agent` | Connect an external agent | Settings window | Creation refused, copy failed, token lost, permission changed | No | stories-b |
+| `cpt-noter-seq-settings-revoke-external-agent` | Revoke an external agent | Settings window | Cancelled, revocation failed | No | stories-b |
 | `cpt-noter-seq-settings-set-hotkeys` | Change a hotkey safely | Settings window | Error: Shortcut used by VoiceOver; Error: Card key used by another app; Error: Shortcut without a modifier; Empty: No setting matches the search | No | stories-b |
 | `cpt-noter-seq-performance-find-bottleneck` | Find the stage that is over budget | Performance | Empty: No calls yet; Empty: Not enough data; Error: Roll-up failed; Empty: No late ticks in a call | No | stories-b |
 | `cpt-noter-seq-performance-export-brief` | Turn a bottleneck into an improvement brief | Performance | Error: Noter repository not mapped; Error: Brief does not open | No | stories-b |
@@ -12224,6 +12262,95 @@ User:
 3. Sees the alert **Remove “Confluence · DEV space”?** with **Its 1,180 indexed pages leave search and answers. Nothing in Confluence changes.**
 4. Clicks **Remove**
 5. Gets the row gone from the table, and no more results or citations from that space
+
+#### Connect an external agent in Settings
+
+**ID**: `cpt-noter-seq-settings-connect-external-agent`
+
+**Use cases**: PRD › Scope › External agent access
+
+**Actors**: Primary user (PRD › Problem, users and jobs to be done)
+
+**Components**: `cpt-noter-component-screen-settings`, `cpt-noter-component-ui-external-agents-pane`
+
+**Description**: The user creates a grant and connects a Claude Code or Codex client they start themselves.
+
+**Preconditions**: Noter is running. The user has Claude Code or Codex available on this Mac.
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant Pane as External Agents
+    participant Core
+    participant Client as Claude Code or Codex
+    User->>Pane: Open External Agents
+    Pane->>Core: Read grants and current privacy mode
+    Core-->>Pane: Grant metadata and privacy mode
+    User->>Pane: Enter name and choose permission
+    Pane->>Core: Create grant
+    alt Core creates the grant
+        Core-->>Pane: Grant metadata and one-time token
+        Pane-->>User: Show token and copyable instructions
+        User->>Client: Configure and start the client
+        Client->>Core: Send a tool request through the stdio bridge
+        Core-->>Client: Release the gated and audited result
+        User->>Pane: Return to check last use
+        Pane->>Core: Refresh grant metadata
+        Core-->>Pane: Current last use
+    else Core refuses creation
+        Core-->>Pane: Typed error
+        Pane-->>User: Show the error with the form still open
+    end
+```
+
+**Other paths**
+
+- If copying fails, the pane shows an error beside the copy control. The user can retry or select and copy the content while the creation view is open.
+- If the user loses the token, they revoke the grant and create a replacement.
+- If the user changes a grant's permission, the pane shows the new level once the core confirms it. If the change fails, the pane keeps the last confirmed level and shows the error.
+
+#### Revoke an external agent in Settings
+
+**ID**: `cpt-noter-seq-settings-revoke-external-agent`
+
+**Use cases**: PRD › Scope › External agent access
+
+**Actors**: Primary user (PRD › Problem, users and jobs to be done)
+
+**Components**: `cpt-noter-component-screen-settings`, `cpt-noter-component-ui-external-agents-pane`, `cpt-noter-component-screen-dialogs`
+
+**Description**: The user withdraws a grant and ends the client's access, including on an open connection.
+
+**Preconditions**: The pane lists an active grant.
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant Pane as External Agents
+    participant Alert as Native alert
+    participant Core
+    participant Client as External client
+    User->>Pane: Choose Revoke for the named grant
+    Pane->>Alert: Ask to confirm revocation
+    alt User confirms
+        Alert-->>Pane: Revoke
+        Pane->>Core: Revoke grant
+        alt Core confirms revocation
+            Core-->>Pane: Revoked
+            Pane-->>User: Remove the active row and announce revocation
+            Client->>Core: Attempt another invocation
+            Core-->>Client: Refuse access
+        else Revocation fails
+            Core-->>Pane: Typed error
+            Pane-->>User: Show the error and retain the row
+        end
+    else User cancels
+        Alert-->>Pane: Cancel
+        Pane-->>User: Return focus to the grant row
+    end
+```
+
+After revocation, past audit entries and History still identify the client. A user who wants to grant access again creates a fresh token.
 
 #### Settings window — Change a hotkey safely
 

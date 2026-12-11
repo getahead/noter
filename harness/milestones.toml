@@ -147,3 +147,11 @@ stories = [
   "cpt-noter-seq-performance-find-bottleneck",
   "cpt-noter-seq-performance-export-brief",
 ]
+
+[M6]
+why = "External agents: access grants and the External Agents pane (ADR-0005)"
+commands = []
+stories = [
+  "cpt-noter-seq-settings-connect-external-agent",
+  "cpt-noter-seq-settings-revoke-external-agent",
+]

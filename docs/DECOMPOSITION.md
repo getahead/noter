@@ -45,22 +45,23 @@ design: docs/DESIGN.md
   - [2.29 Activity, proposals and maintenance — M5 · LOW](#229-activity-proposals-and-maintenance--m5--low)
   - [2.30 Performance — M5 · LOW](#230-performance--m5--low)
   - [2.31 Context chips — v1.x · LOW](#231-context-chips--v1x--low)
+  - [2.32 External Agents (M6, MEDIUM)](#232-external-agents-m6-medium)
 - [3. Feature Dependencies](#3-feature-dependencies)
 
 <!-- /toc -->
 
 ## 1. Overview
 
-This decomposition splits `docs/DESIGN.md` (v1.1, the UI design, `cpt-noter-design-ui`) into 30 features. The core side of the product is decomposed separately in `docs/DECOMPOSITION-core.md` from `docs/DESIGN-core.md`; this file covers only what the UI builds and the native surfaces whose content the UI design owns.
+This decomposition splits `docs/DESIGN.md` (v1.2, the UI design, `cpt-noter-design-ui`) into 32 features. `docs/DECOMPOSITION-core.md` covers the core design. This file covers the desktop UI and the native surfaces whose content the UI design owns.
 
 **Strategy.**
 
 - One feature per screen or surface, plus the cross-cutting foundations every screen needs: the core bridge and window stores, tokens and theming, primitives, accessibility and localisation, the main-window shell and the dialog host.
-- Every component, screen and story of DESIGN.md sits in exactly one feature. `cpt-noter-component-ui-primitives` is the one shared entry: its 26 controls belong to `cpt-noter-feature-ui-primitives`, its foundations (tokens, typography, materials, motion) to `cpt-noter-feature-ui-tokens-theming`, and its keyboard, VoiceOver and localisation rules to `cpt-noter-feature-ui-accessibility-l10n`.
+- Each UI deliverable has a feature owner. The primitives features share `cpt-noter-component-ui-primitives` across controls, visual foundations and accessibility. The Settings feature owns the window and the External Agents feature adds its M6 pane.
 - Each feature carries the milestone that delivers it. The milestone follows `harness/milestones.toml`, which places every IPC command and every story; where it differs from PRD › Roadmap and milestones › Parallel UI and core work, milestones.toml wins and the difference is listed below.
 - The UI is built against the fake core first (`apps/desktop/src/core/fake`), and each feature switches to the real core when its milestone's commands are delivered. Commands placed in a later milestone than the feature are marked with that milestone.
-- FEATURE specs exist for every feature, M0 to M5 (30 files in `docs/features/ui/`); the M2 to M5 specs are revisited before their milestone starts.
-- Status: every feature is **NOT_STARTED**; no checkbox is ticked.
+- `docs/features/ui/` contains 31 FEATURE specs, including the v1.x context chips spec. The M6 spec is planned.
+- A feature's checkbox tracks its implementation status. The overall checkbox stays open until every feature is complete.
 
 **Milestones.**
 
@@ -72,8 +73,11 @@ This decomposition splits `docs/DESIGN.md` (v1.1, the UI design, `cpt-noter-desi
 | M3 | `cpt-noter-feature-ui-library-search-topics`, `cpt-noter-feature-ui-ask`, `cpt-noter-feature-ui-people`, `cpt-noter-feature-ui-accounts` (completed), `cpt-noter-feature-ui-privacy-sources` | written |
 | M4 | `cpt-noter-feature-ui-copilot`, `cpt-noter-feature-ui-agents` | written |
 | M5 | `cpt-noter-feature-ui-activity`, `cpt-noter-feature-ui-performance` | written |
+| M6 External agents (planned) | `cpt-noter-feature-ui-external-agents` | planned |
+| v1.x | `cpt-noter-feature-ui-copilot-context` | written |
+| Total | 32 features | 31 written and 1 planned |
 
-**Coverage of DESIGN.md.** 77 of 77 components and screens (2 shells, 2 app-layer entries, 16 screens, the primitives inventory and 56 complex components), 49 of 49 stories, 10 of 10 principles and 14 of 14 constraints are assigned; `cpt-noter-interface-ui-core-ipc` and `cpt-noter-tech-ui-stack` sit in `cpt-noter-feature-ui-core-bridge`, and `cpt-noter-topology-ui-windows` is shared by the main-window shell and the call window (one row each). All 172 commands of `contracts/ipc.manifest.json` appear in a feature's API list. The UI owns no tables: the tables of `docs/DESIGN-core.md` appear under **Data** only as what each feature reads through the core; `docs/DECOMPOSITION-core.md` owns them.
+**Coverage of DESIGN.md.** Feature entries trace to 79 components and screens, 53 stories, 10 principles and 14 constraints. The core bridge owns `cpt-noter-interface-ui-core-ipc` and `cpt-noter-tech-ui-stack`. External Agents uses the bridge for grant commands. The main-window shell and call window share `cpt-noter-topology-ui-windows`. UI features access data through the core. `docs/DECOMPOSITION-core.md` assigns ownership of the tables.
 
 **Reuse of the clickable prototype.** `docs/prototype/clickable/` is the UI prototype of record (PM-59). Each entry names the prototype modules it reuses and how:
 
@@ -1232,6 +1236,7 @@ Every state in a screen's or component's States table must match a prototype sta
 
   - `cpt-noter-seq-call-screen-name-speaker`
   - `cpt-noter-seq-call-page-name-speakers`
+  - `cpt-noter-seq-call-page-split-line`
 
 - **Data**:
 
@@ -1510,6 +1515,7 @@ Every state in a screen's or component's States table must match a prototype sta
   - `cpt-noter-seq-people-prepare-one-on-one`
   - `cpt-noter-seq-people-name-unnamed-speaker`
   - `cpt-noter-seq-dialogs-set-up-voice-profile`
+  - `cpt-noter-seq-people-find-voice-in-past-calls`
 
 - **Data**:
 
@@ -1886,6 +1892,54 @@ Every state in a screen's or component's States table must match a prototype sta
 - **API** (contract commands, `contracts/ipc.manifest.json`):
   - `context_chip_set` (draft; refused as `feature_disabled` by 2.27)
 
+### 2.32 External Agents (M6, MEDIUM)
+
+- [ ] `p7` - **ID**: `cpt-noter-feature-ui-external-agents`
+
+- **Purpose**: Give users a single place to control which external Claude Code and Codex clients can access Noter and what each can do.
+
+- **Milestone**: M6 External agents. **Lane**: UI. **Spec**: [`docs/features/ui/external-agents.md`](features/ui/external-agents.md). **Status**: NOT_STARTED.
+
+- **Depends On**: `cpt-noter-feature-ui-settings`, `cpt-noter-feature-ui-core-bridge`, `cpt-noter-feature-ui-dialogs-host`, `cpt-noter-feature-core-external-mcp`
+
+- **Scope**:
+  - Add the External Agents pane after Models & Runtimes in Settings.
+  - List grants and show their access level, privacy mode, sensitive-data status and last use. Default new grants to Read.
+  - Create a grant and show its token once with copyable connection instructions for each client.
+  - Change a grant's level and confirm revocation through the native alert. Link to the Privacy audit.
+
+- **Out of scope**:
+  - The core feature owns the bridge, grant storage, command authorization, result gate, audit writes and change attribution.
+  - The external client starts the stdio process.
+
+- **Requirements Covered**:
+  - PRD › Scope › External agent access
+  - PRD › Security, privacy and permissions
+
+- **Design Principles Covered**: None of its own.
+
+- **Design Constraints Covered**: None of its own.
+
+- **Domain Model Entities**:
+  - External access grant
+
+- **Design Components**:
+  - [ ] `p7` - `cpt-noter-component-ui-external-agents-pane`
+  - `cpt-noter-component-screen-settings` hosts the pane. Entry 2.7 owns the Settings window.
+
+- **API**:
+  - `cpt-noter-interface-ui-core-ipc` supplies the planned M6 grant commands `external_grant_list`, `external_grant_create`, `external_grant_set_level` and `external_grant_revoke`.
+  - `settings_get` (M0) supplies the current privacy mode.
+
+- **Sequences**:
+  - `cpt-noter-seq-settings-connect-external-agent`
+  - `cpt-noter-seq-settings-revoke-external-agent`
+
+- **Data**:
+  - The pane reads grant metadata from `cpt-noter-dbtable-external-mcp-grants` through the core.
+
+- **Prototype reuse**: Reuse the Settings shell and shared controls.
+
 ## 3. Feature Dependencies
 
 ```text
@@ -1913,6 +1967,8 @@ M3  library-calls + items → library-search-topics;  shell + live-transcript �
     settings + dialogs-host → privacy-sources
 M4  call-window + items + menu-bar → copilot;  accounts + copilot → agents
 M5  history-undo + settings + items → activity;  shell + handoff + settings → performance
+M6  settings + core-bridge + dialogs-host + cpt-noter-feature-core-external-mcp
+    → cpt-noter-feature-ui-external-agents
 ```
 
 **Dependency Rationale**:
@@ -1925,5 +1981,6 @@ M5  history-undo + settings + items → activity;  shell + handoff + settings �
 - `cpt-noter-feature-ui-dialogs-host` requires the main-window shell: sheets attach under its toolbar, and the delete alerts return focus into its pages.
 - `cpt-noter-feature-ui-library-calls` and `cpt-noter-feature-ui-call-page-frame` both require the dialog host (delete) and the live transcript (language tags; stored transcript).
 - `cpt-noter-feature-ui-notifications` requires the Call page frame (the permission banner) and Settings (the notifications-off line).
+- External Agents uses the Settings shell and the native alert host. The core bridge carries its grant commands to the external MCP feature.
 - The core bridge and tokens are independent foundations and can be built in parallel; first run, the call window and the main-window pages can be built in parallel once the foundations exist.
 - Later features plug into the shells and panes built earlier; no earlier feature depends on a later one.

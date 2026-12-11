@@ -2,7 +2,7 @@
 title: "Technical Design — Noter Core (backend)"
 description: "The Rust core, the Swift engine sidecar, noter-mcp and the contracts between them and the UI, designed so that the UI and the core can be built in parallel from day one."
 status: PROPOSED
-version: "0.5"
+version: "0.6"
 date: "2026-10-17"
 prd: docs/PRD.md
 ui_design: docs/DESIGN.md
@@ -78,7 +78,9 @@ The core is one process with one writer. It owns every record, runs the call lif
 
 Requirements that significantly influence architecture decisions.
 
-**ADRs**: `cpt-noter-adr-0001-contract-source-of-truth`, `cpt-noter-adr-0002-ipc-conventions`, `cpt-noter-adr-0003-harness-and-quality-gates`, `cpt-noter-adr-0004-no-app-group-unsandboxed-engine`. Earlier architecture decisions are rows of PRD › Decision log; this design builds on them and does not repeat them.
+**ADRs**: `cpt-noter-adr-0001-contract-source-of-truth`, `cpt-noter-adr-0002-ipc-conventions`, `cpt-noter-adr-0003-harness-and-quality-gates`, `cpt-noter-adr-0004-no-app-group-unsandboxed-engine`, `cpt-noter-adr-external-mcp-access`. Earlier architecture decisions are in the PRD decision log.
+
+PRD › External agent access adds a client-started MCP path in M6 (External agents). The client launches a separate stdio binary that forwards eligible commands to the running core over the existing local socket. The core stays the sole writer and gates every external tool result. See `cpt-noter-component-core-external-mcp`.
 
 The PRD has no requirement IDs, so the first column names the PRD section, as in `docs/DESIGN.md`.
 
@@ -208,9 +210,23 @@ The core is the only process that writes the database, and every write that a us
 
 - [ ] `p1` - **ID**: `cpt-noter-principle-core-egress-gate`
 
-Every request that carries user text off the Mac goes through one egress gate in the core, which applies the privacy mode and the sensitive flag, redacts, writes the audit row and only then lets the adapter send. Adapters have no other way to reach the network. Tool results noter-mcp returns to a run on a cloud runtime pass the same gate: noter-mcp runs only on this Mac, never opens a network port, and its socket handler is part of the gate (owner decision O2). Every CLI run is locked down so that it can reach only its provider host. Audio and voice profiles have no path to the gate at all.
+Every request that carries user text off the Mac goes through one egress gate in the core. The gate checks privacy mode and sensitivity, applies redaction and commits an audit row before release. Model adapters reach the network only through the gate. Tool results for Noter-started cloud runs pass the same gate. Owner decision O2 keeps their noter-mcp child local and restricts each CLI run to its provider host. Every tool result for an external MCP client also passes the full cloud gate, even though its socket is local. Audio, voice profiles and secrets stay outside the release path.
 
-**ADRs**: PRD › Security, privacy and permissions.
+**ADRs**: PRD › Security, privacy and permissions, `cpt-noter-adr-external-mcp-access`.
+
+#### Gate session for an external grant
+
+- [ ] `p1` - **ID**: `cpt-noter-principle-core-external-mcp-gate`
+
+The core opens a session in the shared result gate for each authenticated socket connection and binds it to the verified grant. This session is independent of model runs. The core checks the current grant and privacy policy before dispatch and again before release. It resolves sensitivity for every affected call or source, including data returned through derived records without a call ID. The gate applies the current privacy mode, sensitivity and redaction rules. It refuses release if it cannot verify policy or commit the audit row.
+
+The gate commits one `audit_log` row before releasing each result, including discovery results and safe typed refusals. An external `tool_result` row records the external client as destination, the stable grant ID and the command or tool name. Model-run and runtime fields are empty. If a connection fails after a write commits, the client can check current state before retrying.
+
+#### Redaction for external reads and writes
+
+- [ ] `p1` - **ID**: `cpt-noter-principle-core-external-mcp-redaction`
+
+The gate keeps a redaction map for the life of the connection. Before applying a write, the core uses that map to restore known name pseudonyms in eligible input fields. Record IDs and revisions stay intact. The core rejects unresolved pseudonyms in fields that require restoration. Disconnect or revocation discards the map. A new connection learns its pseudonyms through fresh reads.
 
 #### Degrade, never block capture
 
@@ -314,6 +330,48 @@ Platform, data residency and licensing constraints come from the PRD; this desig
 
 **Source**: ADR-0001.
 
+#### External command access levels
+
+- [ ] `p1` - **ID**: `cpt-noter-constraint-core-external-mcp-access-levels`
+
+Each `CommandSpec` declares an external access level in the registry and exports it in the contract manifest. The levels are `read`, `edit`, `delete` and `never`. Unclassified commands default to `never`. Classification follows a command's effects, including indirect deletion during a merge. Discovery and dispatch use the same registry. A contract test covers all entries, the default and the fixed exclusions.
+
+#### Commands unavailable to external clients
+
+- [ ] `p1` - **ID**: `cpt-noter-constraint-core-external-mcp-never-list`
+
+The core excludes all five Channel commands from external access. These are `transcript_subscribe`, `levels_subscribe`, `cards_subscribe`, `ask_start` and `self_test_run`. It also excludes commands that require a window or an OS action and commands that manage grants, credentials, API keys, account sign-in or privacy settings. The exclusions include `settings_update`, `change_undo` and `change_redo`. They apply at every grant level, including invocation by exact name.
+
+#### External caller identity
+
+- [ ] `p1` - **ID**: `cpt-noter-constraint-core-external-mcp-caller`
+
+The core constructs `Caller::External` from the verified grant and passes its identity through `CommandCtx`. The external dispatch scope checks the current grant and the registry level before calling a command. The core derives that identity from authentication on the socket. Window and native callers keep their existing scope rules.
+
+#### External change actor
+
+- [ ] `p1` - **ID**: `cpt-noter-constraint-core-external-mcp-actor`
+
+Every external write uses the core's normal mutation path and records `Actor::External` with the stable grant ID and client label in the change log. The stored label remains readable after revocation. Commands retain their existing revision and `change_id` contracts. The user can undo replayable edits from History. Deleting a whole call remains irreversible and records no deleted content in the change row.
+
+#### Whole-transcript snapshot for external readers
+
+- [ ] `p1` - **ID**: `cpt-noter-constraint-core-external-mcp-transcript-snapshot`
+
+The read-level `transcript_snapshot` command takes a call ID and returns a `TranscriptSnapshot` through normal request and response dispatch. The core reuses existing snapshot assembly. The command creates no Channel or subscription and does not start the engine.
+
+#### Transcript mutations available in M6
+
+- [ ] `p1` - **ID**: `cpt-noter-constraint-core-external-mcp-transcript-edits`
+
+External clients with edit access can call `transcript_rename_speaker`, `transcript_name_speakers`, `transcript_split_segment` and `transcript_fix_term`. M6 defers free-text replacement of a segment.
+
+#### External MCP tool schema source
+
+- [ ] `p1` - **ID**: `cpt-noter-constraint-core-external-mcp-tool-schemas`
+
+`noter-protocol` defines the generic discovery and invocation tool types. The contract exporter generates JSON Schemas for those tool types. Discovery describes eligible commands from the registry. Invocation takes a command name and JSON arguments. The core validates those arguments against the command's Rust types through `dispatch_json`.
+
 ## 3. Technical Architecture
 
 ### 3.1 Domain Model
@@ -343,6 +401,7 @@ Platform, data residency and licensing constraints come from the PRD; this desig
 | Job run | One run of a maintenance or pipeline job | [model/jobs.rs](../crates/noter-protocol/src/model/jobs.rs) `JobRunRow`; tables `jobs`, `job_runs` |
 | Metric | Stage timings and roll-ups | [model/performance.rs](../crates/noter-protocol/src/model/performance.rs); tables `metrics`, `metric_rollups` |
 | Audit entry | One thing that left the Mac | [model/settings.rs](../crates/noter-protocol/src/model/settings.rs) `AuditEntry`; table `audit_log` |
+| External MCP access grant | One client's revocable authorization, identified by a stable grant ID | `cpt-noter-dbtable-external-mcp-grants` |
 | Settings | Typed settings per pane, with a revision | [model/settings.rs](../crates/noter-protocol/src/model/settings.rs) `Settings`, `SettingsSection`; table `settings` |
 | Setup | First-run steps, models, permissions, self-test; never a start gate (owner decision O1) | [model/setup.rs](../crates/noter-protocol/src/model/setup.rs) `SetupStatus` |
 | Error | The one error type and its closed list of codes | [error.rs](../crates/noter-protocol/src/error.rs) `CoreError`, `ErrorCode` |
@@ -471,6 +530,9 @@ flowchart LR
     jobs["Jobs and evidence (noter-jobs)"]
     storage["Storage (noter-db)"]
     mcpsrv["noter-mcp"]
+    extclient["External Claude Code or Codex"]
+    extmcp["External MCP binary"]
+    extscope["Core grant authorization and dispatch"]
     engine["Engine sidecar"]
     proto["noter-protocol"]
     host --> session & items & retrieval & settings & creds & handoff & copilot
@@ -485,6 +547,10 @@ flowchart LR
     router --> mcpsrv
     mcpsrv -->|"Unix socket"| retrieval & items
     mcpsrv -->|"cloud runs: redact, audit"| privacy
+    extclient <-->|"MCP stdio"| extmcp
+    extmcp <-->|"Unix socket"| extscope
+    settings -->|"manage grants"| extscope
+    extscope -->|"every result"| privacy
     jobs --> items & knowledge & retrieval & changelog & privacy
     knowledge --> privacy
     session --> native
@@ -1014,17 +1080,39 @@ Agents must look things up in the library themselves without ever holding a data
 
 ##### Responsibility scope
 
-A small Rust binary started by Claude Code or Codex as a stdio child for one run, from the Noter-written `run/mcp/<run_id>.json`. Runs only locally and is never exposed to the network: it never opens a TCP port and talks to the core only over the Unix socket with the per-run token (owner decision O2). Serves the tools of `cpt-noter-interface-mcp-tools` over MCP stdio and forwards each call as JSON-RPC over the socket. The core answers from retrieval and the items store, applying the run's privacy context (a cloud run never receives sensitive sources or calls). Because the socket handler runs inside the core's trust boundary, it is part of the egress gate: for a run on a cloud runtime, every tool result is redacted with the run's map and pseudonyms and gets an `audit_log` row before it is returned. Write tools only stage proposals or pins; `emit_card` delivers a validated card.
+Claude Code or Codex starts this small Rust binary as a stdio child of a Noter-started run using `run/mcp/<run_id>.json`. It serves `cpt-noter-interface-mcp-tools` over MCP stdio and forwards calls over the local Unix socket with the per-run token. The core revokes the token when the run ends. The core gates every result for cloud runs using the run's privacy context and redaction map. It commits an `audit_log` row before releasing the result. Write tools stage proposals or pins. `emit_card` delivers a validated card.
 
 ##### Responsibility boundaries
 
-No database, no network port, no state between calls.
+The binary has no database, TCP port or state between calls. Owner decision O2 covers this per-run path. `cpt-noter-component-core-external-mcp` uses the same socket with its own grant authentication and command scope.
 
 ##### Related components (by ID)
 
 - `cpt-noter-component-core-retrieval`, `cpt-noter-component-core-items` — answer its calls
 - `cpt-noter-component-core-llm-router` — configures it per run
 - `cpt-noter-component-core-privacy` — redacts and audits its results for cloud runs
+
+#### External MCP bridge
+
+- [ ] `p1` - **ID**: `cpt-noter-component-core-external-mcp`
+
+##### Why the external MCP bridge exists
+
+External Claude Code and Codex sessions need a local way to call the running core under permissions the user controls.
+
+##### External bridge responsibilities
+
+The client starts a separate Rust binary over MCP stdio. The binary forwards discovery and invocation over `run/core.sock` (mode 0600) with the long-lived grant token the user creates in Settings. Noter must be running. The core authenticates the grant and dispatches eligible commands directly as reads, edits or deletes. The shared gate controls every result. Revoking the grant in Settings cuts off open connections and future requests.
+
+##### External bridge boundaries
+
+The binary has no database dependency, network crate or TCP listener. The core owns authorization, privacy, audit and all database writes. Per-run tools and staged proposals belong to `cpt-noter-component-core-mcp`.
+
+##### External bridge dependencies
+
+- `cpt-noter-component-core-privacy` applies the cloud gate to every result.
+- `cpt-noter-component-core-changelog` records external writes and supports user undo for replayable changes.
+- `cpt-noter-interface-external-mcp-tools` defines discovery, invocation and errors.
 
 #### Engine sidecar
 
@@ -1048,7 +1136,7 @@ No network, no database, no knowledge of people or items. It reads and writes on
 
 ### 3.3 API Contracts
 
-Four contracts, all defined in `crates/noter-protocol`. The first is the one the UI-first plan depends on and is described in full below; the others are listed at the level of their operations, with the schemas generated into `contracts/`.
+`crates/noter-protocol` defines the contracts. The UI-first plan depends on the IPC contract. The other contracts describe their operations and generate schemas into `contracts/`.
 
 #### UI ↔ core IPC
 
@@ -1075,7 +1163,7 @@ Four contracts, all defined in `crates/noter-protocol`. The first is the one the
 | Names and shapes | JSON `snake_case`; tagged unions use `"type"`; window labels are kebab-case (`call-screen`); IDs are opaque prefixed strings; times are epoch ms (`TimestampMs`) or call-relative ms (`OffsetMs`); dates `YYYY-MM-DD`; a language is `"en"`, `"ru"`, `"de"` or `{ "code": "fr" }` for any other (`Lang::Other`) |
 | Text | Transcript, document and model text are plain strings; `*_md` fields are Markdown without raw HTML |
 | Window scope | Each command lists the windows allowed to call it; the core refuses others with `window_not_allowed`. Tauri capabilities and `AppManifest::commands` are generated from the same list; Tauri's own denial reaches the UI as `window_not_allowed`, and arguments that do not parse as `invalid_input` |
-| Caller | `CommandCtx.caller` is `Caller::Window { label }` for a WebView or `Caller::Native { surface: menu · menu_bar · hotkey · notification }`; native callers skip the scope check and are recorded as the actor surface |
+| Caller | `CommandCtx.caller` identifies a window, native surface or verified external grant. A `Caller::Window` carries the window label. A `Caller::Native` carries the menu, menu bar, hotkey or notification surface for History and bypasses window scope. A `Caller::External` carries the verified grant identity. It uses external command scope as defined by `cpt-noter-constraint-core-external-mcp-caller`. |
 | Optional arguments | Every `Option` field of an argument type has `#[serde(default)]`, so the UI may omit it; a contract test checks this |
 | Native panels | Commands that need a file choice (`calls_export`, `history_export`, `audit_export`, `perf_brief` when exporting, `source_add_folder`, `repo_upsert` without a path, `repo_folder_pick`) show the system panel from the core; a cancel returns `cancelled` |
 | Clipboard | The core writes rich formats (`share_copy`, `handoff_copy`); the UI may write plain text itself (Copy with Citations, Copy Code, Copy Link, Copy as Prompt) |
@@ -1433,6 +1521,23 @@ Lines: `EngineCommandLine { id, cmd }` from the core, `EngineEventLine { seq, at
 | Tool | `pin_item`, `propose_correction` | Stage a pin or a proposal; nothing changes until the user acts | stable |
 | Tool | `emit_card` | Deliver a validated card in a long-lived session (fallback for per-turn structured output) | unstable |
 | JSON-RPC | `<tool name>` on the socket | `CoreSocketRequest { id, method, context, params }` → `CoreSocketResponse`; error codes −32602, −32001, −32002, −32603. For a run on a cloud runtime, each result is redacted and gets an `audit_log` row (`kind = tool_result`) before it is returned | stable |
+
+#### External MCP tools and socket
+
+- [ ] `p1` - **ID**: `cpt-noter-interface-external-mcp-tools`
+
+- **Contracts**: `cpt-noter-adr-external-mcp-access`, `cpt-noter-interface-core-ipc` and PRD › External agent access.
+- **Technology**: MCP over stdio between the client and the bridge. JSON-RPC over the existing mode 0600 Unix socket between the bridge and core.
+- **Location**: [noter-protocol MCP types](../crates/noter-protocol/src/mcp.rs) and [command registry](../crates/noter-protocol/src/ipc/mod.rs).
+
+| Method | Path | Description | Stability |
+|--------|------|-------------|-----------|
+| Tool | `list_commands` | Discover the command names, argument and result type names, and access levels that the current grant permits. | draft |
+| Tool | `invoke_command` | Invoke one registry command by its exact `snake_case` name with its JSON argument object. The core returns the typed result or `CoreError` through the gate. | draft |
+
+The generated tool schemas cover the two generic tools. Command-specific argument validation stays with typed JSON dispatch. A read grant allows reads. A read and edit grant adds edits. A read, edit and delete grant adds deletes. The core applies the grant before dispatch and enforces the fixed exclusions even when a client skips discovery.
+
+The socket uses JSON-RPC `-32001` for failed authentication and `-32602` for malformed socket parameters. Authenticated results use `permission_denied` for grant and privacy refusals when the gate can safely release them. An unknown command or malformed command arguments use `invalid_input`. Dispatched commands keep their existing typed errors, such as `conflict` and `not_found`. The bridge reports an unavailable core as `not_ready`. If policy verification or the audit write fails, the socket returns the generic internal error `-32603` and withholds the tool result.
 
 #### LLM skill outputs
 
@@ -2629,7 +2734,7 @@ The change log; proposals are rows with status `proposed`. Change from the PRD: 
 |--------|------|-------------|
 | id | TEXT | `chg_` ULID |
 | ts | INTEGER | Epoch ms |
-| actor | TEXT | `you`, `job:<id>`, `llm_run:<id>` |
+| actor | TEXT | `you`, `job:<id>`, `llm_run:<id>` or an external client. An external actor records the stable grant ID and client label. |
 | entity_type, entity_id | TEXT | Target |
 | field, before, after | TEXT NULL | One changed column |
 | delta | BLOB NULL | JSON `{"column": [before, after]}`: several changed columns of one row |
@@ -2641,7 +2746,7 @@ The change log; proposals are rows with status `proposed`. Change from the PRD: 
 | proposal_kind | TEXT NULL | For proposals |
 | undoable | INTEGER | 0 for irreversible deletes and retention |
 | redo_of | TEXT NULL | For rows written by a redo: the undone row they re-apply |
-| surface | TEXT NULL | `menu`, `menu_bar`, `hotkey` or `notification` when a native surface sent the command (`Caller::Native`); NULL for a window, a job or a model run |
+| surface | TEXT NULL | `menu`, `menu_bar`, `hotkey` or `notification` for `Caller::Native`. NULL for a window, job, model run or external caller. |
 
 **PK**: id
 
@@ -2654,6 +2759,27 @@ The change log; proposals are rows with status `proposed`. Change from the PRD: 
 | Row (key columns in order, abridged) |
 |------|
 | chg_1 · 1792… · job:job_evidence · item · itm_token · status · open · closed_by_evidence · applied |
+
+#### Table: external_mcp_grants
+
+**ID**: `cpt-noter-dbtable-external-mcp-grants`
+
+The core stores each access grant in SQLite so it survives restarts. The core generates a high-entropy random token and Settings reveals it once at creation. The core persists only its cryptographic digest and compares digests in constant time. Settings reads and logs omit the token and digest. A lost token requires a replacement token.
+
+**Schema**:
+
+| Column | Type | Description |
+|--------|------|-------------|
+| id | TEXT | Stable grant ID used by History and the audit log. |
+| client_label | TEXT | User-chosen client label. |
+| access_level | TEXT | Highest permitted command level: `read`, `edit` or `delete`. |
+| token_hash | BLOB | Cryptographic digest of the random token. |
+| created_at | INTEGER | Creation time in epoch ms. |
+| revoked_at | INTEGER NULL | Revocation time in epoch ms. A grant is active while this field is empty. |
+
+**PK**: `id`
+
+**Constraints**: Token digests are unique. Revocation invalidates the grant for future authentication and for calls on open connections.
 
 #### Table: jobs
 
@@ -2995,7 +3121,7 @@ Items of the DESIGN checklist that do not apply, with the reason; everything els
 
 - **PRD**: [PRD.md](./PRD.md) — Part B is the technical intent this design makes exact
 - **UI design**: [DESIGN.md](./DESIGN.md) — `cpt-noter-interface-ui-core-ipc` is realised by `cpt-noter-interface-core-ipc`
-- **ADRs**: [ADR/](./ADR/) — `cpt-noter-adr-0001-contract-source-of-truth`, `cpt-noter-adr-0002-ipc-conventions`, `cpt-noter-adr-0003-harness-and-quality-gates`, `cpt-noter-adr-0004-no-app-group-unsandboxed-engine`
+- **ADRs**: [ADR/](./ADR/) `cpt-noter-adr-0001-contract-source-of-truth`, `cpt-noter-adr-0002-ipc-conventions`, `cpt-noter-adr-0003-harness-and-quality-gates`, `cpt-noter-adr-0004-no-app-group-unsandboxed-engine`, `cpt-noter-adr-external-mcp-access`
 - **Review**: [REVIEW-2026-10-17-design-core.md](./REVIEW-2026-10-17-design-core.md) — the owner decisions and resolutions v0.4 applies
 - **Contract**: [crates/noter-protocol](../crates/noter-protocol/), [contracts/](../contracts/), [apps/desktop/src/core](../apps/desktop/src/core/)
 - **Features**: [DECOMPOSITION-core.md](DECOMPOSITION-core.md) splits this design into 31 features by milestone (M0 to M5); each has a FEATURE spec in [features/core/](features/core/) that references the component, interface and sequence IDs of this document
@@ -3028,6 +3154,7 @@ Items of the DESIGN checklist that do not apply, with the reason; everything els
 
 ## Change Log
 
+- 2026-12-11. Design 0.6 adds the M6 external MCP bridge, grant-scoped command dispatch and a shared gate session for external tool results (ADR-0005).
 - 2026-12-10: Contract 2.47. `AgentView.reasons` (#1424, owner-delegated decision): every current reason an agent is not running (Disabled, each switched-off call type, Paused for an unavailable runtime), optional on the wire; `status` stays and is the first of them, or `ok` when the list is empty.
 - 2026-12-10: Contract 2.46. `ProposalKind` gains `correction` (#1441, owner-delegated decision): noter-mcp's `propose_correction` stages one, and Activity and Today list it for the user to decide. The bump also covers the additive M5 asks that shipped without one (C-1..C-11 and C-14 in #1453, `HistoryListArgs.proposal_decisions` in #1470).
 - 2026-11-29: Skill output `role-reviews-fused` (`FusedRoleReviewsOutput`) for the fused post-call council (owner decision).

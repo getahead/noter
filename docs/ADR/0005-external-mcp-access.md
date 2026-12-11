@@ -1,0 +1,165 @@
+---
+status: accepted
+date: 2026-12-11
+description: "External MCP clients use Settings grants over the local core socket. The core authorizes commands, attributes writes and gates every result."
+decision-makers: Product owner
+priority: p1
+---
+
+# External MCP access through local grants and the cloud egress gate
+
+
+<!-- toc -->
+
+- [Context and Problem Statement](#context-and-problem-statement)
+- [Decision Drivers](#decision-drivers)
+- [Considered Options](#considered-options)
+- [Decision Outcome](#decision-outcome)
+  - [Tool schemas](#tool-schemas)
+  - [Access level per command](#access-level-per-command)
+  - [Never list](#never-list)
+  - [Gate entry and audit identity](#gate-entry-and-audit-identity)
+  - [Redaction and writes](#redaction-and-writes)
+  - [Token storage](#token-storage)
+  - [Caller, actor and undo](#caller-actor-and-undo)
+  - [Whole-transcript read](#whole-transcript-read)
+  - [Free-text transcript edit](#free-text-transcript-edit)
+  - [Consequences](#consequences)
+  - [Confirmation](#confirmation)
+- [Pros and Cons of the Options](#pros-and-cons-of-the-options)
+  - [Client-started stdio and existing Unix socket](#client-started-stdio-and-existing-unix-socket)
+  - [Local HTTP port](#local-http-port)
+  - [Full cloud gate](#full-cloud-gate)
+  - [Audit every result and hide sensitive data](#audit-every-result-and-hide-sensitive-data)
+  - [Audit only](#audit-only)
+- [More Information](#more-information)
+- [Traceability](#traceability)
+
+<!-- /toc -->
+
+**ID**: `cpt-noter-adr-external-mcp-access`
+
+## Context and Problem Statement
+
+Noter-started model runs use a local MCP child with a per-run token and stage their writes for review. Users also want Claude Code and Codex sessions they start themselves to read and change Noter data within permissions they choose. An external client can forward local tool results to a cloud provider, so its proximity to the core gives no assurance about where the data ends up.
+
+## Decision Drivers
+
+- Let users grant, limit and revoke access independently for each client.
+- Keep the core as the sole database writer and identify the external client in the change log.
+- Enforce current privacy settings on every result and leave a durable record of each release.
+- Reuse the local socket, command contract and egress gate.
+- Preserve the per-run authentication and staged writes of Noter-started runs.
+
+## Considered Options
+
+| Area | Option | Verdict |
+| --- | --- | --- |
+| Transport | Client-started stdio binary and existing Unix socket | Chosen |
+| Transport | Local HTTP port | Rejected |
+| Privacy | Full cloud gate | Chosen |
+| Privacy | Audit every result and hide sensitive data | Rejected |
+| Privacy | Audit only | Rejected |
+
+## Decision Outcome
+
+Use a separate external MCP path over stdio and the existing Unix socket. The client starts the binary, which forwards requests over `run/core.sock` (mode 0600) with a long-lived token. The user creates and revokes that token in Settings. The binary opens no TCP port and needs Noter running. This reuses the core's local transport and avoids a new listener on the local network stack.
+
+Treat every external result as cloud-bound and apply the full cloud egress gate. The gate checks privacy mode and the per-call sensitive flag, applies the required redaction and commits one `audit_log` row per tool result before release. Noter cannot verify how an external client uses the result after release.
+
+Eligible clients read, edit and delete directly through the core as single writer. Settings grants offer read, read and edit, or read, edit and delete. The core records the external client as the actor for every write. Owner decision O2 applies to Noter-started runs, which keep their per-run tokens and staged writes. This ADR supersedes no earlier ADR.
+
+### Tool schemas
+
+Use generic MCP tools to discover available commands and invoke one by name with JSON arguments. Discovery draws on the contract and lists only commands the grant permits. Invocation delegates typed argument validation and dispatch to `dispatch_json`. The current registry carries type names and exposes Specta types, but it does not export a JSON schema per command. Generic tools avoid adding `JsonSchema` derives across the reachable types or building a Specta-to-JSON-Schema exporter. The trade-off is less precise input guidance in the MCP tool schema.
+
+### Access level per command
+
+Add an external access level to each `CommandSpec` in the command registry and export it in the contract manifest. The registry classifies nearly all CoreApi commands for external use as `read`, `edit` or `delete`. An unclassified command defaults to `never`. Classify by actual effects, including indirect deletion in merge commands. The core checks the current grant and the command's level before dispatch. A test covers every registry entry and verifies the default and fixed exclusions. Keeping this metadata in the registry prevents policy drift between discovery and enforcement.
+
+### Never list
+
+Always deny the five Channel commands (`transcript_subscribe`, `levels_subscribe`, `cards_subscribe`, `ask_start` and `self_test_run`) and commands that require a window or OS action. Deny every command that manages grants, credentials including API keys, account sign-in or privacy settings. This includes `settings_update`, because it can change privacy mode or disable controls. Deny these commands at every grant level, including when a client supplies their names directly. This prevents a client from raising its own permission, obtaining credentials or weakening the egress gate.
+
+### Gate entry and audit identity
+
+Use a grant-bound gate session for each authenticated socket connection. The core binds the gate session to the verified grant and reads current privacy and grant state throughout the connection. Today `release_tool_result` requires a registered model run and derives the destination from the selected runtime. Add an external entry to the same result gate so that the core can reuse its release checks and redaction without creating an artificial model run. Record the external MCP client as the destination and retain its stable grant ID and the command or tool name on the `tool_result` audit row. Leave model-run and runtime fields empty. This attributes the release to the known recipient even when its model provider is unknown.
+
+Check the privacy mode and affected call or source before dispatch and recheck them at release. Resolve sensitivity from the data the command touches or returns, including derived records. A response that lacks a call ID still requires a sensitivity check when it contains call data. Keep audio, voice profiles and secrets outside the release path. Every tool result, including a safe typed refusal, goes through the gate and has one committed audit row before delivery. The core withholds protected data and fails closed if it cannot verify policy or write the audit. It rechecks active grants before each invocation and at release so revocation applies to open connections.
+
+### Redaction and writes
+
+Keep the redaction map in the grant-bound connection session. Apply the same mapping to results and restore recognized name pseudonyms in eligible input fields inside the core before applying a direct write. Keep record identifiers and revisions intact. Reject unresolved pseudonyms in fields that need restoration to avoid persisting a placeholder or applying it to the wrong record. Discard the map on disconnect or revocation and resolve pseudonyms again from a fresh read on reconnect. A session-scoped map provides consistent names during a connection and avoids persisting original names for every long-lived grant. Direct writes use the normal revision checks and return the normal typed errors through the gate.
+
+### Token storage
+
+Generate a high-entropy random token and persist only its cryptographic hash with the grant. Compare digests in constant time. Reveal the token once at creation and require a replacement token if the user loses it. Keep the token out of logs and future Settings reads. A hash lets the grant survive a restart and prevents a copy of the grant database from supplying usable credentials.
+
+### Caller, actor and undo
+
+Add both an external `Caller` and an external `Actor`. The caller carries the verified grant identity into authorization and mutation paths. The actor carries the stable grant ID and client label into the persisted change log, where they remain intelligible after revocation. Today `change_meta` records `Actor::You` and distinguishes native surfaces only, so either addition alone would leave authorization or historical attribution incomplete.
+
+Use the command's existing undo semantics. The user can undo a replayable external edit through History. Whole-call deletions remain irreversible and their change rows carry no deleted record content. Keep `change_undo` and `change_redo` unavailable to external callers because replay can cross command access levels. Existing revision checks and `change_id` handles apply where the command supports them.
+
+### Whole-transcript read
+
+Add a read-level request-response command that returns the transcript snapshot by call ID. Reuse snapshot assembly and omit subscription state. The live `transcript_subscribe` path sets up a Channel and can start the engine. A dedicated snapshot read avoids those effects and keeps the Channel exclusion intact.
+
+### Free-text transcript edit
+
+M6 exposes four existing edit commands from the contract: `transcript_rename_speaker`, `transcript_name_speakers`, `transcript_split_segment` and `transcript_fix_term`. Keep free-text segment replacement outside M6. The four existing commands cover the agreed workflows without adding a mutation with new revision and undo semantics.
+
+### Consequences
+
+- Users can access the library from their own clients and see which client made a change. Noter must be running for each request.
+- Generic schemas limit client-side validation. The core remains authoritative for argument types and error details.
+- A grant database migration and an external audit identity extend persistence. Existing model audit rows and history actors retain their meaning.
+- Per-result privacy checks and audit writes add work proportional to the released payload. A failed transfer can leave a committed edit in History, so clients must treat connection failure as an unknown outcome and check state before retrying.
+- Revocation prevents future access. The gate controls what leaves Noter, while the recipient controls any copy it already received.
+
+### Confirmation
+
+Verify the access matrix against the real core in M6, including direct calls to forbidden commands and revocation on an open connection. Verify that every delivered result has exactly one audit row and that privacy, sensitivity and audit failures withhold protected output. Exercise large snapshots to check release cost. Check revision conflicts, actor attribution, user undo of replayable edits and irreversible deletion. Verify that Noter-started runs still stage writes and lose tool access when their run ends. Confirm compatibility with Claude Code and Codex over stdio.
+
+## Pros and Cons of the Options
+
+### Client-started stdio and existing Unix socket
+
+- Reuses the existing mode 0600 socket and keeps the core as the only process with database access.
+- Requires a local binary and a running Noter process.
+
+### Local HTTP port
+
+- Lets HTTP-capable clients connect without starting a local bridge.
+- Adds a listener, port management and another transport to secure. It still needs application-level authentication.
+
+### Full cloud gate
+
+- Applies the user's current privacy mode, sensitivity and redaction policy before delivery.
+- Requires a gate session and adds an audit write for every result.
+
+### Audit every result and hide sensitive data
+
+- Blocks sensitive data and retains an audit trail.
+- Would let a result bypass the local-only or cloud-redacted policy. That could expose ordinary call content against the user's choice.
+
+### Audit only
+
+- Records each release with fewer policy checks.
+- Would record the disclosure of a sensitive result after allowing it. An audit row cannot prevent the disclosure.
+
+## More Information
+
+M6 is named External agents. Its External Agents pane follows Models & Runtimes in Settings. The product owner accepted the phase defaults on 2026-12-11.
+
+ADR-0001 describes the contract source of truth. ADR-0002 specifies typed errors, revisions and undo handles that continue to apply through external MCP. [ADR-0001](0001-contract-source-of-truth.md), [ADR-0002](0002-ipc-conventions.md)
+
+## Traceability
+
+- **PRD**: [PRD.md](../PRD.md)
+- **DESIGN**: [DESIGN-core.md](../DESIGN-core.md), [DESIGN.md](../DESIGN.md)
+
+* `cpt-noter-principle-core-egress-gate` covers the external result path with a grant-bound gate session and one audit row per result.
+* `cpt-noter-principle-core-single-writer` covers direct writes through the core with the external client as the change-log actor.
+* `cpt-noter-interface-core-ipc` gains per-command external access metadata, the external caller and actor, and a request-response transcript read.
+* `cpt-noter-component-core-mcp` distinguishes the existing per-run path from the external path that shares its local socket.
