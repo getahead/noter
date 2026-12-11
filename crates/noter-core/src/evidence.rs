@@ -17,7 +17,7 @@ pub(crate) const EVIDENCE_COLUMNS: &str =
 
 /// A call's evidence cites the span it was said in, as `cal_x@83000-90000` (DESIGN-core: `ref` is a
 /// key, a pull request URL or a span).
-fn span_of(reference: &str) -> Option<TimeSpan> {
+pub(crate) fn span_of(reference: &str) -> Option<TimeSpan> {
     let (call, range) = reference.split_once('@')?;
     let (t0, t1) = range.split_once('-')?;
     Some(TimeSpan {

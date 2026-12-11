@@ -5,11 +5,11 @@ use std::path::Path;
 use std::sync::Arc;
 
 use noter_db::rusqlite::OptionalExtension;
-use noter_db::ChangeMeta;
+use noter_db::{ChangeMeta, Logged, Store};
 use noter_handoff::{Begin, Facts, NewVersion, Quote};
 use noter_llm::{Cancel, Failure, Provenance, RunRequest, Skill, TaskKind};
 use noter_protocol::error::ValidationRule;
-use noter_protocol::ipc::CommandCtx;
+use noter_protocol::ipc::{Caller, CommandCtx};
 use noter_protocol::model::*;
 use noter_protocol::skills::HandoffPromptOutput;
 use noter_protocol::*;
@@ -132,7 +132,11 @@ impl Core {
         let core = self
             .this()
             .ok_or_else(|| internal("the core is not started"))?;
-        if let Begin::Started { id, cancel } = self.handoffs.begin(item_id) {
+        let begin = {
+            let _settlement = lock(&self.handoff_settlement);
+            self.handoffs.begin(item_id)
+        };
+        if let Begin::Started { id, cancel } = begin {
             let item_id = item_id.to_string();
             self.spawn(async move { core.finish_handoff(item_id, id, cancel).await });
         }
@@ -143,7 +147,9 @@ impl Core {
     /// Generation `id`: the model run, then the new version while the generation is current,
     /// then the ready (or failed) view. A cancelled or superseded run publishes nothing.
     async fn finish_handoff(self: Arc<Self>, item_id: String, id: u64, cancel: Cancel) {
-        let written = match self.write_handoff(&item_id, cancel).await {
+        let result = self.write_handoff(&item_id, cancel).await;
+        let settlement = lock(&self.handoff_settlement);
+        let written = match result {
             Ok((output, md, run)) => self.handoffs.finish(&item_id, id, || {
                 let meta = ChangeMeta {
                     actor: Actor::Model {
@@ -173,6 +179,7 @@ impl Core {
             }),
             Err(e) => self.handoffs.fail(&item_id, id, e.code).then_some(Err(e)),
         };
+        drop(settlement);
         if written.is_some() {
             self.handoff_published(&item_id);
         }
@@ -295,10 +302,45 @@ impl Core {
     }
     // @cpt-end:cpt-noter-algo-core-handoff-build:p1:inst-build-evidence
 
-    pub(crate) fn cancel_handoff(&self, args: ItemIdArgs) -> Result<HandoffView, CoreError> {
+    pub(crate) fn cancel_handoff(
+        &self,
+        ctx: &CommandCtx,
+        args: ItemIdArgs,
+    ) -> Result<HandoffView, CoreError> {
         let item_id = args.item_id.as_str();
         self.handoff_view(item_id)?;
-        if self.handoffs.cancel(item_id) {
+        let cancelled = {
+            let _settlement = lock(&self.handoff_settlement);
+            if matches!(ctx.caller, Caller::External { .. }) {
+                let handoffs = self.handoffs.clone();
+                let id = item_id.to_owned();
+                let mut meta =
+                    self.change_meta(ctx, "Cancelled handoff generation".into(), "handoff_cancel");
+                meta.undoable = false;
+                self.store().on_writer(move |conn| {
+                    if handoffs.state(&id, false) != PromptState::Generating {
+                        return Ok(false);
+                    }
+                    Store::write_with_on_connection(conn, meta, |_| {
+                        Ok((
+                            (),
+                            vec![Logged {
+                                entity_type: "item",
+                                entity_id: id.clone(),
+                                field: Some("handoff_generation".into()),
+                                before: None,
+                                after: None,
+                                delta: None,
+                            }],
+                        ))
+                    })?;
+                    Ok(handoffs.cancel(&id))
+                })?
+            } else {
+                self.handoffs.cancel(item_id)
+            }
+        };
+        if cancelled {
             self.handoff_published(item_id);
         }
         self.handoff_view(item_id)

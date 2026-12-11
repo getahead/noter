@@ -1753,19 +1753,12 @@ impl Core {
         let _files = lock(&self.agent_skill_files);
         let row = self.agent_row(&agent_id)?;
         let file = self.skill_file(&row)?;
-        settle_skill_file(&file, row.skill_rev)?;
         // @cpt-begin:cpt-noter-algo-core-agents-skill-write:p1:inst-file-rev
         if rev.is_some_and(|r| r.0 != row.skill_rev) {
             return Err(conflict(row.skill_rev));
         }
         // @cpt-end:cpt-noter-algo-core-agents-skill-write:p1:inst-file-rev
-        // @cpt-begin:cpt-noter-algo-core-agents-skill-write:p1:inst-file-stage
         let staged = file.with_extension("md.tmp");
-        file.parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| stage_file(&staged, body.as_bytes()))
-            .map_err(internal)?;
-        // @cpt-end:cpt-noter-algo-core-agents-skill-write:p1:inst-file-stage
         let summary = summary.unwrap_or_else(|| format!("Edited the {} skill", row.name));
         let meta = self.change_meta(ctx, summary, "agent_skill_save");
         let (id, after, from, to) = (row.id.clone(), body.clone(), staged.clone(), file.clone());
@@ -1784,6 +1777,13 @@ impl Core {
             if rev.is_some_and(|r| r.0 != current) {
                 return Err(conflict(current));
             }
+            // @cpt-begin:cpt-noter-algo-core-agents-skill-write:p1:inst-file-stage
+            settle_skill_file(&to, current)?;
+            to.parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| stage_file(&from, after.as_bytes()))
+                .map_err(internal)?;
+            // @cpt-end:cpt-noter-algo-core-agents-skill-write:p1:inst-file-stage
             tx.execute(
                 "UPDATE agents SET skill_md = ?2, skill_rev = skill_rev + 1 WHERE id = ?1",
                 [&id, &after],

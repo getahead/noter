@@ -323,7 +323,9 @@ pub struct Core {
     /// Post-call sections being written, or failed, that have no committed row yet.
     postcall: postcall::Sections,
     /// Handoff prompts being written, and each item's wanted target.
-    handoffs: noter_handoff::Generations,
+    handoffs: Arc<noter_handoff::Generations>,
+    /// Orders handoff settlement before it enters the database writer.
+    handoff_settlement: Mutex<()>,
     /// Knowledge sources: folder watchers and their sync runs.
     sources: knowledge::Sources,
     /// The noter-mcp runs and the socket they reach the core on.
@@ -730,7 +732,8 @@ impl Core {
             playback: playback::Playback::new(),
             transcript: transcript::Transcript::new(),
             postcall: postcall::Sections::default(),
-            handoffs: noter_handoff::Generations::default(),
+            handoffs: Arc::default(),
+            handoff_settlement: Mutex::new(()),
             sources: knowledge::Sources::default(),
             mcp,
             index: noter_retrieval::Index::default(),

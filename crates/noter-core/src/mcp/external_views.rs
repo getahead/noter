@@ -76,27 +76,31 @@ fn released_offset(spans: &[RedactedSpan], pos: u32) -> Option<u32> {
     u32::try_from(i64::from(pos) + delta).ok()
 }
 
-fn translate_corrections(corrections: &mut Value, spans: &[RedactedSpan]) {
-    let Some(corrections) = corrections.as_array_mut() else {
+fn translate_ranges(value: &mut Value, spans: &[RedactedSpan], nested: Option<&str>) {
+    let Some(entries) = value.as_array_mut() else {
         return;
     };
-    corrections.retain_mut(|correction| {
-        let Ok(range) = serde_json::from_value::<TextRange>(correction["range"].clone()) else {
+    entries.retain_mut(|entry| {
+        let range = match nested {
+            Some(key) => &mut entry[key],
+            None => entry,
+        };
+        let Ok(stored) = serde_json::from_value::<TextRange>(range.clone()) else {
             return false;
         };
         if spans
             .iter()
-            .any(|span| range.start < span.stored.end && span.stored.start < range.end)
+            .any(|span| stored.start < span.stored.end && span.stored.start < stored.end)
         {
             return false;
         }
         let (Some(start), Some(end)) = (
-            released_offset(spans, range.start),
-            released_offset(spans, range.end),
+            released_offset(spans, stored.start),
+            released_offset(spans, stored.end),
         ) else {
             return false;
         };
-        correction["range"] = json!(TextRange { start, end });
+        *range = json!(TextRange { start, end });
         true
     });
 }
@@ -110,6 +114,15 @@ pub(super) fn restore(
 ) -> Result<Option<ReleasedView>, CoreError> {
     // @cpt-begin:cpt-noter-flow-core-external-mcp-edit:p1:inst-edit-restore
     restore_fields(gate, args)?;
+    if command == "call_tags_set" {
+        for field in ["add", "remove"] {
+            if let Some(tags) = args.get_mut(field).and_then(Value::as_array_mut) {
+                for tag in tags {
+                    restore_text(gate, tag)?;
+                }
+            }
+        }
+    }
     // @cpt-end:cpt-noter-flow-core-external-mcp-edit:p1:inst-edit-restore
     // @cpt-begin:cpt-noter-flow-core-external-mcp-edit:p1:inst-edit-offsets
     if !matches!(command, "transcript_split_segment" | "transcript_fix_term") {
@@ -320,6 +333,73 @@ pub(super) fn segment_rows(conn: &Connection, result: &Value) -> Result<SegmentR
     rows.collect::<Result<_, _>>().map_err(internal)
 }
 
+/// Register structured names and participants behind derived text, such as search snippets.
+pub(super) fn additional_names(
+    conn: &Connection,
+    command: &str,
+    value: &Value,
+) -> Result<Vec<String>, CoreError> {
+    fn walk(value: &Value, out: &mut Vec<String>, calls: &mut std::collections::BTreeSet<String>) {
+        match value {
+            Value::Object(object) => {
+                if object.contains_key("person") && object.contains_key("email") {
+                    out.extend(value["name"].as_str().map(str::to_owned));
+                }
+                if value["id"]
+                    .as_str()
+                    .is_some_and(|id| id.starts_with("person:"))
+                    && object.contains_key("scope")
+                {
+                    out.extend(
+                        value["label"]
+                            .as_str()
+                            .and_then(|label| label.strip_prefix("Calls with "))
+                            .map(str::to_owned),
+                    );
+                }
+                calls.extend(value["call_id"].as_str().map(str::to_owned));
+                if object.contains_key("started_at") && object.contains_key("call_type") {
+                    calls.extend(value["id"].as_str().map(str::to_owned));
+                }
+                object.values().for_each(|entry| walk(entry, out, calls));
+            }
+            Value::Array(values) => values.iter().for_each(|entry| walk(entry, out, calls)),
+            _ => {}
+        }
+    }
+    let mut names = vec![];
+    let mut calls = std::collections::BTreeSet::new();
+    walk(value, &mut names, &mut calls);
+    if command == "tags_list" {
+        let mut stmt = conn
+            .prepare("SELECT DISTINCT call_id FROM call_tags")
+            .map_err(internal)?;
+        for call in stmt
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(internal)?
+        {
+            calls.insert(call.map_err(internal)?);
+        }
+    }
+    if !calls.is_empty() {
+        let ids = serde_json::to_string(&calls).map_err(internal)?;
+        let mut stmt = conn.prepare(
+            "WITH people_in_call(id) AS (
+                SELECT person_id FROM call_attendance WHERE call_id IN (SELECT value FROM json_each(?1))
+                UNION SELECT person_id FROM speakers WHERE call_id IN (SELECT value FROM json_each(?1))
+            )
+            SELECT p.display_name FROM people p JOIN people_in_call a ON a.id = p.id WHERE NOT p.is_you
+            UNION SELECT p.short_name FROM people p JOIN people_in_call a ON a.id = p.id WHERE NOT p.is_you
+            UNION SELECT alias FROM person_aliases p JOIN people_in_call a ON a.id = p.person_id
+            ORDER BY 1",
+        ).map_err(internal)?;
+        for name in stmt.query_map([ids], |row| row.get(0)).map_err(internal)? {
+            names.push(name.map_err(internal)?);
+        }
+    }
+    Ok(names)
+}
+
 pub(super) fn redact(
     redactor: &mut ExternalRedactor<'_>,
     stored_segments: &SegmentRows,
@@ -363,7 +443,7 @@ pub(super) fn redact(
                     let (released, spans) = redactor.redact(text);
                     changed |= !spans.is_empty();
                     if let Some(corrections) = object.get_mut("corrections") {
-                        translate_corrections(corrections, &spans);
+                        translate_ranges(corrections, &spans, Some("range"));
                     }
                     if let Some((_, original, revision)) = stored {
                         let token = super::new_token()
@@ -386,6 +466,17 @@ pub(super) fn redact(
                 }
             }
             let segment = object.contains_key("release_token");
+            let search_hit = object.contains_key("highlights") && object.contains_key("target");
+            if search_hit {
+                if let Some(snippet) = object.get("snippet").and_then(Value::as_str) {
+                    let (released, spans) = redactor.redact(snippet);
+                    changed |= !spans.is_empty();
+                    if let Some(highlights) = object.get_mut("highlights") {
+                        translate_ranges(highlights, &spans, None);
+                    }
+                    object.insert("snippet".into(), json!(released));
+                }
+            }
             for (key, entry) in object {
                 if key == "id"
                     || key.ends_with("_id")
@@ -395,6 +486,7 @@ pub(super) fn redact(
                         "release_token" | "next_cursor" | "type" | "code"
                     )
                     || (segment && key == "text")
+                    || (search_hit && key == "snippet")
                 {
                     continue;
                 }

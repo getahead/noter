@@ -1700,7 +1700,9 @@ async fn external_ask_verifies_source_scope_per_originating_turn() {
                VALUES ('src_fixture', 1, 'folder', 'indexed', 'Folder', '/fixture', 'normal',
                        '{\"type\":\"all_calls\"}', '{}');
              INSERT INTO documents (id, source_id, uri, title, mime, content_hash, indexed_at)
-               VALUES ('doc_fixture', 'src_fixture', 'notes.md', 'Notes', 'text/markdown', 'hash', 1);",
+               VALUES ('doc_fixture', 'src_fixture', 'notes.md', 'Notes', 'text/markdown', 'hash', 1);
+             INSERT INTO doc_chunks (id, document_id, heading_path, text, text_norm, token_count)
+               VALUES ('dch_fixture', 'doc_fixture', '[]', 'A document excerpt', 'a document excerpt', 3);",
         ).map_err(internal)?;
         conn.execute("INSERT INTO ask_threads VALUES ('ask_fixture', 'Notes', ?1, 2)", [scoped.to_string()])
             .map_err(internal)?;
@@ -1929,4 +1931,375 @@ async fn external_frame_limit_counts_redacted_payload_envelope_and_newline() {
         ),
         2
     );
+}
+
+#[tokio::test]
+async fn external_people_aggregates_require_policy_for_attendance_and_owned_items() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    transcript_fixture(&core);
+    set_mode(&core, PrivacyMode::CloudAllowed).await;
+    core.store()
+        .insert_batch(vec![
+            common::speaker(
+                "spk_private",
+                "call_private",
+                "Alexandria Example",
+                Some("per_alex"),
+                Some(1),
+            ),
+            common::item(
+                "itm_private",
+                "call_private",
+                "action_item",
+                Some("per_alex"),
+            ),
+        ])
+        .unwrap();
+    let grant = create(&core, ExternalGrantLevel::Read).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &grant.token).await;
+    let allowed = invoke(&mut socket, "people_list", json!({"query": "Alexandria"})).await;
+    assert_eq!(
+        allowed["result"]["result"]["people"][0]["last_call_at"], 2,
+        "{allowed}"
+    );
+    core.capture_set_sensitive(
+        &window(WindowLabel::Main),
+        SensitiveArgs {
+            call_id: CallId::new("call_private"),
+            sensitive: true,
+        },
+    )
+    .await
+    .unwrap();
+    let refused = invoke(&mut socket, "people_list", json!({"query": "Alexandria"})).await;
+    assert_eq!(
+        refused["result"]["error"]["code"], "permission_denied",
+        "{refused}"
+    );
+    common::exec(dir.path(), "DELETE FROM speakers WHERE id = 'spk_private'").unwrap();
+    let refused = invoke(&mut socket, "person_get", json!({"person_id": "per_alex"})).await;
+    assert_eq!(
+        refused["result"]["error"]["code"], "permission_denied",
+        "{refused}"
+    );
+}
+
+#[tokio::test]
+async fn external_call_tags_restore_released_names_in_add_and_remove() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    transcript_fixture(&core);
+    set_mode(&core, PrivacyMode::CloudRedacted).await;
+    common::exec(
+        dir.path(),
+        "INSERT INTO call_tags VALUES ('call_visible', 'Alexandria Example', 'alexandria example')",
+    )
+    .unwrap();
+    let grant = create(&core, ExternalGrantLevel::Edit).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &grant.token).await;
+    let released = invoke(&mut socket, "tags_list", json!({})).await;
+    let name = &released["result"]["result"]["tags"][0]["tag"];
+    assert_eq!(name, "Person 1");
+    let edit = json!({"call_ids": ["call_visible"], "add": [format!("Review {name}", name = name.as_str().unwrap())], "remove": [name]});
+    let result = invoke(&mut socket, "call_tags_set", edit).await;
+    assert!(result["result"].get("result").is_some(), "{result}");
+    let local = || {
+        core.store()
+            .read(|conn| {
+                conn.prepare("SELECT tag FROM call_tags ORDER BY tag")?
+                    .query_map([], |row| row.get::<_, String>(0))?
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .unwrap()
+    };
+    assert_eq!(local(), ["Review Alexandria Example"]);
+    for (add, remove) in [
+        (json!(["Person 999"]), json!([])),
+        (json!(["New"]), json!(["Person 999"])),
+    ] {
+        let refused = invoke(
+            &mut socket,
+            "call_tags_set",
+            json!({
+                "call_ids": ["call_visible"], "add": add, "remove": remove,
+            }),
+        )
+        .await;
+        assert_eq!(
+            refused["result"]["error"]["code"], "invalid_input",
+            "{refused}"
+        );
+        assert_eq!(local(), ["Review Alexandria Example"]);
+    }
+}
+
+#[tokio::test]
+async fn external_aggregate_reads_refuse_unlisted_protected_calls() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    transcript_fixture(&core);
+    set_mode(&core, PrivacyMode::CloudAllowed).await;
+    let grant = create(&core, ExternalGrantLevel::Read).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &grant.token).await;
+    core.store()
+        .insert_batch(vec![common::item(
+            "itm_hidden",
+            "call_private",
+            "action_item",
+            None,
+        )])
+        .unwrap();
+    let requests = [
+        ("today_get", json!({})),
+        ("ask_scope_presets", json!({})),
+        ("perf_overview", json!({"period": "days30"})),
+        (
+            "calls_list",
+            json!({"filter": {}, "sort": "newest", "page": {"limit": 1}}),
+        ),
+        ("items_list", json!({"filter": {}, "page": {"limit": 1}})),
+        ("agents_get", json!({})),
+    ];
+    for (command, args) in &requests {
+        let response = invoke(&mut socket, command, args.clone()).await;
+        assert!(
+            response["result"].get("result").is_some(),
+            "{command}: {response}"
+        );
+    }
+    // This older call is neither the latest preset nor a dashboard review row.
+    common::exec(
+        dir.path(),
+        "UPDATE calls SET started_at = 0, privacy_class = 'sensitive' WHERE id = 'call_private'",
+    )
+    .unwrap();
+    for (command, args) in requests {
+        let refused = invoke(&mut socket, command, args).await;
+        assert_eq!(
+            refused["result"]["error"]["code"], "permission_denied",
+            "{command}: {refused}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn external_scope_presets_pseudonymise_speaker_labels() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    transcript_fixture(&core);
+    set_mode(&core, PrivacyMode::CloudRedacted).await;
+    let grant = create(&core, ExternalGrantLevel::Read).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &grant.token).await;
+    let response = invoke(&mut socket, "ask_scope_presets", json!({})).await;
+    let presets = response["result"]["result"]["presets"].as_array().unwrap();
+    let preset = presets
+        .iter()
+        .find(|row| row["id"] == "person:per_alex")
+        .unwrap();
+    assert_eq!(preset["label"], "Calls with Person 1", "{preset}");
+}
+
+#[tokio::test]
+async fn external_search_highlights_use_released_snippet_offsets() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    transcript_fixture(&core);
+    set_mode(&core, PrivacyMode::CloudRedacted).await;
+    let grant = create(&core, ExternalGrantLevel::Read).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &grant.token).await;
+    let response = invoke(
+        &mut socket,
+        "search",
+        json!({"query": "plan", "filter": {}}),
+    )
+    .await;
+    let hit = &response["result"]["result"]["calls"][0];
+    let snippet = hit["snippet"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{response}"));
+    assert!(!snippet.contains('@'));
+    assert!(snippet.starts_with("Person 1"), "{snippet}");
+    let units: Vec<_> = snippet.encode_utf16().collect();
+    let range = &hit["highlights"][0];
+    let start = range["start"].as_u64().unwrap() as usize;
+    let end = range["end"].as_u64().unwrap() as usize;
+    assert_eq!(String::from_utf16(&units[start..end]).unwrap(), "plan");
+}
+
+#[tokio::test]
+async fn external_topics_withhold_protected_merge_suggestions() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    transcript_fixture(&core);
+    set_mode(&core, PrivacyMode::CloudAllowed).await;
+    let centroid: Vec<u8> = [1.0_f32, 0.0]
+        .into_iter()
+        .flat_map(f32::to_le_bytes)
+        .collect();
+    core.store().on_writer(move |conn| {
+        conn.execute("INSERT INTO topics VALUES ('top_source', 1, 'Visible project', ?1, 1, 1),
+                                                ('top_target', 1, 'Protected project', ?1, 1, 1)",
+            [centroid],
+        ).map_err(internal)?;
+        conn.execute_batch("UPDATE items SET topic_id = 'top_source' WHERE id = 'itm_a';
+            INSERT INTO items (id, rev, call_id, kind, text, lang, status, review_state, created_by, topic_id)
+                VALUES ('itm_target', 1, 'call_private', 'action_item', 'Private', 'en', 'open', 'accepted', 'user', 'top_target');")
+            .map_err(internal)?;
+        Ok(())
+    }).unwrap();
+    let grant = create(&core, ExternalGrantLevel::Read).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &grant.token).await;
+    let args = json!({"topic_id": "top_source"});
+    let allowed = invoke(&mut socket, "topic_get", args.clone()).await;
+    assert_eq!(
+        allowed["result"]["result"]["topic"]["merge_suggestion"]["id"], "top_target",
+        "{allowed}"
+    );
+    common::exec(
+        dir.path(),
+        "UPDATE calls SET privacy_class = 'sensitive' WHERE id = 'call_private'",
+    )
+    .unwrap();
+    let refused = invoke(&mut socket, "topic_get", args).await;
+    assert_eq!(
+        refused["result"]["error"]["code"], "permission_denied",
+        "{refused}"
+    );
+}
+
+#[tokio::test]
+async fn external_ask_reads_refuse_unverified_stopped_answers_and_hidden_counts() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    set_mode(&core, PrivacyMode::CloudAllowed).await;
+    transcript_fixture(&core);
+    let grant = create(&core, ExternalGrantLevel::Read).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &grant.token).await;
+    common::exec(
+        dir.path(),
+        "INSERT INTO ask_threads VALUES ('ask_fixture', 'Notes', '{}', 1);
+         INSERT INTO ask_turns (id, thread_id, question, answer_md, asked_at, citations)
+         VALUES ('turn_fixture', 'ask_fixture', 'Question', 'Uncited partial answer', 1, '[]');",
+    )
+    .unwrap();
+    let refused = invoke(
+        &mut socket,
+        "ask_thread_get",
+        json!({"thread_id": "ask_fixture"}),
+    )
+    .await;
+    assert_eq!(refused["error"]["code"], -32603, "{refused}");
+    common::exec(
+        dir.path(),
+        "UPDATE ask_turns SET answer_md = 'No answer found', found = 0, sensitive_skipped = 1",
+    )
+    .unwrap();
+    let refused = invoke(
+        &mut socket,
+        "ask_thread_get",
+        json!({"thread_id": "ask_fixture"}),
+    )
+    .await;
+    assert_eq!(
+        refused["result"]["error"]["code"], "permission_denied",
+        "{refused}"
+    );
+    common::exec(
+        dir.path(),
+        r#"
+        UPDATE calls SET privacy_class = 'sensitive' WHERE id = 'call_private';
+        UPDATE ask_turns SET runtime = 'local', sensitive_skipped = 0,
+            meta = '{"call_hits":1,"item_hits":0,"document_hits":0,"elapsed_ms":1}';
+    "#,
+    )
+    .unwrap();
+    let refused = invoke(
+        &mut socket,
+        "ask_thread_get",
+        json!({"thread_id": "ask_fixture"}),
+    )
+    .await;
+    assert_eq!(
+        refused["result"]["error"]["code"], "permission_denied",
+        "{refused}"
+    );
+}
+
+#[tokio::test]
+async fn external_item_edit_checks_the_call_that_closed_the_item() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    transcript_fixture(&core);
+    set_mode(&core, PrivacyMode::CloudAllowed).await;
+    common::exec(dir.path(),
+        "UPDATE calls SET privacy_class = 'sensitive' WHERE id = 'call_private';
+         INSERT INTO evidence (id, item_id, source, ref, summary, confidence, dated_at, collected_at, closed_item)
+            VALUES ('ev_fixture', 'itm_a', 'call', 'call_private@1-2', 'Closed', 'high', 1, 1, 1);
+         UPDATE items SET status = 'closed_by_evidence', closed_by_evidence_id = 'ev_fixture' WHERE id = 'itm_a';",
+    ).unwrap();
+    let grant = create(&core, ExternalGrantLevel::Edit).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &grant.token).await;
+    let refused = invoke(
+        &mut socket,
+        "item_edit",
+        json!({
+            "item_id": "itm_a", "rev": 1, "patch": {"text": "Updated"}
+        }),
+    )
+    .await;
+    assert_eq!(
+        refused["result"]["error"]["code"], "permission_denied",
+        "{refused}"
+    );
+    assert_eq!(
+        common::count(dir.path(), "SELECT rev FROM items WHERE id = 'itm_a'"),
+        1
+    );
+}
+
+#[tokio::test]
+async fn external_ask_refuses_a_document_citation_to_a_stale_chunk() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    set_mode(&core, PrivacyMode::CloudAllowed).await;
+    common::exec(dir.path(), r#"
+        INSERT INTO sources (id, rev, kind, mode, name, location, privacy_class, scope, status)
+           VALUES ('src_fixture', 1, 'folder', 'indexed', 'Folder', '/fixture', 'normal',
+                   '{"type":"all_calls"}', '{}');
+        INSERT INTO documents (id, source_id, uri, title, mime, content_hash, indexed_at)
+           VALUES ('doc_fixture', 'src_fixture', 'notes.md', 'Notes', 'text/markdown', 'hash', 1);
+        INSERT INTO doc_chunks (id, document_id, heading_path, text, text_norm, token_count)
+           VALUES ('dch_fixture', 'doc_fixture', '[]', 'A document excerpt', 'a document excerpt', 3);
+        INSERT INTO ask_threads VALUES ('ask_fixture', 'Notes', '{}', 1);
+        INSERT INTO ask_turns (id, thread_id, question, answer_md, asked_at, found, citations)
+           VALUES ('turn_fixture', 'ask_fixture', 'Question', 'Answer [1]', 1, 1,
+                   '[{"n":1,"strength":"strong","quote":"A document excerpt","deleted":false,
+                      "provenance":{"type":"document","source_id":"src_fixture","document_id":"doc_fixture",
+                                    "chunk_id":"dch_fixture","title":"Notes","source_name":"Folder"}}]');
+    "#).unwrap();
+    let grant = create(&core, ExternalGrantLevel::Read).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &grant.token).await;
+    let args = json!({"thread_id": "ask_fixture"});
+    let allowed = invoke(&mut socket, "ask_thread_get", args.clone()).await;
+    assert_eq!(
+        allowed["result"]["result"]["turns"][0]["answer_md"], "Answer [1]",
+        "{allowed}"
+    );
+    common::exec(
+        dir.path(),
+        "DELETE FROM doc_chunks WHERE id = 'dch_fixture'",
+    )
+    .unwrap();
+    let refused = invoke(&mut socket, "ask_thread_get", args).await;
+    assert_eq!(refused["error"]["code"], -32603, "{refused}");
 }

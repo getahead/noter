@@ -385,6 +385,8 @@ impl Core {
             None
         };
         let affected = provenance.clone();
+        let writer_args = (spec.external_access != ExternalAccess::Read).then(|| args.clone());
+        let clock = self.deps.clock.clone();
         let grant_id = grant.id.clone();
         let check: noter_db::WriterCheck = Arc::new(move |conn| {
             if Instant::now() > deadline {
@@ -398,6 +400,9 @@ impl Core {
                 return Err(denied());
             }
             affected.verify(conn, false)?;
+            if let Some(args) = &writer_args {
+                Provenance::from_args(conn, spec.name, args, clock.now().0)?.verify(conn, false)?;
+            }
             if let Some(view) = &view {
                 view.verify(conn)?;
             }
@@ -492,6 +497,7 @@ impl Core {
                 let redacted = if let Some(data) = payload.get_mut("result") {
                     if pseudonyms {
                         gate.remember_names(people_in(data, true));
+                        gate.remember_names(external_views::additional_names(&tx, command, data)?);
                     }
                     let segments = external_views::segment_rows(&tx, data)?;
                     let mut redactor = gate.redactor(mode, pseudonyms);
@@ -554,8 +560,7 @@ impl Core {
                 {
                     return Delivery::reply(id, Err(DEADLINE));
                 }
-                // A handoff already started. Its own deadline closes a partial frame or
-                // reports that a complete frame reached the connection.
+                // The writer owns handoff now. It either completes the frame or closes on a stall.
                 task.await
             }
         };
@@ -652,7 +657,11 @@ impl Prepared {
                             provenance.read_tag_calls(conn)?;
                             value = to_json(&crate::today::tags(conn).map_err(internal)?);
                         }
-                        provenance.inspect(&value);
+                        if name == "search" {
+                            provenance.inspect_search(&value);
+                        } else {
+                            provenance.inspect(&value);
+                        }
                         provenance.verify(conn, true)?;
                     }
                     Ok(())
@@ -741,30 +750,30 @@ enum Handoff {
     Closed,
 }
 
+const FRAME_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+
 async fn write_frame(socket: &OwnedWriteHalf, mut bytes: &[u8], deadline: Instant) -> Handoff {
-    let len = bytes.len();
+    let mut write_deadline = None;
     while !bytes.is_empty() {
-        let writable = tokio::time::timeout_at(deadline_timer(deadline), socket.writable()).await;
-        match writable {
-            Err(_) => {
-                return if bytes.len() == len {
-                    Handoff::Expired
-                } else {
-                    Handoff::Closed
-                }
-            }
+        let limit = write_deadline.unwrap_or(deadline);
+        let expired = || match write_deadline {
+            Some(_) => Handoff::Closed,
+            None => Handoff::Expired,
+        };
+        match tokio::time::timeout_at(deadline_timer(limit), socket.writable()).await {
+            Err(_) => return expired(),
             Ok(Err(_)) => return Handoff::Closed,
             Ok(Ok(())) => {}
         }
-        if Instant::now() > deadline {
-            return if bytes.len() == len {
-                Handoff::Expired
-            } else {
-                Handoff::Closed
-            };
+        let now = Instant::now();
+        if now > limit {
+            return expired();
         }
         match socket.try_write(bytes) {
-            Ok(n) if n > 0 => bytes = &bytes[n..],
+            Ok(n) if n > 0 => {
+                write_deadline.get_or_insert(now + FRAME_WRITE_TIMEOUT);
+                bytes = &bytes[n..];
+            }
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
             _ => return Handoff::Closed,
         }
@@ -1270,9 +1279,22 @@ pub(super) mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn external_source_hit_rechecks_privacy_and_scope_after_search() {
-        for restriction in [
-            "UPDATE sources SET privacy_class = 'sensitive' WHERE id = 'src_notes'",
-            r#"UPDATE sources SET scope = '{"type":"limited","call_types":["interview"],"people":[]}' WHERE id = 'src_notes'"#,
+        for (restriction, filter, sibling_call) in [
+            (
+                "UPDATE sources SET privacy_class = 'sensitive' WHERE id = 'src_notes'",
+                json!({"call_types": ["planning"]}),
+                false,
+            ),
+            (
+                r#"UPDATE sources SET scope = '{"type":"limited","call_types":["interview"],"people":[]}' WHERE id = 'src_notes'"#,
+                json!({"call_types": ["planning"]}),
+                false,
+            ),
+            (
+                r#"UPDATE sources SET scope = '{"type":"limited","call_types":["planning"],"people":[]}' WHERE id = 'src_notes'"#,
+                json!({}),
+                true,
+            ),
         ] {
             let dir = tempfile::tempdir().unwrap();
             let (core, created) = core_and_grant(dir.path());
@@ -1288,6 +1310,15 @@ pub(super) mod tests {
                 "#).map_err(internal)?;
                 Ok(())
             }).unwrap();
+            if sibling_call {
+                seed_calls(&core, &["call_sibling"]);
+                core.store().on_writer(|conn| {
+                    conn.execute_batch("INSERT INTO segments (id, call_id, channel, pass, t0_ms, t1_ms, text, text_norm)
+                        VALUES ('seg_sibling', 'call_sibling', 'sys', 'live', 1, 2, 'Lantern', 'lantern');")
+                        .map_err(internal)?;
+                    Ok(())
+                }).unwrap();
+            }
             let mut socket = connect(&core).await;
             send(
                 &mut socket,
@@ -1297,7 +1328,7 @@ pub(super) mod tests {
             .await;
             assert_eq!(reply(&mut socket).await.unwrap()["result"], json!({}));
             let search = json!({
-                "command": "search", "args": {"query": "lantern", "filter": {"call_types": ["planning"]}}
+                "command": "search", "args": {"query": "lantern", "filter": filter}
             });
             send(&mut socket, "invoke_command", search.clone()).await;
             let response = reply(&mut socket).await.unwrap();
@@ -1306,6 +1337,12 @@ pub(super) mod tests {
                 "{response}"
             );
 
+            if sibling_call {
+                assert!(
+                    response["result"]["result"]["calls"][0]["snippet"].is_string(),
+                    "{response}"
+                );
+            }
             let (pending, resume) = pause_next(&core, Checkpoint::BeforeRelease);
             send(&mut socket, "invoke_command", search).await;
             within(pending).await.unwrap();
@@ -1496,6 +1533,400 @@ pub(super) mod tests {
             })
             .unwrap();
         assert_eq!(attributed, 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn external_ask_stop_checks_live_evidence_before_streamed_citations() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, created) = core_and_grant(dir.path());
+        core.store().on_writer(|conn| {
+            conn.execute_batch(
+                "INSERT INTO ask_threads VALUES ('ask_fixture', 'Notes', '{}', 1);
+                 INSERT INTO ask_turns (id, thread_id, question, asked_at)
+                   VALUES ('turn_fixture', 'ask_fixture', 'Question', 1);
+                 INSERT INTO sources (id, rev, kind, mode, name, location, privacy_class, scope, status)
+                   VALUES ('src_fixture', 1, 'folder', 'indexed', 'Folder', '/fixture', 'sensitive',
+                           '{\"type\":\"all_calls\"}', '{}');
+                 INSERT INTO documents (id, source_id, uri, title, mime, content_hash, indexed_at)
+                   VALUES ('doc_fixture', 'src_fixture', 'notes.md', 'Notes', 'text/markdown', 'hash', 1);",
+            ).map_err(internal)?;
+            Ok(())
+        }).unwrap();
+        let cancel = core.seed_running_ask_for_test("turn_fixture", "ask_fixture");
+        let citation: Citation = serde_json::from_value(json!({
+            "n": 1, "strength": "strong", "quote": "A document excerpt", "deleted": false,
+            "provenance": {
+                "type": "document", "source_id": "src_fixture", "document_id": "doc_fixture",
+                "chunk_id": "dch_fixture", "title": "Notes", "source_name": "Folder"
+            }
+        }))
+        .unwrap();
+
+        let mut socket = connect(&core).await;
+        send(
+            &mut socket,
+            "external_authenticate",
+            json!({"token": created.token}),
+        )
+        .await;
+        assert_eq!(reply(&mut socket).await.unwrap()["result"], json!({}));
+        for (citations, hits) in [
+            (vec![citation.clone()], vec![]),
+            (vec![], vec![citation.provenance.clone()]),
+        ] {
+            core.seed_ask_evidence_for_test("turn_fixture", citations, hits);
+            send(
+                &mut socket,
+                "invoke_command",
+                json!({"command": "ask_stop", "args": {"turn_id": "turn_fixture"}}),
+            )
+            .await;
+            let refused = reply(&mut socket).await.unwrap();
+            assert_eq!(
+                refused["result"]["error"]["code"], "permission_denied",
+                "{refused}"
+            );
+            assert!(!cancel.is_cancelled());
+            assert_eq!(
+                count(
+                    &core,
+                    "SELECT count(*) FROM ask_turns WHERE answer_md IS NULL AND citations = '[]'"
+                ),
+                1
+            );
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn external_ask_thread_delete_preserves_running_turn_on_downgrade() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, created) = core_and_grant(dir.path());
+        let grant = core
+            .set_external_grant_level(
+                &settings(),
+                ExternalGrantSetLevelArgs {
+                    grant_id: created.grant.id.clone(),
+                    access_level: ExternalGrantLevel::Delete,
+                    rev: created.grant.rev,
+                },
+            )
+            .unwrap();
+        core.store()
+            .on_writer(|conn| {
+                conn.execute_batch(
+                    "INSERT INTO ask_threads VALUES ('ask_fixture', 'Notes', '{}', 1);
+                 INSERT INTO ask_turns (id, thread_id, question, asked_at)
+                   VALUES ('turn_fixture', 'ask_fixture', 'Question', 1);",
+                )
+                .map_err(internal)?;
+                Ok(())
+            })
+            .unwrap();
+        let cancel = core.seed_running_ask_for_test("turn_fixture", "ask_fixture");
+        let mut socket = connect(&core).await;
+        send(
+            &mut socket,
+            "external_authenticate",
+            json!({"token": created.token}),
+        )
+        .await;
+        assert_eq!(reply(&mut socket).await.unwrap()["result"], json!({}));
+        let (authorized, resume) = pause_next(&core, Checkpoint::BeforeDispatch);
+        let invocation =
+            json!({"command": "ask_thread_delete", "args": {"thread_id": "ask_fixture"}});
+        send(&mut socket, "invoke_command", invocation.clone()).await;
+        within(authorized).await.unwrap();
+        let lower = core
+            .set_external_grant_level(
+                &settings(),
+                ExternalGrantSetLevelArgs {
+                    grant_id: grant.id,
+                    access_level: ExternalGrantLevel::Edit,
+                    rev: grant.rev,
+                },
+            )
+            .unwrap();
+        resume.send(()).unwrap();
+        assert_eq!(
+            reply(&mut socket).await.unwrap()["result"]["error"]["code"],
+            "permission_denied"
+        );
+        assert!(!cancel.is_cancelled());
+        assert_eq!(count(&core, "SELECT count(*) FROM ask_threads"), 1);
+        assert_eq!(count(&core, "SELECT count(*) FROM ask_turns"), 1);
+
+        core.set_external_grant_level(
+            &settings(),
+            ExternalGrantSetLevelArgs {
+                grant_id: lower.id,
+                access_level: ExternalGrantLevel::Delete,
+                rev: lower.rev,
+            },
+        )
+        .unwrap();
+        send(&mut socket, "invoke_command", invocation).await;
+        assert_eq!(
+            reply(&mut socket).await.unwrap()["result"]["result"],
+            json!({})
+        );
+        assert!(cancel.is_cancelled());
+        assert_eq!(count(&core, "SELECT count(*) FROM ask_threads"), 0);
+        assert_eq!(count(&core, "SELECT count(*) FROM ask_turns"), 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn external_topics_merge_rechecks_membership_on_writer() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, created) = core_and_grant(dir.path());
+        core.set_external_grant_level(
+            &settings(),
+            ExternalGrantSetLevelArgs {
+                grant_id: created.grant.id,
+                access_level: ExternalGrantLevel::Delete,
+                rev: created.grant.rev,
+            },
+        )
+        .unwrap();
+        core.store().on_writer(|conn| {
+            conn.execute_batch(
+                "INSERT INTO topics VALUES ('top_source', 1, 'Source', NULL, 1, 1),
+                                           ('top_target', 1, 'Target', NULL, 1, 1);
+                 INSERT INTO calls (id, rev, started_at, title, call_type, status, mode_used, privacy_class)
+                    VALUES ('call_allowed', 1, 1, 'Allowed', 'planning', 'ready', 'cloud', 'normal'),
+                           ('call_sensitive', 1, 2, 'Sensitive', 'planning', 'ready', 'cloud', 'sensitive');
+                 INSERT INTO items (id, rev, call_id, kind, text, lang, status, review_state, created_by, topic_id)
+                    VALUES ('itm_allowed', 1, 'call_allowed', 'action_item', 'Allowed', 'en', 'open', 'accepted', 'user', 'top_source'),
+                           ('itm_sensitive', 1, 'call_sensitive', 'action_item', 'Sensitive', 'en', 'open', 'accepted', 'user', NULL);",
+            ).map_err(internal)?;
+            Ok(())
+        }).unwrap();
+        let mut socket = connect(&core).await;
+        send(
+            &mut socket,
+            "external_authenticate",
+            json!({"token": created.token}),
+        )
+        .await;
+        assert_eq!(reply(&mut socket).await.unwrap()["result"], json!({}));
+        let (authorized, resume) = pause_next(&core, Checkpoint::BeforeDispatch);
+        send(&mut socket, "invoke_command", json!({"command": "topics_merge", "args": {"source": "top_source", "target": "top_target"}})).await;
+        within(authorized).await.unwrap();
+        core.store()
+            .on_writer(|conn| {
+                conn.execute(
+                    "UPDATE items SET topic_id = 'top_source' WHERE id = 'itm_sensitive'",
+                    [],
+                )
+                .map_err(internal)?;
+                Ok(())
+            })
+            .unwrap();
+        resume.send(()).unwrap();
+        let refused = reply(&mut socket).await.unwrap();
+        assert_eq!(
+            refused["result"]["error"]["code"], "permission_denied",
+            "{refused}"
+        );
+        assert_eq!(count(&core, "SELECT count(*) FROM topics"), 2);
+        assert_eq!(
+            count(
+                &core,
+                "SELECT count(*) FROM items WHERE topic_id = 'top_source' AND rev = 1"
+            ),
+            2
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn external_handoff_cancel_rechecks_writer_policy() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, created) = core_and_grant(dir.path());
+        seed_calls(&core, &["call_fixture"]);
+        core.store().on_writer(|conn| {
+            conn.execute_batch("INSERT INTO items
+                (id, rev, call_id, kind, text, lang, status, review_state, created_by, is_engineering)
+                VALUES ('itm_fixture', 1, 'call_fixture', 'action_item', 'Test', 'en', 'open', 'accepted', 'user', 1);")
+                .map_err(internal)?;
+            Ok(())
+        }).unwrap();
+        let noter_handoff::Begin::Started { cancel, .. } = core.handoffs.begin("itm_fixture")
+        else {
+            panic!("expected generation");
+        };
+        let mut socket = connect(&core).await;
+        send(
+            &mut socket,
+            "external_authenticate",
+            json!({"token": created.token}),
+        )
+        .await;
+        assert_eq!(reply(&mut socket).await.unwrap()["result"], json!({}));
+        let (authorized, resume) = pause_next(&core, Checkpoint::BeforeDispatch);
+        let args = json!({"command": "handoff_cancel", "args": {"item_id": "itm_fixture"}});
+        send(&mut socket, "invoke_command", args.clone()).await;
+        within(authorized).await.unwrap();
+        core.store()
+            .on_writer(|conn| {
+                conn.execute(
+                    "UPDATE calls SET privacy_class = 'sensitive' WHERE id = 'call_fixture'",
+                    [],
+                )
+                .map_err(internal)?;
+                Ok(())
+            })
+            .unwrap();
+        resume.send(()).unwrap();
+        let refused = reply(&mut socket).await.unwrap();
+        assert_eq!(
+            refused["result"]["error"]["code"], "permission_denied",
+            "{refused}"
+        );
+        assert!(!cancel.is_cancelled());
+        assert_eq!(
+            count(
+                &core,
+                "SELECT count(*) FROM changes WHERE reason = 'handoff_cancel'"
+            ),
+            0
+        );
+
+        core.store()
+            .on_writer(|conn| {
+                conn.execute(
+                    "UPDATE calls SET privacy_class = 'normal' WHERE id = 'call_fixture'",
+                    [],
+                )
+                .map_err(internal)?;
+                Ok(())
+            })
+            .unwrap();
+        send(&mut socket, "invoke_command", args).await;
+        let allowed = reply(&mut socket).await.unwrap();
+        assert_eq!(
+            allowed["result"]["result"]["state"]["type"], "not_generated",
+            "{allowed}"
+        );
+        assert!(cancel.is_cancelled());
+        assert_eq!(count(&core, "SELECT count(*) FROM changes WHERE reason = 'handoff_cancel' AND actor LIKE 'external:%'"), 1);
+    }
+
+    #[tokio::test]
+    async fn external_card_pin_requires_its_evidence_call_policy() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, created) = core_and_grant(dir.path());
+        core.app().features.copilot = true;
+        seed_calls(&core, &["call_fixture", "call_evidence"]);
+        core.store().on_writer(|conn| {
+            conn.execute_batch(r#"UPDATE calls SET privacy_class = 'sensitive' WHERE id = 'call_evidence';
+                INSERT INTO cards (id, call_id, agent_id, agent, kind, title, provenance, state, lang, created_at)
+                   VALUES ('card_fixture', 'call_fixture', 'agent_fixture', 'Agent', 'pin', 'A task',
+                           '{"type":"past_call","call":{"id":"call_evidence","title":"Private","started_at":1,"call_type":"planning"},
+                             "span":{"call_id":"call_evidence","t0_ms":1,"t1_ms":2}}', 'shown', 'en', 1);"#)
+                .map_err(internal)?;
+            Ok(())
+        }).unwrap();
+        let mut socket = connect(&core).await;
+        send(
+            &mut socket,
+            "external_authenticate",
+            json!({"token": created.token}),
+        )
+        .await;
+        assert_eq!(reply(&mut socket).await.unwrap()["result"], json!({}));
+        send(
+            &mut socket,
+            "invoke_command",
+            json!({"command":"card_pin","args":{"card_id":"card_fixture"}}),
+        )
+        .await;
+        let refused = reply(&mut socket).await.unwrap();
+        assert_eq!(
+            refused["result"]["error"]["code"], "permission_denied",
+            "{refused}"
+        );
+        assert_eq!(
+            count(&core, "SELECT count(*) FROM cards WHERE state = 'shown'"),
+            1
+        );
+        assert_eq!(count(&core, "SELECT count(*) FROM items"), 0);
+    }
+
+    #[test]
+    fn external_agent_skill_checks_writer_before_staging_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, created) = core_and_grant(dir.path());
+        let view = core.agents_view().unwrap();
+        let agent = &view.agents[0];
+        let ctx = CommandCtx {
+            caller: Caller::External {
+                grant_id: created.grant.id,
+            },
+        };
+        let local = core
+            .agent_skill(AgentIdArgs {
+                agent_id: agent.id.clone(),
+            })
+            .unwrap();
+        let staged = dir.path().join(&agent.skill_path).with_extension("md.tmp");
+        let check: noter_db::WriterCheck = Arc::new(move |_| {
+            if staged.exists() {
+                return Err(internal("staged file was created before authorization"));
+            }
+            Err(denied())
+        });
+        let result = noter_db::with_writer_check(check, || {
+            core.save_agent_skill(
+                &ctx,
+                AgentSkillSaveArgs {
+                    agent_id: agent.id.clone(),
+                    rev: local.rev,
+                    body_md: "# New skill".into(),
+                },
+            )
+        });
+        assert_eq!(result.unwrap_err().code, ErrorCode::PermissionDenied);
+        assert_eq!(
+            core.agent_skill(AgentIdArgs {
+                agent_id: agent.id.clone()
+            })
+            .unwrap(),
+            local
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn external_started_frame_can_finish_after_response_deadline() {
+        let (mut client, socket) = UnixStream::pair().unwrap();
+        let (_, socket) = socket.into_split();
+        let deadline = Instant::now() + RESPONSE_BUDGET;
+        tokio::time::advance(RESPONSE_BUDGET - Duration::from_millis(1)).await;
+        let frame = response_frame(42, json!({"result": "x".repeat(900_000)}), deadline).unwrap();
+        let expected = frame.clone();
+        let write = tokio::spawn(async move { write_frame(&socket, &frame, deadline).await });
+        let mut prefix = [0; 1];
+        client.read_exact(&mut prefix).await.unwrap();
+        tokio::time::advance(Duration::from_millis(2)).await;
+        let mut actual = prefix.to_vec();
+        client.read_to_end(&mut actual).await.unwrap();
+        assert!(matches!(write.await.unwrap(), Handoff::Sent));
+        assert_eq!(actual, expected);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn external_stalled_frame_closes_without_a_complete_result() {
+        let (mut client, socket) = UnixStream::pair().unwrap();
+        let (_, socket) = socket.into_split();
+        let deadline = Instant::now() + RESPONSE_BUDGET;
+        let frame = response_frame(42, json!({"result": "x".repeat(900_000)}), deadline).unwrap();
+        let write = tokio::spawn(async move { write_frame(&socket, &frame, deadline).await });
+        let mut prefix = [0; 1];
+        client.read_exact(&mut prefix).await.unwrap();
+        assert!(matches!(write.await.unwrap(), Handoff::Closed));
+        assert!(Instant::now() < deadline);
+        let mut actual = prefix.to_vec();
+        client.read_to_end(&mut actual).await.unwrap();
+        assert!(!actual.ends_with(b"\n"));
+        assert!(serde_json::from_slice::<Value>(&actual).is_err());
     }
 
     #[tokio::test(start_paused = true)]

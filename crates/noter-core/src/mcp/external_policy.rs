@@ -6,19 +6,31 @@ use serde_json::Value;
 
 use super::{Connection, OptionalExtension};
 
-const ASK_THREAD_TURNS: &str = "SELECT a.scope, a.citations FROM ask_threads t
-     LEFT JOIN ask_turns a ON a.thread_id = t.id WHERE t.id = ?1";
+const ASK_THREAD_TURNS: &str =
+    "SELECT CASE WHEN a.id IS NULL THEN t.scope ELSE a.scope END, a.citations,
+     a.found IS NULL AND coalesce(a.answer_md, '') <> '', coalesce(a.sensitive_skipped, 0)
+     FROM ask_threads t LEFT JOIN ask_turns a ON a.thread_id = t.id WHERE t.id = ?1";
+
+const ASK_TURN: &str = "SELECT scope, citations, found IS NULL AND coalesce(answer_md, '') <> '',
+     sensitive_skipped FROM ask_turns WHERE id = ?1";
 
 #[derive(Clone, Default)]
 pub(super) struct Provenance {
     pub calls: BTreeSet<String>,
     sources: BTreeSet<String>,
     documents: BTreeSet<String>,
+    document_sources: BTreeSet<(String, String)>,
+    document_chunks: BTreeSet<(String, String)>,
     people: BTreeSet<String>,
     call_types: BTreeSet<String>,
     entities: BTreeSet<(String, String)>,
     ask_threads: BTreeSet<String>,
-    ask_scopes: Vec<Self>,
+    scoped_sources: Vec<Self>,
+    hidden_counts: bool,
+    library_calls: bool,
+    proposal_targets: bool,
+    ask_ratings: bool,
+    candidate_sources: bool,
     pub unresolved: bool,
 }
 
@@ -32,6 +44,7 @@ impl Provenance {
         let mut provenance = Self::default();
         let direct_call = match command {
             "transcript_span" => args["span"]["call_id"].as_str(),
+            "items_list" => args["filter"]["call_id"].as_str(),
             "transcript_snapshot"
             | "transcript_rename_speaker"
             | "transcript_split_segment"
@@ -90,10 +103,12 @@ impl Provenance {
             Ok(())
         };
         match command {
-            "person_get" => resolve(
-                "person_id",
-                "SELECT DISTINCT call_id FROM speakers WHERE person_id = ?1",
-            )?,
+            "person_get" | "person_update" => {
+                if let Some(id) = args.get("person_id").and_then(Value::as_str) {
+                    provenance.calls.extend(person_calls(conn, id)?);
+                    provenance.entities.insert(("person".into(), id.to_owned()));
+                }
+            }
             "topic_get" | "topic_rename" => resolve(
                 "topic_id",
                 "SELECT DISTINCT call_id FROM items WHERE topic_id = ?1",
@@ -110,6 +125,25 @@ impl Provenance {
             }
             _ => {}
         }
+        if matches!(
+            command,
+            "today_get"
+                | "ask_scope_presets"
+                | "perf_overview"
+                | "agents_get"
+                | "agent_switched_off_ack"
+                | "calls_list"
+                | "proposals_list"
+                | "search"
+        ) || (command == "items_list" && direct_call.is_none())
+        {
+            // These aggregates read across the library, including summaries without call IDs.
+            provenance.library_calls = true;
+            provenance.calls.extend(library_calls(conn)?);
+        }
+        provenance.proposal_targets =
+            matches!(command, "today_get" | "proposals_list" | "perf_overview");
+        provenance.ask_ratings = command == "perf_overview";
         if command == "audio_delete_older" {
             if let Some(days) = args["older_than_days"].as_i64().filter(|days| *days > 0) {
                 let cutoff = now.saturating_sub(days * 86_400_000);
@@ -136,13 +170,43 @@ impl Provenance {
             let (field, sql) = if matches!(command, "ask_thread_get" | "ask_thread_delete") {
                 ("thread_id", ASK_THREAD_TURNS)
             } else {
-                (
-                    "turn_id",
-                    "SELECT scope, citations FROM ask_turns WHERE id = ?1",
-                )
+                ("turn_id", ASK_TURN)
             };
             if let Some(id) = args.get(field).and_then(Value::as_str) {
                 provenance.read_ask_turns(conn, sql, id)?;
+            }
+        }
+        if matches!(
+            command,
+            "card_pin" | "card_dismiss" | "card_unpin" | "card_rate"
+        ) {
+            if let Some(id) = args.get("card_id").and_then(Value::as_str) {
+                let record: Option<(String, Option<String>, Option<String>)> = conn
+                    .query_row(
+                        "SELECT call_id, provenance, item_id FROM cards WHERE id = ?1",
+                        [id],
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    )
+                    .optional()
+                    .map_err(internal)?;
+                if let Some((call, evidence, item)) = record {
+                    if let Some(evidence) = evidence {
+                        provenance.inspect_ask_turn(
+                            &serde_json::json!({"call_id": call}),
+                            &serde_json::from_str(&evidence).map_err(internal)?,
+                        );
+                    }
+                    if let Some(item) = item {
+                        provenance.calls.extend(item_calls(conn, &item)?);
+                    }
+                }
+            }
+        }
+        if let Some((key, _)) = reference {
+            if key == "item_id" {
+                if let Some(id) = args.get(key).and_then(Value::as_str) {
+                    provenance.calls.extend(item_calls(conn, id)?);
+                }
             }
         }
         if command == "tags_list" {
@@ -177,6 +241,10 @@ impl Provenance {
                 .unwrap_or(Value::Null);
             if let Some(stored) = row.get::<_, Option<String>>(1).map_err(internal)? {
                 self.inspect_ask_turn(&scope, &serde_json::from_str(&stored).map_err(internal)?);
+                self.unresolved |= row.get::<_, bool>(2).map_err(internal)?;
+                self.hidden_counts |= row.get::<_, i64>(3).map_err(internal)? > 0;
+            } else {
+                self.inspect(&scope);
             }
         }
         Ok(found)
@@ -192,6 +260,8 @@ impl Provenance {
         // Only this turn's recorded scope can authorize its document citations.
         let mut context = Self {
             documents: cited.documents,
+            document_sources: cited.document_sources,
+            document_chunks: cited.document_chunks,
             sources: cited.sources,
             ..Self::default()
         };
@@ -206,7 +276,25 @@ impl Provenance {
                 .people
                 .extend(values.iter().filter_map(Value::as_str).map(str::to_owned));
         }
-        self.ask_scopes.push(context);
+        self.scoped_sources.push(context);
+    }
+
+    pub fn inspect_search(&mut self, value: &Value) {
+        if let Some(object) = value.as_object() {
+            for (section, value) in object {
+                if section == "documents" {
+                    let mut scope = Self {
+                        people: self.people.clone(),
+                        call_types: self.call_types.clone(),
+                        ..Self::default()
+                    };
+                    scope.inspect(value);
+                    self.scoped_sources.push(scope);
+                } else {
+                    self.inspect(value);
+                }
+            }
+        }
     }
 
     pub fn inspect(&mut self, value: &Value) {
@@ -216,6 +304,25 @@ impl Provenance {
                     (object.get("turn_id"), object.get("citations"))
                 {
                     self.inspect_ask_turn(&value["scope"], citations);
+                    self.unresolved |= value["stopped"] == Value::Bool(true)
+                        && value["answer_md"]
+                            .as_str()
+                            .is_some_and(|text| !text.is_empty());
+                    self.hidden_counts |=
+                        value["sensitive_sources_skipped"].as_u64().unwrap_or(0) > 0;
+                    let meta = &value["meta"];
+                    if value["scope"]["call_id"].is_null()
+                        && ["call_hits", "item_hits"]
+                            .into_iter()
+                            .any(|key| meta[key].as_u64().unwrap_or(0) != 0)
+                    {
+                        self.library_calls = true;
+                    }
+                    if meta["document_hits"].as_u64().unwrap_or(0) != 0 {
+                        if let Some(scope) = self.scoped_sources.last_mut() {
+                            scope.candidate_sources = true;
+                        }
+                    }
                     return;
                 }
                 if let Some(id) = object.get("id").and_then(Value::as_str) {
@@ -247,6 +354,12 @@ impl Provenance {
                     {
                         self.entities.insert(("topic".into(), id.to_owned()));
                     }
+                    if object.contains_key("last_call_at") && object.contains_key("you_owe") {
+                        self.entities.insert(("person".into(), id.to_owned()));
+                    }
+                    if let Some(id) = value["merge_suggestion"]["id"].as_str() {
+                        self.entities.insert(("topic".into(), id.to_owned()));
+                    }
                     if object.contains_key("started_at") && object.contains_key("call_type") {
                         self.calls.insert(id.to_owned());
                     }
@@ -256,6 +369,21 @@ impl Provenance {
                     {
                         self.sources.insert(id.to_owned());
                     }
+                }
+                if let (Some(document), Some(source)) =
+                    (value["document_id"].as_str(), value["source_id"].as_str())
+                {
+                    self.document_sources
+                        .insert((document.to_owned(), source.to_owned()));
+                }
+                if let (Some(document), Some(chunk)) =
+                    (value["document_id"].as_str(), value["chunk_id"].as_str())
+                {
+                    self.document_chunks
+                        .insert((document.to_owned(), chunk.to_owned()));
+                }
+                if let Some(id) = value["topic"]["id"].as_str() {
+                    self.entities.insert(("topic".into(), id.to_owned()));
                 }
                 if object.contains_key("quote") && object.get("deleted") == Some(&Value::Bool(true))
                 {
@@ -284,6 +412,11 @@ impl Provenance {
                                 self.documents.insert(id.to_owned());
                             }
                         }
+                        "topic_id" => {
+                            if let Some(id) = value.as_str() {
+                                self.entities.insert(("topic".into(), id.to_owned()));
+                            }
+                        }
                         "source_id" => {
                             if let Some(id) = value.as_str() {
                                 self.sources.insert(id.to_owned());
@@ -302,7 +435,10 @@ impl Provenance {
         if self.unresolved {
             return Err(internal("external provenance is unavailable"));
         }
-        for scope in &self.ask_scopes {
+        if self.hidden_counts {
+            return Err(denied());
+        }
+        for scope in &self.scoped_sources {
             scope.verify(conn, require_rows)?;
         }
         for thread in &self.ask_threads {
@@ -313,8 +449,33 @@ impl Provenance {
             turns.verify(conn, require_rows)?;
         }
         let mut calls = self.calls.clone();
+        if self.library_calls {
+            calls.extend(library_calls(conn)?);
+        }
         let mut sources = self.sources.clone();
-        for (kind, id) in &self.entities {
+        if self.candidate_sources {
+            let candidates: BTreeSet<String> = conn
+                .prepare("SELECT id FROM sources WHERE mode = 'indexed'")
+                .and_then(|mut stmt| stmt.query_map([], |row| row.get(0))?.collect())
+                .map_err(internal)?;
+            sources.extend(candidates);
+        }
+        let mut entities = self.entities.clone();
+        if self.proposal_targets {
+            entities.extend(proposal_targets(conn)?);
+        }
+        if self.ask_ratings {
+            let ids: Vec<String> = conn.prepare(
+                "SELECT id FROM ask_turns WHERE rating IS NOT NULL AND found = 1 AND citations <> '[]'",
+            ).and_then(|mut stmt| stmt.query_map([], |row| row.get(0))?.collect())
+                .map_err(internal)?;
+            let mut turns = Self::default();
+            for id in ids {
+                turns.read_ask_turns(conn, ASK_TURN, &id)?;
+            }
+            turns.verify(conn, require_rows)?;
+        }
+        for (kind, id) in &entities {
             let sql = match kind.as_str() {
                 "call" => {
                     calls.insert(id.clone());
@@ -324,11 +485,22 @@ impl Provenance {
                     sources.insert(id.clone());
                     continue;
                 }
-                "item" => "SELECT call_id FROM items WHERE id = ?1",
+                "item" => {
+                    let references = item_calls(conn, id)?;
+                    if references.is_empty() {
+                        return Err(internal("unavailable external provenance item"));
+                    }
+                    calls.extend(references);
+                    continue;
+                }
                 "segment" => "SELECT call_id FROM segments WHERE id = ?1",
                 "speaker" => "SELECT call_id FROM speakers WHERE id = ?1",
                 "summary" => "SELECT call_id FROM summaries WHERE id = ?1",
                 "topic" => "SELECT DISTINCT call_id FROM items WHERE topic_id = ?1",
+                "person" => {
+                    calls.extend(person_calls(conn, id)?);
+                    continue;
+                }
                 _ => return Err(internal("unknown external provenance entity")),
             };
             let mut query = conn.prepare(sql).map_err(internal)?;
@@ -359,6 +531,13 @@ impl Provenance {
                     |row| row.get(0),
                 )
                 .map_err(internal)?;
+            if self
+                .document_sources
+                .iter()
+                .any(|(id, expected)| id == document && expected != &source)
+            {
+                return Err(internal("external document source changed"));
+            }
             sources.insert(source);
         }
         for source in &sources {
@@ -404,8 +583,98 @@ impl Provenance {
                 }
             }
         }
+        for (document, chunk) in &self.document_chunks {
+            let exists: bool = conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM doc_chunks WHERE id = ?1 AND document_id = ?2)",
+                    [chunk, document],
+                    |row| row.get(0),
+                )
+                .map_err(internal)?;
+            if !exists {
+                return Err(internal("external citation chunk is unavailable"));
+            }
+        }
         Ok(())
     }
+}
+
+fn proposal_targets(conn: &Connection) -> Result<BTreeSet<(String, String)>, CoreError> {
+    conn.prepare(
+        "SELECT DISTINCT entity_type, entity_id FROM changes
+         WHERE status = 'proposed' AND proposal_kind IS NOT NULL
+           AND entity_type IN ('call', 'item', 'segment', 'speaker', 'summary', 'source', 'topic', 'person')",
+    ).and_then(|mut stmt| stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect())
+        .map_err(internal)
+}
+
+fn item_calls(conn: &Connection, item: &str) -> Result<BTreeSet<String>, CoreError> {
+    let mut calls: BTreeSet<String> = conn.prepare(
+        "SELECT call_id FROM items WHERE id = ?1
+         UNION SELECT carried_from_call_id FROM items WHERE id = ?1 AND carried_from_call_id IS NOT NULL
+         UNION SELECT call_id FROM item_spans WHERE item_id = ?1",
+    ).and_then(|mut stmt| stmt.query_map([item], |row| row.get(0))?.collect())
+        .map_err(internal)?;
+    let evidence: Option<String> = conn
+        .query_row(
+            "SELECT e.ref FROM items i JOIN evidence e ON e.id = i.closed_by_evidence_id
+         WHERE i.id = ?1 AND e.source = 'call'",
+            [item],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(internal)?;
+    if let Some(reference) = evidence {
+        let span = crate::evidence::span_of(&reference)
+            .ok_or_else(|| internal("unavailable external item evidence"))?;
+        calls.insert(span.call_id.0);
+    }
+    Ok(calls)
+}
+
+fn library_calls(conn: &Connection) -> Result<BTreeSet<String>, CoreError> {
+    conn.prepare("SELECT id FROM calls")
+        .and_then(|mut stmt| stmt.query_map([], |row| row.get(0))?.collect())
+        .map_err(internal)
+}
+
+fn person_calls(conn: &Connection, person: &str) -> Result<BTreeSet<String>, CoreError> {
+    conn.prepare(&format!(
+        "{} UNION
+         SELECT i.call_id FROM items i WHERE i.owner_person_id = ?1
+           AND i.kind = 'action_item' AND {}",
+        crate::people::THEIR_CALLS,
+        crate::people::OPEN
+    ))
+    .and_then(|mut stmt| stmt.query_map([person], |row| row.get(0))?.collect())
+    .map_err(internal)
+}
+
+pub(crate) fn verify_person_calls(conn: &Connection, person: &str) -> Result<(), CoreError> {
+    Provenance {
+        calls: person_calls(conn, person)?,
+        ..Provenance::default()
+    }
+    .verify(conn, true)
+}
+
+pub(crate) fn verify_ask_evidence(
+    conn: &Connection,
+    scope: &noter_protocol::model::AskScope,
+    citations: &[noter_protocol::model::Citation],
+    hits: &[noter_protocol::Provenance],
+    prior: &[noter_protocol::AskTurnId],
+) -> Result<(), CoreError> {
+    let mut provenance = Provenance::default();
+    let scope = serde_json::to_value(scope).map_err(internal)?;
+    provenance.inspect_ask_turn(&scope, &serde_json::to_value(citations).map_err(internal)?);
+    provenance.inspect_ask_turn(&scope, &serde_json::to_value(hits).map_err(internal)?);
+    for id in prior {
+        if !provenance.read_ask_turns(conn, ASK_TURN, id.as_str())? {
+            return Err(internal("external prior Ask evidence disappeared"));
+        }
+    }
+    provenance.verify(conn, true)
 }
 
 pub(crate) fn call_policy(conn: &Connection, call: &str) -> Result<Option<()>, CoreError> {

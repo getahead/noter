@@ -560,18 +560,18 @@ impl CoreApi for Core {
 
     async fn people_list(
         &self,
-        _ctx: &CommandCtx,
+        ctx: &CommandCtx,
         args: PeopleListArgs,
     ) -> Result<PeopleList, CoreError> {
-        self.list_people(args)
+        self.list_people(ctx, args)
     }
 
     async fn person_get(
         &self,
-        _ctx: &CommandCtx,
+        ctx: &CommandCtx,
         args: PersonIdArgs,
     ) -> Result<PersonPage, CoreError> {
-        self.get_person(args)
+        self.get_person(ctx, args)
     }
 
     async fn person_create(
@@ -740,10 +740,10 @@ impl CoreApi for Core {
 
     async fn handoff_cancel(
         &self,
-        _ctx: &CommandCtx,
+        ctx: &CommandCtx,
         args: ItemIdArgs,
     ) -> Result<HandoffView, CoreError> {
-        self.cancel_handoff(args)
+        self.cancel_handoff(ctx, args)
     }
 
     async fn handoff_edit(
