@@ -56,7 +56,8 @@ describe("ExternalAgentsPane handlers (cpt-noter-flow-ui-external-agents-create-
     await settled();
     expect(events[0]).toEqual({ t: "submit" });
     expect(events[1]).toMatchObject({ t: "created", grant: { client_label: "Codex", access_level: "edit" }, token: expect.any(String) });
-    expect([...fake.handlerState.externalGrants.values()].map((g) => g.client_label)).toEqual(["Codex"]);
+    const listed = await bridge.core.externalGrantList({});
+    expect(listed.status === "ok" && listed.data.grants.map((g) => g.client_label)).toEqual(["Codex"]);
   });
   it("a refused create returns the form with a typed error; an empty name sends nothing", async () => {
     const tree = await pane(form("Codex"));
