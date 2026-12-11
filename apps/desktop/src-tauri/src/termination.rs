@@ -1,6 +1,6 @@
 //! Route AppKit's Dock and session termination requests through Noter's quit flow.
 
-use std::ffi::{c_void, CStr};
+use std::ffi::c_void;
 use std::sync::OnceLock;
 
 use objc2::runtime::{AnyClass, AnyObject, Sel};
@@ -32,7 +32,7 @@ pub fn install(app: &AppHandle<Wry>) {
     let callback: extern "C" fn(&AnyObject, Sel, &NSApplication) -> NSApplicationTerminateReply =
         should_terminate;
     // The enum is an NSUInteger, which uses the 64-bit `Q` encoding on supported macOS targets.
-    let encoding = CStr::from_bytes_with_nul(b"Q@:@\0").expect("static method encoding");
+    let encoding = c"Q@:@";
     // SAFETY: the callback uses AppKit's declared `applicationShouldTerminate:` argument and return ABI.
     if !unsafe {
         class_add_method(

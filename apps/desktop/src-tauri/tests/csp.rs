@@ -22,13 +22,33 @@ fn the_windows_csp_allows_only_local_sources() {
         })
         .collect();
     let directives: BTreeMap<_, _> = parsed.iter().cloned().collect();
-    assert_eq!(parsed.len(), directives.len(), "CSP directive names are unique: {csp}");
+    assert_eq!(
+        parsed.len(),
+        directives.len(),
+        "CSP directive names are unique: {csp}"
+    );
     let expected = BTreeMap::from([
-        ("connect-src".to_string(), vec!["ipc:".to_string(), "http://ipc.localhost".to_string()]),
+        (
+            "connect-src".to_string(),
+            vec!["ipc:".to_string(), "http://ipc.localhost".to_string()],
+        ),
         ("default-src".to_string(), vec!["'self'".to_string()]),
-        ("img-src".to_string(), vec!["'self'".to_string(), "asset:".to_string(), "data:".to_string()]),
+        (
+            "img-src".to_string(),
+            vec![
+                "'self'".to_string(),
+                "asset:".to_string(),
+                "data:".to_string(),
+            ],
+        ),
         ("script-src".to_string(), vec!["'self'".to_string()]),
-        ("style-src".to_string(), vec!["'self'".to_string(), "'unsafe-inline'".to_string()]),
+        (
+            "style-src".to_string(),
+            vec!["'self'".to_string(), "'unsafe-inline'".to_string()],
+        ),
     ]);
-    assert_eq!(directives, expected, "CSP directives and sources must stay local: {csp}");
+    assert_eq!(
+        directives, expected,
+        "CSP directives and sources must stay local: {csp}"
+    );
 }

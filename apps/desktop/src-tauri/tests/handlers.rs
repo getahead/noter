@@ -6,14 +6,14 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use noter_core::{Core, CoreDeps, EventEmitter, SystemClock};
-use noter_desktop::{Booted, builder, hotkey_pressed};
+use noter_desktop::{builder, hotkey_pressed, Booted};
 use noter_protocol::ipc::COMMANDS;
 use noter_protocol::model::WindowLabel;
 use noter_protocol::{CoreError, ErrorCode};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use tauri::ipc::{CallbackFn, InvokeBody};
 use tauri::test::{
-    INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder, mock_context, noop_assets,
+    get_ipc_response, mock_builder, mock_context, noop_assets, MockRuntime, INVOKE_KEY,
 };
 use tauri::webview::InvokeRequest;
 use tauri::{WebviewUrl, WebviewWindow, WebviewWindowBuilder};
