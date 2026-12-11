@@ -110,6 +110,7 @@ impl Core {
         *lock(&self.evidence_tools) = tools;
     }
 
+    // @cpt-dod:cpt-noter-dod-core-evidence-proposals-evidence:p1
     // @cpt-algo:cpt-noter-algo-core-evidence-proposals-collect:p1
     async fn collect_evidence(&self, ctx: &mut RunCtx) -> Result<(), Stop> {
         // @cpt-begin:cpt-noter-algo-core-evidence-proposals-collect:p1:inst-collect-tools

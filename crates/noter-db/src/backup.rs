@@ -108,6 +108,7 @@ pub struct Recovered {
     pub restored_from: String,
 }
 
+// @cpt-dod:cpt-noter-dod-core-maintenance-recovery:p1
 /// Replaces the corrupt database at `db` with the newest snapshot in `dir` that passes
 /// `verify`. The corrupt file (and its WAL) is kept beside it as `<db>.corrupt-<stamp>` and
 /// every snapshot stays, so recovery never destroys its own sources. With no passing snapshot

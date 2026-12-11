@@ -198,7 +198,7 @@ Every boundary (UI ↔ core, core ↔ engine, runtime ↔ noter-mcp, core ↔ sk
 
 #### One writer, one log
 
-- [ ] `p1` - **ID**: `cpt-noter-principle-core-single-writer`
+- [x] `p1` - **ID**: `cpt-noter-principle-core-single-writer`
 
 The core is the only process that writes the database, and every write that a user, a job or a model makes is a change-log row in the same transaction, with actor, before, after, reason and evidence. Undo is the change log played backwards; there is no second history. Capture data (confirmed segments, live speakers, gaps and marks written by capture, including user-pressed marks and pause gaps) is inserted in batches without change rows, because capture writes it as it happens, not as an edit of a record; the user's later edits to it are logged. Copilot card rows (state, outcome, rating) are written without change rows: they are the copilot's working record with its own 30-second undo and History has no card entity; the item a pin creates is logged (owner decision, 29 Nov 2026). Deleting calls (`capture_discard`, `calls_delete`) writes one change row per deleted call, not undoable, and that row carries no record content (PRD › Deletion) (Backend Teamlead M1 decision, 18 Oct 2026).
 
@@ -853,7 +853,7 @@ The log is append-only; a change to a change is a new row. Irreversible deletes 
 
 #### Jobs and evidence
 
-- [ ] `p1` - **ID**: `cpt-noter-component-core-jobs`
+- [x] `p1` - **ID**: `cpt-noter-component-core-jobs`
 
 ##### Why this component exists
 
@@ -985,7 +985,7 @@ No product rules: the session manager decides when the prompt shows; this compon
 
 #### Storage
 
-- [ ] `p1` - **ID**: `cpt-noter-component-core-storage`
+- [x] `p1` - **ID**: `cpt-noter-component-core-storage`
 
 ##### Why this component exists
 
