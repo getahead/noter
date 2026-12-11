@@ -248,6 +248,7 @@ export function ActivityPage({ filter, setFilter, focusId = null }: { filter: Ac
     return (
       <ProposalRow
         key={row.id}
+        bridge={bridge}
         row={row}
         state={state}
         prefs={prefs}

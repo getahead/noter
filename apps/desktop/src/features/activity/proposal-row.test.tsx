@@ -6,7 +6,7 @@ import { INITIAL, type RowState } from "./proposal";
 import { ProposalRow, type ProposalRowProps } from "./ProposalRow";
 
 const row = { id: "p1", rev: 1, created_at: Date.UTC(2026, 11, 9, 10, 52), actor: { type: "job", job_id: "j1", name: "evidence" }, title: "Apply term “ostor” to 14 older transcripts · 21 spans", reason: "You corrected it", term: "ostor", count: 14, target: { kind: "glossary", id: "g", label: "ostor" },
-  spans: [{ call_id: "c", t0_ms: 0, t1_ms: 1, before: "Check o-store", after: "Check ostor" }], spans_total: 21 } as unknown as Proposal;
+  spans: [{ call_id: "c", t0_ms: 0, t1_ms: 1, before: "Check o-store", after: "Check ostor" }], spans_total: 21, evidence: [] } as unknown as Proposal;
 const props = (state: RowState = INITIAL, o: Partial<ProposalRowProps> = {}): ProposalRowProps => ({
   row, state, prefs: { time_format: "h24", first_weekday: 1, time_zone: "UTC" }, current: null, variants: ["o-store", "o store"], tabIndex: 0,
   onToggle: vi.fn(), onDecide: vi.fn(), onRule: vi.fn(), onSaveRule: vi.fn(), onDismiss: vi.fn(), onRetry: vi.fn(), onUndo: vi.fn(), onLog: vi.fn(), focus: false, ...o,
@@ -16,6 +16,19 @@ const key = (p: ProposalRowProps, code: string, extra: object = {}) => {
   const li = {};
   (rendered(ProposalRow, p).props.onKeyDown as (e: unknown) => void)({ target: li, currentTarget: li, code, metaKey: false, ctrlKey: false, altKey: false, preventDefault: vi.fn(), ...extra });
 };
+
+describe("ProposalRow evidence (cpt-noter-flow-core-evidence-proposals-decide: inspect evidence before deciding)", () => {
+  const evidence = [{ id: "e1", source: "call", reference: "", url: null, span: null, summary: "Dmitri: the refactor shipped yesterday", confidence: "low", dated_at: 0, collected_at: 0 }];
+  const close = { ...row, kind: "close_item", title: "Close “Move the refactor”", spans: [], spans_total: 0, evidence } as unknown as Proposal;
+  it("the details list each evidence row with its summary, source and confidence; closed details hide them", () => {
+    const open = html({ phase: "EXPANDED" }, { row: close });
+    for (const s of ["Dmitri: the refactor shipped yesterday", "Call", "Low confidence"]) expect(open).toContain(s);
+    expect(html(INITIAL, { row: close })).not.toContain("the refactor shipped yesterday");
+  });
+  it("a proposal without evidence draws no evidence list", () => {
+    expect(html({ phase: "EXPANDED" }, { row: { ...close, evidence: [] } as never })).not.toContain("ii-evidence");
+  });
+});
 
 describe("ProposalRow (cpt-noter-component-ui-proposal-row)", () => {
   it("WAITING shows the title and Accept, Reject and Always for This Term…; EXPANDED shows every span and the count", () => {

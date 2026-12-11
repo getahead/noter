@@ -25,11 +25,11 @@ const STATUS = { open: "items.status.open", carried: "items.status.carried", han
 type Tab = "details" | "history";
 type Saved = "idle" | "saving" | "saved" | string;
 
-export function EvidenceRow({ bridge, e }: { bridge: Bridge; e: EvidenceView }) {
+export function EvidenceRow({ bridge, e, meta }: { bridge?: Bridge; e: EvidenceView; /** A dim line under the summary (Activity: source and confidence). */ meta?: string }) {
   return (
     <li className={`ii-evidence${e.span ? " ii-evidence--linked" : ""}`}>
-      {e.span && <div className="ii-evidence__source"><ProvenanceChip bridge={bridge} span={e.span} variant="chip" /></div>}
-      <span className="ii-evidence__summary">{e.summary}</span>
+      {e.span && bridge && <div className="ii-evidence__source"><ProvenanceChip bridge={bridge} span={e.span} variant="chip" /></div>}
+      <span className="ii-evidence__summary">{e.summary}{meta && <span className="np-dim"> · {meta}</span>}</span>
     </li>
   );
 }

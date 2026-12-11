@@ -1,17 +1,24 @@
 // proposal-row (full variant, prototype C.proposalRow): a waiting proposal with its details, decisions and outcome.
 // Return opens it; A, R and T act on it while it has focus. The core owns the decision; the row only shows its state.
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import type { ChangeRow, ProposalRow as Proposal, UiPrefs } from "../../core/bindings";
+import type { Bridge } from "../../app/bridge/bridge";
+import type { ChangeRow, ConfidenceLevel, EvidenceSource, ProposalRow as Proposal, UiPrefs } from "../../core/bindings";
 import { clock, t } from "../../i18n/format";
 import { DiffView } from "../../ui/diff/DiffView";
 import { PushButton } from "../../ui/primitives/push-button";
 import { actorLabel } from "../history/history";
+import { EvidenceRow } from "../items/ItemInspector";
 import { canAct, spanSummary, type RowState } from "./proposal";
 
 /** The outcome stays 10 s in Activity, paused while the pointer or focus is on the row. */
 export const OUTCOME_MS = 10_000;
 
+const SOURCE = { jira: "activity.evidence_source.jira", bitbucket: "activity.evidence_source.bitbucket", github: "activity.evidence_source.github", call: "activity.evidence_source.call" } as const satisfies Record<EvidenceSource, string>;
+const CONFIDENCE = { high: "activity.evidence_confidence.high", medium: "activity.evidence_confidence.medium", low: "activity.evidence_confidence.low" } as const satisfies Record<ConfidenceLevel, string>;
+
 export interface ProposalRowProps {
+  /** Opens an evidence row's span; without it the span link is not drawn. */
+  bridge?: Bridge;
   row: Proposal;
   state: RowState;
   prefs: UiPrefs | undefined;
@@ -65,6 +72,12 @@ export function ProposalRow(p: ProposalRowProps) {
   const busy = state.phase === "APPLYING";
   const waiting = canAct(state, "accept");
   const spans = row.spans ?? [];
+  // the evidence behind a proposal (a quote, its call span, the source and confidence) is read before Accept or Reject
+  const evidence = row.evidence.length > 0 && (
+    <ul className="ii-evidence-list">
+      {row.evidence.map((e) => <EvidenceRow key={e.id} bridge={p.bridge} e={e} meta={t("activity.evidence_meta", { source: t(SOURCE[e.source]), confidence: t(CONFIDENCE[e.confidence]) })} />)}
+    </ul>
+  );
   return (
     <li
       ref={li}
@@ -103,6 +116,7 @@ export function ProposalRow(p: ProposalRowProps) {
             )}
             {spans.map((s, i) => <DiffView key={[s.call_id, s.t0_ms, i].join(":")} before={s.before} after={s.after} />)}
             {(row.spans_total ?? 0) > spans.length && <div className="np-dim">{t("activity.spans_shown", { shown: spans.length, total: row.spans_total ?? 0 })}</div>}
+            {evidence}
           </div>
         )}
       </div>
