@@ -38,7 +38,7 @@ milestone: M5
 
 <!-- /toc -->
 
-- [x] `p6` - **ID**: `cpt-noter-featstatus-ui-activity`
+- [ ] `p6` - **ID**: `cpt-noter-featstatus-ui-activity`
 
 ## 1. Feature Context
 
