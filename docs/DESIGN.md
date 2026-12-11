@@ -3074,7 +3074,7 @@ Person page, Overview:
 
 #### Screen — Activity
 
-- [ ] `p2` - **ID**: `cpt-noter-component-screen-activity`
+- [x] `p2` - **ID**: `cpt-noter-component-screen-activity`
 
 ##### Why this component exists
 
@@ -7168,7 +7168,7 @@ Topic threads group decisions and open questions about one subject across calls,
 
 #### Component — Proposal row
 
-- [ ] `p2` - **ID**: `cpt-noter-component-ui-proposal-row`
+- [x] `p2` - **ID**: `cpt-noter-component-ui-proposal-row`
 
 ##### Why this component exists
 
