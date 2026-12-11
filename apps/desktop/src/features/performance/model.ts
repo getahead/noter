@@ -73,3 +73,13 @@ export const stageLabelKey = (stage: string): MsgKey | null => STAGE_LABEL[stage
 /** The p95 against its budget as a whole percent, capped at the full bar; none without a p95 or a budget. */
 export const barFill = (s: { p95_ms: number | null; budget_ms: number }): number | null =>
   s.p95_ms === null || s.budget_ms <= 0 ? null : Math.min(100, Math.round((s.p95_ms / s.budget_ms) * 100));
+
+/** One decimal everywhere; a `%` unit's value is a 0..1 fraction and reads as a percent. */
+export const displayNumber = (v: number, unit: string): number => Math.round((unit === "%" ? v * 100 : v) * 10) / 10;
+
+const STAGE_ORDER = ["confirmed_text", "signals", "retrieval", "first_token", "full_card", "merge"];
+/** Where a stage runs in the pipeline; a stage this build does not know comes last. */
+export const stageRank = (stage: string): number => (STAGE_ORDER.includes(stage) ? STAGE_ORDER.indexOf(stage) : STAGE_ORDER.length);
+
+const TRIGGER_LABEL: Record<string, MsgKey> = { question: "perf.call.trigger.question", topic_change: "perf.call.trigger.topic_change", tick: "perf.call.trigger.tick" };
+export const triggerLabelKey = (trigger: string): MsgKey | null => TRIGGER_LABEL[trigger] ?? null;

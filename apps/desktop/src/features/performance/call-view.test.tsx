@@ -1,10 +1,13 @@
+import type { ReactNode } from "react";
 import { renderToString } from "react-dom/server";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Bridge } from "../../app/bridge/bridge";
 import { BridgeProvider } from "../../app/bridge/context";
 import type { CallPerf } from "../../core/bindings";
+import { find } from "../../ui/testing";
 import { pageFor } from "../shell/pages";
+import { CallPerformanceToolbar, callSubtitle } from "./CallPerformanceToolbar";
 import { resetCall } from "./call-actions";
 import * as call from "./call-actions";
 import { callRoute } from "./call-model";
@@ -26,12 +29,13 @@ const render = (patch: Partial<call.CallState>) => {
   return renderToString(<BridgeProvider value={{} as Bridge}>{pageFor("performance", route).render(route)}</BridgeProvider>);
 };
 
+const opened = vi.fn(async () => ({ status: "ok", data: {} }));
 beforeEach(resetCall);
 
 describe("Call performance page (cpt-noter-flow-ui-performance-call)", () => {
   it("shows the head, every tick with its total, stages, outcome and the footnote", () => {
     const html = render({ read: "READY", perf: perf() });
-    for (const text of ["Call performance", "Weekly sync", "25 min", "Open Call", "Over budget only", "Tick 1 · 1:01 · question · 1.9 s", "Tick 2", "over budget", "first_token 2,400 ms of 2,000 ms", "Dropped", "Ticks with a card or a drop: 1"]) expect(html).toContain(text);
+    for (const text of ["Over budget only", "Tick 1 · 1:01 · Question · 1.9 s", "Tick 2", "over budget", "Claude first token 2,400 ms of 2,000 ms", "Dropped", "Weekly sync · Dec 1, 2026 · 25 min · 1 ticks with a card or a drop"]) expect(html).toContain(text);
   });
   it("shows the ticks as a table with a mini stage timeline per tick", () => {
     const html = render({ read: "READY", perf: perf() });
@@ -52,5 +56,34 @@ describe("Call performance page (cpt-noter-flow-ui-performance-call)", () => {
     expect(gone).toContain("This call no longer exists.");
     expect(gone).not.toContain("Weekly sync");
     expect(render({ read: "ERROR", perf: null })).toContain("Try Again");
+  });
+  it("names the stages as the overview does, in pipeline order, and the trigger in words", () => {
+    const p = perf();
+    p.ticks[0] = { ...p.ticks[0]!, trigger: "tick", stages: [{ stage: "merge", ms: 10, budget_ms: 50, state: "ok" }, { stage: "signals", ms: 100, budget_ms: 250, state: "ok" }] };
+    const html = render({ read: "READY", perf: p });
+    expect(html).toContain("Signals 100 ms");
+    expect(html.indexOf("Signals 100 ms")).toBeLessThan(html.indexOf("Merge across agents 10 ms"));
+    expect(html).not.toContain("signals 100");
+    expect(html).toContain("· tick ·".replace("tick", "Scheduled tick"));
+  });
+  it("the toolbar carries the call's title, its date, length and Call performance, and Open Call", () => {
+    const sub = callSubtitle(perf());
+    expect(sub).toBe("Dec 1, 2026 · 25 min · Call performance");
+    expect(callSubtitle(perf({ duration_ms: null }))).toBe("Dec 1, 2026 · Call performance");
+    resetCall();
+    Object.assign(call.callState(), { id: "c1", read: "READY", perf: perf() });
+    let content: ReactNode;
+    const Probe = () => ((content = CallPerformanceToolbar({ route: callRoute("c1"), bridge: { act: (_k: string, _c: string, run: () => unknown) => run(), core: { windowNavigate: opened } } as unknown as Bridge, base: {} as never, inspectorOpen: false, onToggleInspector() {} })), null);
+    renderToString(<Probe />);
+    const bar = content as { props: { title: string; subtitle: string; trailing: ReactNode } };
+    expect(bar.props.title).toBe("Weekly sync");
+    expect(bar.props.subtitle).toBe(sub);
+    (find(bar.props.trailing, (p) => p.label === "Open Call").props.onAction as () => void)();
+    expect(opened).toHaveBeenCalledWith({ target: { type: "call_page", call_id: "c1", tab: "summary" } });
+  });
+  it("draws a mini timeline per tick, widest stage widest", () => {
+    const html = render({ read: "READY", perf: perf() });
+    expect(html.match(/class="e-mini"/g)).toHaveLength(2);
+    expect(html).toContain('class="e-mini__seg"');
   });
 });

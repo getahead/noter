@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Bridge } from "../../app/bridge/bridge";
 import { BridgeProvider } from "../../app/bridge/context";
 import type { PerfOverview } from "../../core/bindings";
+import { DialogsProvider } from "../../ui/dialogs/host";
 import { pageFor } from "../shell/pages";
 import { resetPerformance } from "./actions";
 import "./register";
@@ -14,7 +15,7 @@ const render = (overview: PerfOverview | null, read: "LOADING" | "READY" | "ERRO
   // the store is module-level: seed it through its own setter path
   Object.assign(actions.performanceState(), { overview, read, stage });
   const page = pageFor("performance")!;
-  return renderToString(<BridgeProvider value={{} as Bridge}>{page.render({ type: "performance" } as never)}</BridgeProvider>);
+  return renderToString(<BridgeProvider value={{} as Bridge}><DialogsProvider>{page.render({ type: "performance" } as never)}</DialogsProvider></BridgeProvider>);
 };
 const ov = (o: Partial<PerfOverview> = {}): PerfOverview => ({
   tiles: [{ metric: "answer_card", label: "Answer card", unit: "s", p95: 9.8, target: 9, blocker: true, state: "over", trend: [] }, { metric: "hypothesis_lag", label: "Hypothesis lag", unit: "s", p95: null, target: 2, blocker: false, state: "not_enough_data", trend: [] }],
@@ -33,6 +34,9 @@ describe("Performance page (cpt-noter-component-screen-performance)", () => {
     expect(html).toContain("Release blocker");
     expect(html).toContain("Not enough data");
     expect(html).not.toContain("0 s");
+  });
+  it("a tile's state word is separated from its name, so assistive text reads 'Over Answer card'", () => {
+    expect(render(ov())).toMatch(/Over<\/span> <button/);
   });
   it("an empty scope replaces the blocks with the first-call message", () => {
     const html = render(ov({ calls_measured: 0 }));
@@ -76,7 +80,7 @@ describe("Performance page (cpt-noter-component-screen-performance)", () => {
   it("a selected metric narrows the rows to the ones that hold it back", () => {
     const o = ov({ bottlenecks: [{ stage: "signals", component: "S", agent: null, over: 1, near: 0, example_calls: [], metrics: ["hypothesis_lag"] }] });
     Object.assign(actions.performanceState(), { overview: o, read: "READY", stage: null, metric: "answer_card" });
-    expect(renderToString(<BridgeProvider value={{} as Bridge}>{pageFor("performance")!.render({ type: "performance" } as never)}</BridgeProvider>)).toContain("No bottleneck for this filter.");
+    expect(renderToString(<BridgeProvider value={{} as Bridge}><DialogsProvider>{pageFor("performance")!.render({ type: "performance" } as never)}</DialogsProvider></BridgeProvider>)).toContain("No bottleneck for this filter.");
   });
   it("the stage timeline has one button per stage with p95 and budget, marks over-budget by state, and picks the stage", () => {
     const o = ov({ stages: [
@@ -92,8 +96,21 @@ describe("Performance page (cpt-noter-component-screen-performance)", () => {
   it("a selected metric adds the filter note and Clear beside the Targets heading", () => {
     resetPerformance();
     Object.assign(actions.performanceState(), { overview: ov(), read: "READY", stage: null, metric: "answer_card" });
-    const html = renderToString(<BridgeProvider value={{} as Bridge}>{pageFor("performance")!.render({ type: "performance" } as never)}</BridgeProvider>);
+    const html = renderToString(<BridgeProvider value={{} as Bridge}><DialogsProvider>{pageFor("performance")!.render({ type: "performance" } as never)}</DialogsProvider></BridgeProvider>);
     expect(html).toContain("· filtered to Answer card");
     expect(html).toContain("Clear");
+  });
+  it("a rate tile reads as whole percents with a ≥ target, the median has one decimal and the parts are separated", () => {
+    const o = ov();
+    o.tiles = [
+      { metric: "calls_without_dropouts", label: "Calls without dropouts", unit: "%", p95: 1, p50: 1, target: 0.99, blocker: true, state: "ok", trend: [], higher_is_better: true },
+      { metric: "answer_card", label: "Answer card", unit: "s", p95: 9.8, p50: 2.83, target: 9, blocker: false, state: "over", trend: [] },
+    ];
+    const html = render(o);
+    expect(html).toContain("100 %");
+    expect(html).toContain("Target ≥ 99 %");
+    expect(html).toContain("Median 2.8 s");
+    expect(html).toMatch(/Target 9 s<\/span> <span[^>]*>Median/);
+    expect(html).not.toContain("0.99");
   });
 });

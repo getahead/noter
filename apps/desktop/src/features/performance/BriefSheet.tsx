@@ -9,7 +9,7 @@ import { t } from "../../i18n/format";
 import type { SheetProps } from "../../ui/dialogs/sheets";
 import { InlineBanner } from "../../ui/feedback/inline-banner";
 import { PushButton } from "../../ui/primitives/push-button";
-import { Sheet, SheetFooter } from "../../ui/primitives/sheet";
+import { Sheet } from "../../ui/primitives/sheet";
 import { openLabel, toolLabel } from "../handoff/controls";
 import { closeBrief, copiedTimer, copyAndAnnounce, mappingWatch, openIn, saveBrief, useBrief } from "./brief-actions";
 import { canOpen } from "./brief-model";
@@ -40,7 +40,7 @@ export function BriefSheet({ close, bridge, onAddMapping }: Props) {
         <div className="np-dim">{t("perf.brief.period", { period: t(PERIOD[s.scope.period] ?? "perf.period.days7") })}</div>
       </div>
       <div className="np-sheet__body" aria-busy={s.phase === "PREPARING"}>
-        {s.markdown !== null && <pre aria-label={t("perf.brief.preview")}>{s.markdown}</pre>}
+        {s.markdown !== null && <pre className="pf-brief-md" aria-label={t("perf.brief.preview")}>{s.markdown}</pre>}
         {s.phase === "NO_MAPPING" && (
           <p>
             {t("perf.brief.no_mapping")} <PushButton label={t("perf.brief.add_mapping")} size="small" variant="quiet" onAction={onAddMapping} />
@@ -48,13 +48,17 @@ export function BriefSheet({ close, bridge, onAddMapping }: Props) {
         )}
         {failure && <InlineBanner banner={{ id: "perf-brief-error", severity: "error", text: failure }} />}
       </div>
-      <SheetFooter>
-        <PushButton label={t("dialogs.cancel")} onAction={dismiss} />
-        <PushButton label={s.phase === "COPIED" ? t("perf.brief.copied") : t("perf.brief.copy")} disabled={s.markdown === null} onAction={() => void copy()} />
-        <PushButton label={t("perf.brief.save")} disabled={s.markdown === null || busy} onAction={() => void saveBrief(bridge)} />
-        {tool("codex")}
-        {tool("claude_code")}
-      </SheetFooter>
+      <div className="np-sheet__foot pf-brief-foot">
+        <div>
+          <PushButton label={t("dialogs.cancel")} onAction={dismiss} />
+          <PushButton label={s.phase === "COPIED" ? t("perf.brief.copied") : t("perf.brief.copy")} disabled={s.markdown === null} onAction={() => void copy()} />
+          <PushButton label={t("perf.brief.save")} disabled={s.markdown === null || busy} onAction={() => void saveBrief(bridge)} />
+        </div>
+        <div className="pf-brief-open">
+          {tool("claude_code")}
+          {tool("codex")}
+        </div>
+      </div>
     </Sheet>
   );
 }
