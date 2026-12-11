@@ -15,7 +15,9 @@ export function jobState(job: JobRow, run: JobRunRow | null): JobState {
   if (run?.status === "paused") return "PAUSED";
   // @cpt-end:cpt-noter-state-ui-activity-job:p6:inst-pause
   // @cpt-begin:cpt-noter-state-ui-activity-job:p6:inst-start
+  // @cpt-begin:cpt-noter-state-ui-activity-job:p6:inst-resume
   if (job.running || run?.status === "running") return "RUNNING"; // switching a job off never cancels its run
+  // @cpt-end:cpt-noter-state-ui-activity-job:p6:inst-resume
   // @cpt-end:cpt-noter-state-ui-activity-job:p6:inst-start
   // @cpt-begin:cpt-noter-state-ui-activity-job:p6:inst-wait
   if (run?.status === "queued" || (job.blocked_by_call && job.enabled)) return "WAITING"; // the core holds it during a call
@@ -30,7 +32,9 @@ export function jobState(job: JobRow, run: JobRunRow | null): JobState {
   // @cpt-begin:cpt-noter-state-ui-activity-job:p6:inst-cancel
   if (run?.status === "cancelled") return "CANCELLED";
   // @cpt-end:cpt-noter-state-ui-activity-job:p6:inst-cancel
+  // @cpt-begin:cpt-noter-state-ui-activity-job:p6:inst-enable
   return "IDLE";
+  // @cpt-end:cpt-noter-state-ui-activity-job:p6:inst-enable
 }
 
 // @cpt-begin:cpt-noter-flow-ui-activity-maintenance:p6:inst-settings

@@ -104,6 +104,15 @@ describe("ActivityView (cpt-noter-flow-ui-activity-browse)", () => {
     expect(html({ sections: { failures: [], proposals: [], changes: [closed] } })).toContain("Closed: PR #448 merged on 14 Oct");
     expect(html({ sections: { failures: [], proposals: [], changes: [{ ...closed, field: "title" } as ChangeRow] } })).not.toContain("Closed:");
   });
+  it("a single change offers Undo and Open, never Diff; Diff belongs to the batch row", () => {
+    const out = html({ sections: { failures: [], proposals: [], changes: [change] } });
+    expect(out).toContain("Undo");
+    expect(out).not.toContain(">Diff<");
+  });
+  it("the day group follows the core's today, not the browser clock", () => {
+    const out = html({ today: "2026-10-16", now: Date.UTC(2031, 0, 1), sections: { failures: [], proposals: [], changes: [{ ...change, at: Date.UTC(2026, 9, 16, 6) }] } });
+    expect(out).toContain(">Today<");
+  });
   it("empty, filtered and loading states each have their own text", () => {
     const none = { failures: [], proposals: [], changes: [] };
     const empty = html({ state: "EMPTY", sections: none });

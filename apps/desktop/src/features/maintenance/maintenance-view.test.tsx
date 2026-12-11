@@ -34,6 +34,8 @@ describe("MaintenanceView (cpt-noter-flow-ui-activity-maintenance)", () => {
   it("a job blocked by a call says so and cannot start", () => {
     const out = html({ list: { jobs: [job({ blocked_by_call: true })], evidence_tools: [] } });
     expect(out).toContain("Jobs wait until the call ends");
+    expect(out).toContain("M8 4.5V8l2.5 1.5"); // the clock icon beside Waiting (DESIGN: waiting for a call to end)
+    expect(html({ list: { jobs: [job()], evidence_tools: [] } })).not.toContain("M8 4.5V8l2.5 1.5");
     expect(out).toMatch(/disabled=""[^>]*>|<button[^>]*disabled/);
   });
   it("a failed job offers Run Now (DESIGN), never Try Again; a running one offers Cancel", () => {

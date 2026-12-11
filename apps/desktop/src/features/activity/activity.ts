@@ -26,7 +26,9 @@ export function sectionsOf(view: ActivityView, filter: ActivityFilter, decisions
   // Proposals shows only the decisions the core lists (`history_list` with `proposal_decisions`), never a guess from summary text
   const changes = filter === "proposals" ? decisions : view.groups.flatMap((g) => g.changes);
   // @cpt-end:cpt-noter-algo-ui-activity-sections:p6:inst-decisions
+  // @cpt-begin:cpt-noter-algo-ui-activity-sections:p6:inst-return
   return { failures, proposals, changes };
+  // @cpt-end:cpt-noter-algo-ui-activity-sections:p6:inst-return
 }
 
 // @cpt-begin:cpt-noter-algo-ui-activity-sections:p6:inst-empty

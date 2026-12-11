@@ -231,6 +231,10 @@ test(`${undo} — Item closed by mistake: reopen from the inspector and verify t
   await jobsFilter(page);
   const row = changes(page).filter({ hasText: /10k/i });
   await expect(row).toBeVisible();
+  // the day group is the core's today, not the browser's date
+  await expect(page.getByRole("heading", { name: "Today", exact: true }).first()).toBeVisible();
+  // a single change offers Open and Undo, Diff only on batches
+  await expect(button(row, "Diff")).toHaveCount(0);
   await button(row, "Open").click();
   const inspector = page.locator('[data-component="cpt-noter-component-ui-item-inspector"]');
   await expect(inspector).toContainText(/closed.*PR #448 merged on 14 Oct/i);
@@ -243,6 +247,13 @@ test(`${undo} — Item closed by mistake: reopen from the inspector and verify t
   const result = await command(page, "item_get", { item_id: itemId });
   // The core's reopen row carries a delta, not field/before/after.
   expect(result.history).toContainEqual(expect.objectContaining({ actor: { type: "you" }, summary: "Reopened item" }));
+  // The inspector shows the item open again: no closure line, no Reopen, the strip offers Undo.
+  await expect(inspector).not.toContainText(/closed.*PR #448/i);
+  await expect(inspector.getByRole("link", { name: "Reopen", exact: true })).toHaveCount(0);
+  await expect(page.locator(strip)).toContainText(/reopened/i);
+  // Its History lists the reopening as the user's own change.
+  await page.getByRole("tab", { name: "History" }).click();
+  await expect(page.locator('[data-component="cpt-noter-component-ui-change-row"]').filter({ hasText: /reopened item/i }).last()).toBeVisible();
 });
 
 test(`${undo} — Some changes edited later: undo 35 and show both kept edits`, async ({ page }) => {

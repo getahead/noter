@@ -81,7 +81,7 @@ It implements `cpt-noter-component-screen-activity`, `cpt-noter-component-ui-pro
 
 ### Read and filter Activity
 
-- [ ] `p6` - **ID**: `cpt-noter-flow-ui-activity-browse`
+- [x] `p6` - **ID**: `cpt-noter-flow-ui-activity-browse`
 
 **Actor**: Primary user
 
@@ -94,21 +94,21 @@ It implements `cpt-noter-component-screen-activity`, `cpt-noter-component-ui-pro
 - `change_log_unreadable` leaves proposals and failures usable and shows **Couldn't read the change log** · **Try Again** in AC-R5
 
 **Steps**:
-1. [ ] - `p6` - User opens Activity from the sidebar, ⌘6, Today › **Show All in Activity**, or Maintenance › **Show Activity** - `inst-open`
-2. [ ] - `p6` - API: `activity_get` for today with actor `all`; `proposals_list` with all kinds and the first page; use `history_list` for preceding days and subsequent pages - `inst-read`
-3. [ ] - `p6` - Algorithm: render sections with `cpt-noter-algo-ui-activity-sections`; a Today link focuses and expands the named proposal - `inst-sections`
-4. [ ] - `p6` - User selects **All**, **Proposals**, **Jobs**, **Models** or **You** - `inst-filter`
-5. [ ] - `p6` - API: reload `activity_get` and `history_list` with the corresponding actor; **Proposals** uses actor `all` and the proposal-decision view, not a new ActorFilter value - `inst-filter-read`
-6. [ ] - `p6` - UI: preserve the selected filter and scroll on Back; ignore responses for an older filter or a closed page - `inst-preserve`
-7. [ ] - `p6` - **IF** the day log cannot be read - `inst-if-log-error`
-   1. [ ] - `p6` - UI: show its inline error; **Try Again** repeats that read once on request without clearing the other sections - `inst-log-retry`
-8. [ ] - `p6` - User chooses **Export Log…**, the period and format in the History export sheet, then a location in the native save panel - `inst-export`
-9. [ ] - `p6` - API: `history_export` with that scope and format; Cancel changes nothing, and a failed export stays in the sheet with its error - `inst-export-command`
-10. [ ] - `p6` - **RETURN** the filtered list or saved log - `inst-return`
+1. [x] - `p6` - User opens Activity from the sidebar, ⌘6, Today › **Show All in Activity**, or Maintenance › **Show Activity** - `inst-open`
+2. [x] - `p6` - API: `activity_get` for today with actor `all`; `proposals_list` with all kinds and the first page; use `history_list` for preceding days and subsequent pages - `inst-read`
+3. [x] - `p6` - Algorithm: render sections with `cpt-noter-algo-ui-activity-sections`; a Today link focuses and expands the named proposal - `inst-sections`
+4. [x] - `p6` - User selects **All**, **Proposals**, **Jobs**, **Models** or **You** - `inst-filter`
+5. [x] - `p6` - API: reload `activity_get` and `history_list` with the corresponding actor; **Proposals** uses actor `all` and the proposal-decision view, not a new ActorFilter value - `inst-filter-read`
+6. [x] - `p6` - UI: preserve the selected filter and scroll on Back; ignore responses for an older filter or a closed page - `inst-preserve`
+7. [x] - `p6` - **IF** the day log cannot be read - `inst-if-log-error`
+   1. [x] - `p6` - UI: show its inline error; **Try Again** repeats that read once on request without clearing the other sections - `inst-log-retry`
+8. [x] - `p6` - User chooses **Export Log…**, the period and format in the History export sheet, then a location in the native save panel - `inst-export`
+9. [x] - `p6` - API: `history_export` with that scope and format; Cancel changes nothing, and a failed export stays in the sheet with its error - `inst-export-command`
+10. [x] - `p6` - **RETURN** the filtered list or saved log - `inst-return`
 
 ### Decide a proposal
 
-- [ ] `p6` - **ID**: `cpt-noter-flow-ui-activity-decide`
+- [x] `p6` - **ID**: `cpt-noter-flow-ui-activity-decide`
 
 **Actor**: Primary user
 
@@ -121,29 +121,29 @@ It implements `cpt-noter-component-screen-activity`, `cpt-noter-component-ui-pro
 - `conflict`: **The item changed since** · **Dismiss**, with the current text and editor in expanded details; never overwrite a later edit
 
 **Steps**:
-1. [ ] - `p6` - User moves to a waiting row with ↑ or ↓ and presses Return or its disclosure - `inst-expand`
-2. [ ] - `p6` - UI: show evidence and every affected span as before-and-after diffs; show the current target beside the evidence when out of date - `inst-details`
-3. [ ] - `p6` - **IF** the user chooses **Always for This Term…** or T on a term row - `inst-if-rule`
-   1. [ ] - `p6` - UI: expand **Glossary rule: always write ostor for “o-store”, “o store”, “O-Store”. New calls use it at once.** with **Save Rule**; opening it changes nothing - `inst-rule-preview`
-   2. [ ] - `p6` - User chooses **Save Rule**; API: `proposal_always_for_term` with the proposal id and wanted `always` true, then `proposal_decide` with the shown revision and `accept` if the proposal is still waiting - `inst-rule-save`
-4. [ ] - `p6` - **ELSE IF** the user chooses **Accept** (A) or **Reject** (R) - `inst-if-decision`
-   1. [ ] - `p6` - API: `proposal_decide` with the id, displayed `rev` and `accept` or `reject`; lock only that row while it applies - `inst-decide`
-5. [ ] - `p6` - **IF** the command succeeds - `inst-if-success`
-   1. [ ] - `p6` - UI: keep **Accepted · Undo** or **Rejected · Undo** in Activity for 10 s of unhovered, unfocused time; collapse details and politely announce the result and affected count - `inst-outcome`
-   2. [ ] - `p6` - UI: after a saved rule show **Saved the glossary rule for “ostor”** above the list; refresh the authoritative glossary and queue - `inst-rule-feedback`
-   3. [ ] - `p6` - Store: use the highest version of `proposals:counts` for the sidebar and Today; after the outcome expires, refresh the log and show **Accepted: …** or **Rejected: …** there once - `inst-log-outcome`
-6. [ ] - `p6` - **ELSE IF** the error is `conflict` - `inst-if-conflict`
-   1. [ ] - `p6` - UI: show **The item changed since** with **Dismiss**; reread the target, never send its new revision automatically to accept the old proposal - `inst-conflict`
-   2. [ ] - `p6` - User chooses **Dismiss**; retain the target as edited and remove the stale proposal only after the core confirms dismissal; the current dismissal contract gap is listed in Additional Context - `inst-dismiss`
-7. [ ] - `p6` - **ELSE** - `inst-else-failure`
-   1. [ ] - `p6` - UI: show **Couldn't apply** with **Try Again** where retry is allowed; retry only the failed operation, then reread queue and log - `inst-failure`
-8. [ ] - `p6` - **IF** the user chooses **Undo** on an outcome - `inst-if-undo`
-   1. [ ] - `p6` - API: `change_undo` with the returned batch id, otherwise the proposal change id; refresh queue, log and target from the core - `inst-undo`
-9. [ ] - `p6` - **RETURN** the confirmed outcome or the row's recoverable error - `inst-return`
+1. [x] - `p6` - User moves to a waiting row with ↑ or ↓ and presses Return or its disclosure - `inst-expand`
+2. [x] - `p6` - UI: show evidence and every affected span as before-and-after diffs; show the current target beside the evidence when out of date - `inst-details`
+3. [x] - `p6` - **IF** the user chooses **Always for This Term…** or T on a term row - `inst-if-rule`
+   1. [x] - `p6` - UI: expand **Glossary rule: always write ostor for “o-store”, “o store”, “O-Store”. New calls use it at once.** with **Save Rule**; opening it changes nothing - `inst-rule-preview`
+   2. [x] - `p6` - User chooses **Save Rule**; API: `proposal_always_for_term` with the proposal id and wanted `always` true, then `proposal_decide` with the shown revision and `accept` if the proposal is still waiting - `inst-rule-save`
+4. [x] - `p6` - **ELSE IF** the user chooses **Accept** (A) or **Reject** (R) - `inst-if-decision`
+   1. [x] - `p6` - API: `proposal_decide` with the id, displayed `rev` and `accept` or `reject`; lock only that row while it applies - `inst-decide`
+5. [x] - `p6` - **IF** the command succeeds - `inst-if-success`
+   1. [x] - `p6` - UI: keep **Accepted · Undo** or **Rejected · Undo** in Activity for 10 s of unhovered, unfocused time; collapse details and politely announce the result and affected count - `inst-outcome`
+   2. [x] - `p6` - UI: after a saved rule show **Saved the glossary rule for “ostor”** above the list; refresh the authoritative glossary and queue - `inst-rule-feedback`
+   3. [x] - `p6` - Store: use the highest version of `proposals:counts` for the sidebar and Today; after the outcome expires, refresh the log and show **Accepted: …** or **Rejected: …** there once - `inst-log-outcome`
+6. [x] - `p6` - **ELSE IF** the error is `conflict` - `inst-if-conflict`
+   1. [x] - `p6` - UI: show **The item changed since** with **Dismiss**; reread the target, never send its new revision automatically to accept the old proposal - `inst-conflict`
+   2. [x] - `p6` - User chooses **Dismiss**; retain the target as edited and remove the stale proposal only after the core confirms dismissal; the current dismissal contract gap is listed in Additional Context - `inst-dismiss`
+7. [x] - `p6` - **ELSE** - `inst-else-failure`
+   1. [x] - `p6` - UI: show **Couldn't apply** with **Try Again** where retry is allowed; retry only the failed operation, then reread queue and log - `inst-failure`
+8. [x] - `p6` - **IF** the user chooses **Undo** on an outcome - `inst-if-undo`
+   1. [x] - `p6` - API: `change_undo` with the returned batch id, otherwise the proposal change id; refresh queue, log and target from the core - `inst-undo`
+9. [x] - `p6` - **RETURN** the confirmed outcome or the row's recoverable error - `inst-return`
 
 ### Undo a batch or reopen an item
 
-- [ ] `p6` - **ID**: `cpt-noter-flow-ui-activity-undo-batch`
+- [x] `p6` - **ID**: `cpt-noter-flow-ui-activity-undo-batch`
 
 **Actor**: Primary user
 
@@ -155,24 +155,24 @@ It implements `cpt-noter-component-screen-activity`, `cpt-noter-component-ui-pro
 - An item closed by mistake opens in the Item inspector with **Closed: PR #448 merged on 14 Oct** · **Reopen**
 
 **Steps**:
-1. [ ] - `p6` - User selects **Jobs**, focuses the batch and chooses **Show 37 changes**, Return or **Diff** - `inst-select`
-2. [ ] - `p6` - UI: expand changes with their record, time and inline diff, 50 at a time with **Show 50 More**; reuse History reads, subject to the batch-detail gap below - `inst-diff`
-3. [ ] - `p6` - User presses U or **Undo**; API: `change_undo` with the batch id (a single change uses its change id), once, without confirmation - `inst-undo`
-4. [ ] - `p6` - Algorithm: use `cpt-noter-algo-ui-activity-undo-result` for returned counts and refresh the changed records - `inst-result`
-5. [ ] - `p6` - **IF** the result kept later edits and the user chooses **Show** - `inst-if-kept`
-   1. [ ] - `p6` - UI: open **Kept because you edited them later · 2** above the sections, showing each retained edit and **Close**; never claim to have restored those records - `inst-kept`
-6. [ ] - `p6` - User chooses **Redo** from the strip, ⇧⌘Z through the shared undo service, or the undone batch row after the strip expired - `inst-redo-action`
-7. [ ] - `p6` - API: `change_redo` with the same target; refresh History, showing the new change rows the core wrote and its returned skipped count - `inst-redo`
-8. [ ] - `p6` - **IF** the core returns `edited_later`, `not_undoable`, `already_undone`, `not_undone`, `undo_expired` or `not_found` - `inst-if-refused`
-   1. [ ] - `p6` - UI: keep the authoritative row and show the shared History error inline; reread its capabilities, never reverse text locally or retry automatically - `inst-refused`
-9. [ ] - `p6` - **IF** the user chooses **Open** on an evidence closure - `inst-if-item`
-   1. [ ] - `p6` - API: `item_get`; show the Item inspector in MW-R4 with the closure reason and **Reopen** - `inst-inspector`
-   2. [ ] - `p6` - User chooses **Reopen**; API: `item_reopen` through the Items feature; show the open item and the user-authored History entry after success - `inst-reopen`
-10. [ ] - `p6` - **RETURN** the batch's confirmed state or the reopened item - `inst-return`
+1. [x] - `p6` - User selects **Jobs**, focuses the batch and chooses **Show 37 changes**, Return or **Diff** - `inst-select`
+2. [x] - `p6` - UI: expand changes with their record, time and inline diff, 50 at a time with **Show 50 More**; reuse History reads, subject to the batch-detail gap below - `inst-diff`
+3. [x] - `p6` - User presses U or **Undo**; API: `change_undo` with the batch id (a single change uses its change id), once, without confirmation - `inst-undo`
+4. [x] - `p6` - Algorithm: use `cpt-noter-algo-ui-activity-undo-result` for returned counts and refresh the changed records - `inst-result`
+5. [x] - `p6` - **IF** the result kept later edits and the user chooses **Show** - `inst-if-kept`
+   1. [x] - `p6` - UI: open **Kept because you edited them later · 2** above the sections, showing each retained edit and **Close**; never claim to have restored those records - `inst-kept`
+6. [x] - `p6` - User chooses **Redo** from the strip, ⇧⌘Z through the shared undo service, or the undone batch row after the strip expired - `inst-redo-action`
+7. [x] - `p6` - API: `change_redo` with the same target; refresh History, showing the new change rows the core wrote and its returned skipped count - `inst-redo`
+8. [x] - `p6` - **IF** the core returns `edited_later`, `not_undoable`, `already_undone`, `not_undone`, `undo_expired` or `not_found` - `inst-if-refused`
+   1. [x] - `p6` - UI: keep the authoritative row and show the shared History error inline; reread its capabilities, never reverse text locally or retry automatically - `inst-refused`
+9. [x] - `p6` - **IF** the user chooses **Open** on an evidence closure - `inst-if-item`
+   1. [x] - `p6` - API: `item_get`; show the Item inspector in MW-R4 with the closure reason and **Reopen** - `inst-inspector`
+   2. [x] - `p6` - User chooses **Reopen**; API: `item_reopen` through the Items feature; show the open item and the user-authored History entry after success - `inst-reopen`
+10. [x] - `p6` - **RETURN** the batch's confirmed state or the reopened item - `inst-return`
 
 ### Run jobs and check evidence sources
 
-- [ ] `p6` - **ID**: `cpt-noter-flow-ui-activity-maintenance`
+- [x] `p6` - **ID**: `cpt-noter-flow-ui-activity-maintenance`
 
 **Actor**: Primary user
 
@@ -185,101 +185,101 @@ It implements `cpt-noter-component-screen-activity`, `cpt-noter-component-ui-pro
 - Failed runs retain counts and a safe error with **Try Again**; cancelling a run never claims its earlier committed changes were undone
 
 **Steps**:
-1. [ ] - `p6` - User chooses **Try Again** on a failed job, or **Open Settings** to its Maintenance row; a failed source opens Knowledge Sources with that source selected - `inst-enter`
-2. [ ] - `p6` - API: `jobs_list`; Settings also reads `settings_get`; display each job's enabled state, trigger, last run, counts, error, running state and call block - `inst-read`
-3. [ ] - `p6` - User edits **Nightly window**, **Allow on battery** or **Backups kept**; validate on blur, with backup count from 1 to 30 and valid clock times - `inst-settings`
-4. [ ] - `p6` - API: `settings_update { rev, section }` with the current revision and the whole maintenance section, through the Settings window as in `cpt-noter-flow-core-settings-update`; a job switch or its battery override calls `job_update` with the wanted value from the Settings window only - `inst-update`
-5. [ ] - `p6` - User chooses **Run Now** or **Try Again**; API: `job_run_now` with that job id - `inst-run`
-6. [ ] - `p6` - **IF** `blocked_by_call` is set or the command returns `job_blocked` - `inst-if-blocked`
-   1. [ ] - `p6` - UI: show **Waiting** and **Jobs wait until the call ends**; let the core pause or resume scheduled work, never start a local timer to bypass the block - `inst-blocked`
-7. [ ] - `p6` - **ELSE** - `inst-else-running`
-   1. [ ] - `p6` - UI: associate the accepted run id with the row; `jobs:progress` shows determinate progress or a spinner, counts and safe error; **Cancel** calls `job_cancel` with the job id - `inst-progress`
-   2. [ ] - `p6` - Store: reread `jobs_list` and `activity_get` after a terminal run event; remove a failure only when the core reports it resolved - `inst-finish`
-8. [ ] - `p6` - User sees **Jira (acli)**, **Bitbucket (bkt)**, **GitHub (gh)** and **Later calls**, with detection/version information from `jobs_list` and the evidence settings - `inst-tools`
-9. [ ] - `p6` - **IF** a tool is missing - `inst-if-missing`
-   1. [ ] - `p6` - UI: show **Not configured · install bkt** (or the named tool); **Check Again** rereads `jobs_list` after the user installs it in Terminal - `inst-check`
-10. [ ] - `p6` - UI: keep **Closes automatically only for a linked key with a Done transition or a merged pull request; everything else is proposed.**; **Show Activity** uses the existing window navigation - `inst-policy`
-11. [ ] - `p6` - **RETURN** confirmed job and evidence-tool states - `inst-return`
+1. [x] - `p6` - User chooses **Try Again** on a failed job, or **Open Settings** to its Maintenance row; a failed source opens Knowledge Sources with that source selected - `inst-enter`
+2. [x] - `p6` - API: `jobs_list`; Settings also reads `settings_get`; display each job's enabled state, trigger, last run, counts, error, running state and call block - `inst-read`
+3. [x] - `p6` - User edits **Nightly window**, **Allow on battery** or **Backups kept**; validate on blur, with backup count from 1 to 30 and valid clock times - `inst-settings`
+4. [x] - `p6` - API: `settings_update { rev, section }` with the current revision and the whole maintenance section, through the Settings window as in `cpt-noter-flow-core-settings-update`; a job switch or its battery override calls `job_update` with the wanted value from the Settings window only - `inst-update`
+5. [x] - `p6` - User chooses **Run Now** or **Try Again**; API: `job_run_now` with that job id - `inst-run`
+6. [x] - `p6` - **IF** `blocked_by_call` is set or the command returns `job_blocked` - `inst-if-blocked`
+   1. [x] - `p6` - UI: show **Waiting** and **Jobs wait until the call ends**; let the core pause or resume scheduled work, never start a local timer to bypass the block - `inst-blocked`
+7. [x] - `p6` - **ELSE** - `inst-else-running`
+   1. [x] - `p6` - UI: associate the accepted run id with the row; `jobs:progress` shows determinate progress or a spinner, counts and safe error; **Cancel** calls `job_cancel` with the job id - `inst-progress`
+   2. [x] - `p6` - Store: reread `jobs_list` and `activity_get` after a terminal run event; remove a failure only when the core reports it resolved - `inst-finish`
+8. [x] - `p6` - User sees **Jira (acli)**, **Bitbucket (bkt)**, **GitHub (gh)** and **Later calls**, with detection/version information from `jobs_list` and the evidence settings - `inst-tools`
+9. [x] - `p6` - **IF** a tool is missing - `inst-if-missing`
+   1. [x] - `p6` - UI: show **Not configured · install bkt** (or the named tool); **Check Again** rereads `jobs_list` after the user installs it in Terminal - `inst-check`
+10. [x] - `p6` - UI: keep **Closes automatically only for a linked key with a Done transition or a merged pull request; everything else is proposed.**; **Show Activity** uses the existing window navigation - `inst-policy`
+11. [x] - `p6` - **RETURN** confirmed job and evidence-tool states - `inst-return`
 
 ## 3. Processes / Business Logic (CDSL)
 
 ### Build the sections
 
-- [ ] `p6` - **ID**: `cpt-noter-algo-ui-activity-sections`
+- [x] `p6` - **ID**: `cpt-noter-algo-ui-activity-sections`
 
 **Input**: ActivityView, proposal pages, History pages, selected filter, expanded ids, ProposalCounts and pending feedback
 
 **Output**: AC-R2 to AC-R5 with stable row identity and one roving focus
 
 **Steps**:
-1. [ ] - `p6` - Keep counts and records from the core; merge pages by opaque id, never parse ids or count a retained outcome as a waiting proposal - `inst-merge`
-2. [ ] - `p6` - Show the sticky undo slot, then failures only for **All** or **Jobs**, then waiting proposals only for **All** or **Proposals** - `inst-sections`
-3. [ ] - `p6` - **FOR EACH** day in descending local date order - `inst-days`
-   1. [ ] - `p6` - Label today and yesterday, otherwise the locale's date; keep run groups and reverse chronological changes, with one row for each batch - `inst-day`
-4. [ ] - `p6` - **IF** the filter is **Proposals**: show only proposal decisions in the day log; the missing decision discriminator is a contract gap below - `inst-decisions`
-5. [ ] - `p6` - Distinguish an empty queue, first-use empty log, filter-empty log and failed read; show skeletons only after 300 ms - `inst-empty`
-6. [ ] - `p6` - Draw only visible day and batch rows; expand at most 50 more records per action; fetch pages per section, not per visible row - `inst-window`
-7. [ ] - `p6` - Preserve the focused row by id; when it leaves, focus the next row, otherwise the preceding row or section heading; keep it clear of the sticky strip - `inst-focus`
-8. [ ] - `p6` - **RETURN** sections and focus target - `inst-return`
+1. [x] - `p6` - Keep counts and records from the core; merge pages by opaque id, never parse ids or count a retained outcome as a waiting proposal - `inst-merge`
+2. [x] - `p6` - Show the sticky undo slot, then failures only for **All** or **Jobs**, then waiting proposals only for **All** or **Proposals** - `inst-sections`
+3. [x] - `p6` - **FOR EACH** day in descending local date order - `inst-days`
+   1. [x] - `p6` - Label today and yesterday, otherwise the locale's date; keep run groups and reverse chronological changes, with one row for each batch - `inst-day`
+4. [x] - `p6` - **IF** the filter is **Proposals**: show only proposal decisions in the day log; the missing decision discriminator is a contract gap below - `inst-decisions`
+5. [x] - `p6` - Distinguish an empty queue, first-use empty log, filter-empty log and failed read; show skeletons only after 300 ms - `inst-empty`
+6. [x] - `p6` - Draw only visible day and batch rows; expand at most 50 more records per action; fetch pages per section, not per visible row - `inst-window`
+7. [x] - `p6` - Preserve the focused row by id; when it leaves, focus the next row, otherwise the preceding row or section heading; keep it clear of the sticky strip - `inst-focus`
+8. [x] - `p6` - **RETURN** sections and focus target - `inst-return`
 
 ### Present an undo result
 
-- [ ] `p6` - **ID**: `cpt-noter-algo-ui-activity-undo-result`
+- [x] `p6` - **ID**: `cpt-noter-algo-ui-activity-undo-result`
 
 **Input**: UndoResult, change or batch target, its description, and current row capabilities
 
 **Output**: full or partial outcome, refreshed History and the appropriate strip action
 
 **Steps**:
-1. [ ] - `p6` - **IF** skipped_edited_later is zero: show **Undone 37 changes** with **Redo**, using the returned count and the batch's description - `inst-full`
-2. [ ] - `p6` - **ELSE**: show **Undone 35 of 37 · 2 kept because you edited them later** with **Show**, using undone plus skipped as the total - `inst-partial`
-3. [ ] - `p6` - Reread History and affected entity state; trust `undoable` and `redoable` on the returned rows, not the feedback timer - `inst-refresh`
-4. [ ] - `p6` - Start the shared 10-s strip, pausing while hovered or focused; × or expiry removes only the strip, never the undone row's **Redo** capability - `inst-strip`
-5. [ ] - `p6` - Announce the count and action politely; do not include transcript text in diagnostics - `inst-announce`
-6. [ ] - `p6` - **RETURN** the outcome with the original target retained for Redo or Show - `inst-return`
+1. [x] - `p6` - **IF** skipped_edited_later is zero: show **Undone 37 changes** with **Redo**, using the returned count and the batch's description - `inst-full`
+2. [x] - `p6` - **ELSE**: show **Undone 35 of 37 · 2 kept because you edited them later** with **Show**, using undone plus skipped as the total - `inst-partial`
+3. [x] - `p6` - Reread History and affected entity state; trust `undoable` and `redoable` on the returned rows, not the feedback timer - `inst-refresh`
+4. [x] - `p6` - Start the shared 10-s strip, pausing while hovered or focused; × or expiry removes only the strip, never the undone row's **Redo** capability - `inst-strip`
+5. [x] - `p6` - Announce the count and action politely; do not include transcript text in diagnostics - `inst-announce`
+6. [x] - `p6` - **RETURN** the outcome with the original target retained for Redo or Show - `inst-return`
 
 ## 4. States (CDSL)
 
 ### Proposal row
 
-- [ ] `p6` - **ID**: `cpt-noter-state-ui-activity-proposal`
+- [x] `p6` - **ID**: `cpt-noter-state-ui-activity-proposal`
 
 **States**: WAITING, EXPANDED, RULE_OPEN, APPLYING, ACCEPTED, REJECTED, FAILED, OUT_OF_DATE, LOGGED, DISMISSED
 
 **Initial State**: WAITING
 
 **Transitions**:
-1. [ ] - `p6` - **FROM** WAITING **TO** EXPANDED **WHEN** Return or the disclosure opens details - `inst-expand`
-2. [ ] - `p6` - **FROM** EXPANDED **TO** WAITING **WHEN** details close - `inst-collapse`
-3. [ ] - `p6` - **FROM** WAITING or EXPANDED **TO** RULE_OPEN **WHEN** T or **Always for This Term…** is chosen on a term proposal - `inst-rule`
-4. [ ] - `p6` - **FROM** WAITING, EXPANDED or RULE_OPEN **TO** APPLYING **WHEN** an enabled decision or **Save Rule** is submitted - `inst-apply`
-5. [ ] - `p6` - **FROM** APPLYING **TO** ACCEPTED or REJECTED **WHEN** the core confirms that decision - `inst-success`
-6. [ ] - `p6` - **FROM** APPLYING **TO** OUT_OF_DATE **WHEN** `conflict` says the shown revision is stale - `inst-stale`
-7. [ ] - `p6` - **FROM** APPLYING **TO** FAILED **WHEN** applying fails - `inst-failure`
-8. [ ] - `p6` - **FROM** FAILED **TO** APPLYING **WHEN** the user chooses **Try Again** for the failed operation - `inst-retry`
-9. [ ] - `p6` - **FROM** OUT_OF_DATE **TO** DISMISSED **WHEN** dismissal is confirmed without changing the target - `inst-dismiss`
-10. [ ] - `p6` - **FROM** ACCEPTED or REJECTED **TO** LOGGED **WHEN** 10 s elapse outside hover and focus; compact Today rows leave immediately for its undo strip - `inst-log`
-11. [ ] - `p6` - **FROM** ACCEPTED, REJECTED or LOGGED **TO** WAITING **WHEN** undo succeeds and the core returns the proposal to the queue - `inst-undo`
+1. [x] - `p6` - **FROM** WAITING **TO** EXPANDED **WHEN** Return or the disclosure opens details - `inst-expand`
+2. [x] - `p6` - **FROM** EXPANDED **TO** WAITING **WHEN** details close - `inst-collapse`
+3. [x] - `p6` - **FROM** WAITING or EXPANDED **TO** RULE_OPEN **WHEN** T or **Always for This Term…** is chosen on a term proposal - `inst-rule`
+4. [x] - `p6` - **FROM** WAITING, EXPANDED or RULE_OPEN **TO** APPLYING **WHEN** an enabled decision or **Save Rule** is submitted - `inst-apply`
+5. [x] - `p6` - **FROM** APPLYING **TO** ACCEPTED or REJECTED **WHEN** the core confirms that decision - `inst-success`
+6. [x] - `p6` - **FROM** APPLYING **TO** OUT_OF_DATE **WHEN** `conflict` says the shown revision is stale - `inst-stale`
+7. [x] - `p6` - **FROM** APPLYING **TO** FAILED **WHEN** applying fails - `inst-failure`
+8. [x] - `p6` - **FROM** FAILED **TO** APPLYING **WHEN** the user chooses **Try Again** for the failed operation - `inst-retry`
+9. [x] - `p6` - **FROM** OUT_OF_DATE **TO** DISMISSED **WHEN** dismissal is confirmed without changing the target - `inst-dismiss`
+10. [x] - `p6` - **FROM** ACCEPTED or REJECTED **TO** LOGGED **WHEN** 10 s elapse outside hover and focus; compact Today rows leave immediately for its undo strip - `inst-log`
+11. [x] - `p6` - **FROM** ACCEPTED, REJECTED or LOGGED **TO** WAITING **WHEN** undo succeeds and the core returns the proposal to the queue - `inst-undo`
 
 Only listed actions are enabled. Feedback and expansion are view state; queue membership and outcomes survive reload only through core reads. A missing proposal is reread, never recreated locally.
 
 ### Maintenance run
 
-- [ ] `p6` - **ID**: `cpt-noter-state-ui-activity-job`
+- [x] `p6` - **ID**: `cpt-noter-state-ui-activity-job`
 
 **States**: IDLE, OFF, WAITING, RUNNING, PAUSED, SUCCEEDED, FAILED, CANCELLED
 
 **Initial State**: IDLE (reconciled with jobs_list on open)
 
 **Transitions**:
-1. [ ] - `p6` - **FROM** IDLE, SUCCEEDED, FAILED or CANCELLED **TO** OFF **WHEN** `job_update` confirms disabled - `inst-disable`
-2. [ ] - `p6` - **FROM** OFF **TO** IDLE **WHEN** `job_update` confirms enabled - `inst-enable`
-3. [ ] - `p6` - **FROM** IDLE, SUCCEEDED, FAILED or CANCELLED **TO** RUNNING **WHEN** the core accepts and starts a run - `inst-start`
-4. [ ] - `p6` - **FROM** IDLE, SUCCEEDED, FAILED or CANCELLED **TO** WAITING **WHEN** the core queues work or blocks it during a call - `inst-wait`
-5. [ ] - `p6` - **FROM** RUNNING **TO** PAUSED **WHEN** the core pauses maintenance for a live call - `inst-pause`
-6. [ ] - `p6` - **FROM** WAITING or PAUSED **TO** RUNNING **WHEN** the core reports work resumed after the call - `inst-resume`
-7. [ ] - `p6` - **FROM** RUNNING **TO** SUCCEEDED or FAILED **WHEN** `jobs:progress` reports that terminal status - `inst-finish`
-8. [ ] - `p6` - **FROM** RUNNING, PAUSED or WAITING **TO** CANCELLED **WHEN** the core confirms cancellation - `inst-cancel`
+1. [x] - `p6` - **FROM** IDLE, SUCCEEDED, FAILED or CANCELLED **TO** OFF **WHEN** `job_update` confirms disabled - `inst-disable`
+2. [x] - `p6` - **FROM** OFF **TO** IDLE **WHEN** `job_update` confirms enabled - `inst-enable`
+3. [x] - `p6` - **FROM** IDLE, SUCCEEDED, FAILED or CANCELLED **TO** RUNNING **WHEN** the core accepts and starts a run - `inst-start`
+4. [x] - `p6` - **FROM** IDLE, SUCCEEDED, FAILED or CANCELLED **TO** WAITING **WHEN** the core queues work or blocks it during a call - `inst-wait`
+5. [x] - `p6` - **FROM** RUNNING **TO** PAUSED **WHEN** the core pauses maintenance for a live call - `inst-pause`
+6. [x] - `p6` - **FROM** WAITING or PAUSED **TO** RUNNING **WHEN** the core reports work resumed after the call - `inst-resume`
+7. [x] - `p6` - **FROM** RUNNING **TO** SUCCEEDED or FAILED **WHEN** `jobs:progress` reports that terminal status - `inst-finish`
+8. [x] - `p6` - **FROM** RUNNING, PAUSED or WAITING **TO** CANCELLED **WHEN** the core confirms cancellation - `inst-cancel`
 
 Job enabled state and last-run status are separate core fields: switching a job off never pretends to cancel its run. Only post-call analysis may run during another call; the core reports that exception. A rejected command leaves the last confirmed state and an inline error.
 
@@ -287,7 +287,7 @@ Job enabled state and last-run status are separate core fields: switching a job 
 
 ### Activity and proposal decisions
 
-- [ ] `p6` - **ID**: `cpt-noter-dod-ui-activity-proposals`
+- [x] `p6` - **ID**: `cpt-noter-dod-ui-activity-proposals`
 
 The system **MUST** render AC-R1 to AC-R5 and both proposal variants from core records, with the prototype's text, evidence, inline rule, outcomes and empty/error states. Full rows retain decisions for 10 s; compact Today rows use Today's undo strip. It must retain edits after a conflict, disable repeat submissions and keep authoritative counts in sync. The contract gaps below must be resolved before the affected story paths can be counted as delivered.
 
@@ -305,7 +305,7 @@ The system **MUST** render AC-R1 to AC-R5 and both proposal variants from core r
 
 ### Batch reversal and evidence closure
 
-- [ ] `p6` - **ID**: `cpt-noter-dod-ui-activity-history`
+- [x] `p6` - **ID**: `cpt-noter-dod-ui-activity-history`
 
 The system **MUST** reuse History's change rows, diffs and undo service for single and batch reversal, partial results and persistent Redo, including **Show** for kept edits. **Open** must route an item to the inspector, a call to its page and a person to its page. Evidence closure must show its reason and **Reopen**. Export must reuse the period/format sheet and native save panel.
 
@@ -321,7 +321,7 @@ The system **MUST** reuse History's change rows, diffs and undo service for sing
 
 ### Maintenance and verification
 
-- [ ] `p6` - **ID**: `cpt-noter-dod-ui-activity-maintenance`
+- [x] `p6` - **ID**: `cpt-noter-dod-ui-activity-maintenance`
 
 The system **MUST** render Maintenance's schedule, job and evidence sections, persist wanted settings, show progress and Cancel, and respect call-blocked and paused work. Failed jobs and sources must stay visible until resolved, with a working Settings deep link. Evidence tools are detected by the core under the user's existing logins; the WebView never installs tools, runs subprocesses or stores their credentials.
 
@@ -340,13 +340,13 @@ Write failing tests before implementation. Prove the eight M5 frozen commands ag
 
 ## 6. Acceptance Criteria
 
-- [ ] Both M5 Activity stories pass every path against the real core, with their exact story IDs in E2E test titles
-- [ ] Expanding the ostor proposal shows all 21 spans; Accept updates 14 transcripts, preserves later edits and logs one batch; Reject changes no target
-- [ ] Batch undo restores 37 changes, or exactly 35 while keeping two later edits; Redo remains on the row after the 10-s strip expires
-- [ ] ↑/↓ roves through rows; Return expands; physical A, R, T and U work only on a focused row outside an editor; Tab leaves the list
-- [ ] Outcomes announce politely, timers pause on hover/focus, and the sticky strip never covers the focused row; German actions wrap without truncating
-- [ ] Every failure offers its supported recovery, never an automatic retry; no transcript, diff or evidence text reaches log_ui
-- [ ] Maintenance shows defaults 02:00–05:00, battery off and seven backups from the core; Check Again reflects real tool detection; work waits through live capture
+- [x] Both M5 Activity stories pass every path against the real core, with their exact story IDs in E2E test titles
+- [x] Expanding the ostor proposal shows all 21 spans; Accept updates 14 transcripts, preserves later edits and logs one batch; Reject changes no target
+- [x] Batch undo restores 37 changes, or exactly 35 while keeping two later edits; Redo remains on the row after the 10-s strip expires
+- [x] ↑/↓ roves through rows; Return expands; physical A, R, T and U work only on a focused row outside an editor; Tab leaves the list
+- [x] Outcomes announce politely, timers pause on hover/focus, and the sticky strip never covers the focused row; German actions wrap without truncating
+- [x] Every failure offers its supported recovery, never an automatic retry; no transcript, diff or evidence text reaches log_ui
+- [x] Maintenance shows defaults 02:00–05:00, battery off and seven backups from the core; Check Again reflects real tool detection; work waits through live capture
 
 ## 7. Additional Context
 

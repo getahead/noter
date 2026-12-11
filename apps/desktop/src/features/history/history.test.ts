@@ -119,6 +119,17 @@ describe("coalesce (History rereads once per burst of call changes)", () => {
   });
 });
 
+describe("groupByDay with the core's own today", () => {
+  it("labels the core's day Today and the one before it Yesterday, whatever the browser clock says", () => {
+    const at = Date.UTC(2026, 9, 16, 6);
+    const later = Date.UTC(2030, 0, 1); // the browser clock
+    const day = (rows: ChangeRow[], today?: string) => groupByDay(rows, later, prefs, today).map((g) => g.day);
+    expect(day([row("a", at)])).not.toContain("Today");
+    expect(day([row("a", at)], "2026-10-16")).toEqual(["Today"]);
+    expect(day([row("a", at - 86_400_000)], "2026-10-16")).toEqual(["Yesterday"]);
+  });
+});
+
 describe("entityLabel", () => {
   it("names a setting row Settings, and any other record by its own label", () => {
     expect(entityLabel({ kind: "setting", id: "settings", label: "settings" })).toBe("Settings");
