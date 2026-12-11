@@ -200,15 +200,16 @@ export function ExternalAgentsPane({ bridge, settings }: PaneProps) {
   // @cpt-begin:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-clear-token
   const close = () => dispatch({ t: "dismiss" });
   // @cpt-end:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-clear-token
+  const heading = creation.phase === "REVEALED" ? t("external.created_title", { name: creation.grant.client_label }) : t("external.sheet_title");
   const privacy = () => void bridge.act("window:navigate", "window_navigate", () => bridge.core.windowNavigate({ target: { type: "settings", pane: "privacy" } }));
 
   return (
     <>
       <ExternalAgentsView state={state} mode={settings.privacy.mode} prefs={prefs} onAdd={() => dispatch({ t: "open" })} onRetry={() => void load()} onPrivacy={privacy} />
       {creation.phase !== "CLOSED" && (
-        <Sheet title={t("external.sheet_title")} width={520} busy={creation.phase === "CREATING"} onCancel={close} onDefault={() => (creation.phase === "REVEALED" ? close() : void submit())}>
+        <Sheet title={heading} width={520} busy={creation.phase === "CREATING"} onCancel={close} onDefault={() => (creation.phase === "REVEALED" ? close() : void submit())}>
           <div className="np-sheet__head">
-            <div className="np-sheet__title">{creation.phase === "REVEALED" ? t("external.created_title", { name: creation.grant.client_label }) : t("external.sheet_title")}</div>
+            <div className="np-sheet__title">{heading}</div>
           </div>
           <div className="np-sheet__body">
             <CreationBody creation={creation} onEdit={(patch) => dispatch({ t: "edit", ...patch })} onSubmit={() => void submit()} onCopy={(c) => void copy(c)} />
