@@ -98,7 +98,7 @@ It implements `cpt-noter-component-screen-performance` (including Call performan
 1. [x] - `p6` - User opens Performance through the sidebar, ⌘8 or **Show in Performance** from Settings - `inst-open`
 2. [x] - `p6` - API: `perf_overview` with period `days7` and no call_type; read call types through `call_types_list` and repository readiness through the existing Settings bridge - `inst-read`
 3. [x] - `p6` - UI: show the machine profile in PF-R1; map **Last Call**, **7 Days**, **30 Days** to `last_call`, `days7`, `days30`; **All calls** uses a null call_type - `inst-toolbar`
-4. [ ] - `p6` - **IF** the overview is pending for 300 ms: show six skeleton tiles; **IF** it fails, keep the selected scope and show a section-level error with **Try Again**, never automatic retry - `inst-loading-error`
+4. [ ] - `p6` - **IF** the overview is pending for 300 ms: show six skeleton tiles; **IF** it fails, keep the selected scope and show a section-level error with **Try Again**, never automatic retry (open: #1619) - `inst-loading-error`
 5. [x] - `p6` - **IF** no calls are measured - `inst-if-empty`
    1. [x] - `p6` - UI: replace PF-R2 to PF-R5 with **Performance appears after your first call.** and **Noter measures every stage of each call on this Mac and compares it with the targets in the PRD.** - `inst-empty`
    2. [x] - `p6` - **RETURN** the empty page until a new read reports measurements - `inst-return-empty`
@@ -107,7 +107,7 @@ It implements `cpt-noter-component-screen-performance` (including Call performan
 8. [x] - `p6` - User chooses **Answer card**; UI: toggle its selection, clear any stage selection and add **· filtered to Answer card** with **Clear** beside **Targets · p95 over the period** - `inst-tile`
 9. [x] - `p6` - User chooses a stage; UI: toggle its selection and **Show All**, then apply `cpt-noter-algo-ui-performance-filter-bottlenecks` - `inst-stage`
 10. [x] - `p6` - User opens an example link; push Call performance for that call, retaining the overview's scope, filters and scroll for Back - `inst-example`
-11. [ ] - `p6` - **RETURN** the selected scope and bottleneck or the pushed call view - `inst-return`
+11. [ ] - `p6` - **RETURN** the selected scope and bottleneck or the pushed call view (open: #1624) - `inst-return`
 
 ### Inspect Call performance
 
@@ -133,7 +133,7 @@ It implements `cpt-noter-component-screen-performance` (including Call performan
 6. [x] - `p6` - UI: show the call/date/length footnote and the returned count of ticks with a card or a drop; no guessed totals or missing-stage timing values - `inst-footnote`
 7. [x] - `p6` - User chooses **Open Call**; push the existing Call page route for the same id - `inst-open-call`
 8. [x] - `p6` - **IF** the read fails: show the named error and retry that read only on **Try Again**; ignore results after leaving this call - `inst-error`
-9. [ ] - `p6` - **RETURN** the full or late-only tick table - `inst-return`
+9. [ ] - `p6` - **RETURN** the full or late-only tick table (open: #1624) - `inst-return`
 
 ### Recover a failed roll-up
 
@@ -156,7 +156,7 @@ It implements `cpt-noter-component-screen-performance` (including Call performan
 5. [x] - `p6` - **IF** the run succeeds - `inst-if-success`
    1. [x] - `p6` - API: reread `perf_overview` for the current period and call type; refresh all blocks together and clear the banner only when core state confirms the failure resolved - `inst-refresh`
 6. [x] - `p6` - **ELSE IF** starting or running fails: keep the banner with its safe error and explicit retry - `inst-failure`
-7. [ ] - `p6` - **RETURN** current metrics and the confirmed roll-up state - `inst-return`
+7. [ ] - `p6` - **RETURN** current metrics and the confirmed roll-up state (open: #1624) - `inst-return`
 
 ### Export or open an improvement brief
 
@@ -174,9 +174,9 @@ It implements `cpt-noter-component-screen-performance` (including Call performan
 
 **Steps**:
 1. [x] - `p6` - User chooses **Export Improvement Brief…** in PF-R1 or **Preview** in PF-R5 - `inst-open`
-2. [ ] - `p6` - UI: attach the 640-pt Export Improvement Brief sheet under the toolbar; show Period, Metrics, a read-only Markdown preview, Cancel, **Copy as Prompt**, **Save as Markdown…**, **Open in Codex** and **Open in Claude Code** - `inst-sheet`
+2. [ ] - `p6` - UI: attach the 640-pt Export Improvement Brief sheet under the toolbar; show Period, Metrics, a read-only Markdown preview, Cancel, **Copy as Prompt**, **Save as Markdown…**, **Open in Codex** and **Open in Claude Code** (open: #1623) - `inst-sheet`
 3. [x] - `p6` - Core: provide the selected scope's brief with each off-target metric's target, actual, trend, component/stage bottleneck, evidence samples and proposed change; preview/copy and sheet-scope gaps are listed below - `inst-preview`
-4. [ ] - `p6` - User changes the supported period or included metrics; regenerate the core preview for that selection before enabling export, never reuse a preview from a different scope - `inst-selection`
+4. [ ] - `p6` - User changes the supported period or included metrics; regenerate the core preview for that selection before enabling export, never reuse a preview from a different scope (open: #1623) - `inst-selection`
 5. [x] - `p6` - **IF** the user chooses **Copy as Prompt** - `inst-if-copy`
    1. [x] - `p6` - UI: copy the complete core-generated Markdown through the existing plain-text clipboard facility; show **Copied** and announce it politely only after the copy succeeds - `inst-copy`
 6. [x] - `p6` - **ELSE IF** the user chooses **Save as Markdown…** - `inst-if-save`
@@ -201,19 +201,19 @@ It implements `cpt-noter-component-screen-performance` (including Call performan
 **Output**: tile grid and aggregate/mini timeline with text and accessible states
 
 **Steps**:
-1. [ ] - `p6` - Render **Hypothesis lag**, **Answer card**, **Confirmed text lag**, **Outputs ready, cloud**, **Calls without dropouts**, **Cloud requests logged** in the prototype's order; use returned target and state, with no fixture fallback - `inst-tiles`
+1. [ ] - `p6` - Render **Hypothesis lag**, **Answer card**, **Confirmed text lag**, **Outputs ready, cloud**, **Calls without dropouts**, **Cloud requests logged** in the prototype's order; use returned target and state, with no fixture fallback (open: #1624) - `inst-tiles`
 2. [x] - `p6` - **FOR EACH** tile - `inst-each-tile`
-   1. [ ] - `p6` - Map `ok`, `near`, `over`, `not_enough_data` to **On budget**, **Near**, **Over**, **Not enough data**, with icon and word as well as colour - `inst-status`
+   1. [ ] - `p6` - Map `ok`, `near`, `over`, `not_enough_data` to **On budget**, **Near**, **Over**, **Not enough data**, with icon and word as well as colour (open: #1620) - `inst-status`
    2. [x] - `p6` - Format units, decimal separators and target direction for timing/rate metrics; rate tiles have no p50; timing tiles show the returned p50 when provided - `inst-values`
    3. [x] - `p6` - **IF** data is insufficient: show the core's needed-call count instead of value/trend; absent timing stays unavailable rather than becoming zero - `inst-no-data`
-   4. [ ] - `p6` - **ELSE**: draw the returned last-20-call trend as a decorative sparkline and expose the trend word; omit the trend for **Last Call** - `inst-trend`
+   4. [ ] - `p6` - **ELSE**: draw the returned last-20-call trend as a decorative sparkline and expose the trend word; omit the trend for **Last Call** (open: #1620) - `inst-trend`
    5. [x] - `p6` - **IF** blocker is true: show ◆ **Release blocker**; the shell's warning follows capture/privacy failure, never an unrelated latency overrun - `inst-blocker`
-3. [ ] - `p6` - Render the six aggregate stages in order: **Confirmed text**, **Signals**, **Retrieval**, **Claude first token**, **Cards streamed and validated**, **Merge across agents** - `inst-stages`
-4. [ ] - `p6` - **FOR EACH** returned stage - `inst-each-stage`
-   1. [ ] - `p6` - Draw the value fill and budget marker on a common scale large enough for both; missing data draws an empty track and an en dash; never divide by a zero or absent budget - `inst-scale`
-   2. [ ] - `p6` - Use the core's status to hatch over-budget fills and show an error icon; near uses the warning icon; help text gives p50, p95, budget and units - `inst-bar`
-5. [ ] - `p6` - For a mini per-tick timeline, render only that tick's stages with a budget marker and accessible value text; do not fill absent stages from the overview - `inst-mini`
-6. [ ] - `p6` - **RETURN** display values and selected states; p95, ranking and thresholds are not calculated by the UI - `inst-return`
+3. [ ] - `p6` - Render the six aggregate stages in order: **Confirmed text**, **Signals**, **Retrieval**, **Claude first token**, **Cards streamed and validated**, **Merge across agents** (open: #1621) - `inst-stages`
+4. [ ] - `p6` - **FOR EACH** returned stage (open: #1621) - `inst-each-stage`
+   1. [ ] - `p6` - Draw the value fill and budget marker on a common scale large enough for both; missing data draws an empty track and an en dash; never divide by a zero or absent budget (open: #1621) - `inst-scale`
+   2. [ ] - `p6` - Use the core's status to hatch over-budget fills and show an error icon; near uses the warning icon; help text gives p50, p95, budget and units (open: #1620, #1621) - `inst-bar`
+5. [ ] - `p6` - For a mini per-tick timeline, render only that tick's stages with a budget marker and accessible value text; do not fill absent stages from the overview (open: #1621) - `inst-mini`
+6. [ ] - `p6` - **RETURN** display values and selected states; p95, ranking and thresholds are not calculated by the UI (open: #1624) - `inst-return`
 
 ### Filter bottlenecks
 
@@ -227,10 +227,10 @@ It implements `cpt-noter-component-screen-performance` (including Call performan
 1. [x] - `p6` - Start with the bottlenecks returned for the selected period/call type, preserving core ranking and counts - `inst-start`
 2. [x] - `p6` - **IF** a metric is selected: keep rows associated with that metric or one of its stages; do not infer associations from display text - `inst-metric`
 3. [x] - `p6` - **IF** a stage is selected: keep only rows with that stage, within the selected metric subset if present - `inst-stage`
-4. [ ] - `p6` - Render each row's status, title, component/stage/count line, explanation, dated example-call links and suggestion - `inst-rows`
+4. [ ] - `p6` - Render each row's status, title, component/stage/count line, explanation, dated example-call links and suggestion (open: #1622) - `inst-rows`
 5. [x] - `p6` - **IF** no row remains: show **No bottleneck for this filter.**, retaining **Clear** for the metric and **Show All** for the stage - `inst-empty`
 6. [x] - `p6` - A repeated tile click clears that metric and the stage; a repeated stage click or **Show All** clears only the stage; **Clear** removes the metric and dependent stage - `inst-clear`
-7. [ ] - `p6` - **RETURN** the subset and captions, never a new performance measurement - `inst-return`
+7. [ ] - `p6` - **RETURN** the subset and captions, never a new performance measurement (open: #1624) - `inst-return`
 
 ## 4. States (CDSL)
 
@@ -279,7 +279,7 @@ Tile no-data, near, over and selection states are per record, not a replacement 
 11. [x] - `p6` - **FROM** FAILED **TO** COPIED **WHEN** the user copies an available preview instead - `inst-fallback`
 12. [x] - `p6` - **FROM** SAVING **TO** READY or NO_MAPPING **WHEN** the save succeeds or is cancelled; cancellation writes nothing - `inst-saved`
 13. [x] - `p6` - **FROM** OPENING **TO** CLOSED **WHEN** the core confirms the tool opened with an unsent prompt - `inst-opened`
-14. [ ] - `p6` - **FROM** READY, NO_MAPPING, COPIED or FAILED **TO** PREPARING **WHEN** the sheet's supported scope changes - `inst-change`
+14. [ ] - `p6` - **FROM** READY, NO_MAPPING, COPIED or FAILED **TO** PREPARING **WHEN** the sheet's supported scope changes (open: #1623) - `inst-change`
 15. [x] - `p6` - **FROM** PREPARING, READY, NO_MAPPING, COPIED or FAILED **TO** CLOSED **WHEN** Cancel, Escape or close dismisses the sheet; late preview responses are ignored - `inst-close`
 
 Open is never enabled without both a matching preview and a valid mapping. Busy actions cannot be submitted twice. No state transition alone means a file was saved or a tool ran; success requires the core response.
