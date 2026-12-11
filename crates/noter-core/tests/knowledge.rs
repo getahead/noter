@@ -948,14 +948,31 @@ async fn a_change_during_the_last_pass_gets_another_run() {
             .map(|(next, _)| pause_at_documents(&rig, *next));
         drop(release);
     }
-    rig.until(|r| {
-        r.status == SourceStatus::Idle
-            && count(
-                &rig.core,
-                "SELECT COUNT(*) FROM sync_runs WHERE finished_at IS NOT NULL",
-            ) == 2
-    })
-    .await;
+    // Another run followed the last pass, and nothing is left queued or running. A request that
+    // comes during a run's last pass queues one run, and the run's close can queue one more that
+    // finds nothing to do: two or three finished syncs are both right, a loop would not stop.
+    let row = rig
+        .until(|r| {
+            r.status == SourceStatus::Idle
+                && count(
+                    &rig.core,
+                    "SELECT COUNT(*) FROM sync_runs WHERE finished_at IS NOT NULL",
+                ) >= 2
+                && count(
+                    &rig.core,
+                    "SELECT COUNT(*) FROM job_runs r JOIN jobs j ON j.id = r.job_id
+                     WHERE j.kind = 'source_sync' AND r.finished_at IS NULL",
+                ) == 0
+        })
+        .await;
+    let finished = count(
+        &rig.core,
+        "SELECT COUNT(*) FROM sync_runs WHERE finished_at IS NOT NULL",
+    );
+    assert!(
+        (2..=3).contains(&finished),
+        "{finished} finished syncs for {row:?}"
+    );
 }
 
 // ── slice 2: MCP sources ─────────────────────────────────────
