@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use noter_db::{rusqlite::Connection, Insert};
+use noter_db::{rusqlite::Transaction, Insert};
 use noter_protocol::ExternalGrantId;
 
 use super::*;
@@ -73,9 +73,8 @@ impl ExternalGate {
         }
     }
 
-    /// The caller orders this commit and frame handoff with all writes on the single writer.
-    pub fn audit(&self, conn: &mut Connection, result: ExternalAudit<'_>) -> Result<(), CoreError> {
-        let tx = conn.transaction().map_err(noter_protocol::internal)?;
+    /// Add the audit row to the caller's release transaction.
+    pub fn audit(&self, tx: &Transaction<'_>, result: ExternalAudit<'_>) -> Result<(), CoreError> {
         Insert {
             table: "audit_log",
             values: vec![
@@ -96,8 +95,7 @@ impl ExternalGate {
                 ),
             ],
         }
-        .execute(&tx)?;
-        tx.commit().map_err(noter_protocol::internal)
+        .execute(tx)
     }
 }
 
@@ -177,4 +175,35 @@ fn vacant(
         .range(..range.end)
         .next_back()
         .is_some_and(|(_, (end, _))| *end > range.start)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn external_audit_requires_the_callers_release_transaction() {
+        let mut conn = noter_db::rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE audit_log (id, ts, kind, what, destination, recipient_kind, grant_id,
+             command_or_tool_name, call_id, bytes_out, payload_hash, redaction_map_id)",
+        )
+        .unwrap();
+        let gate = ExternalGate::new(ExternalGrantId::new("grant_test"));
+        let audit = || ExternalAudit {
+            destination: "Client",
+            command: "list_commands",
+            call: None,
+            payload: b"frame",
+            redacted: true,
+            at: TimestampMs(10),
+        };
+        let release = conn.transaction().unwrap();
+        gate.audit(&release, audit()).unwrap();
+        release.rollback().unwrap();
+        let rows: i64 = conn
+            .query_row("SELECT count(*) FROM audit_log", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(rows, 0);
+    }
 }

@@ -321,6 +321,22 @@ struct Window {
     week_end: i64,
 }
 
+pub(crate) fn tags(conn: &Connection) -> Db<TagList> {
+    let tags = conn
+        .prepare(
+            "SELECT min(tag), count(*) FROM call_tags GROUP BY tag_norm
+             ORDER BY count(*) DESC, tag_norm",
+        )?
+        .query_map([], |row| {
+            Ok(TagCount {
+                tag: row.get(0)?,
+                calls: row.get(1)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(TagList { tags })
+}
+
 impl Core {
     // @cpt-state:cpt-noter-state-ui-today-calendar:p1
     /// Invalidate an open Today when EventKit changes, including when permission stays granted.
@@ -553,20 +569,7 @@ impl Core {
     pub(crate) fn list_tags(&self) -> Result<TagList, CoreError> {
         self.ready()?;
         // @cpt-begin:cpt-noter-flow-core-items-today-tags:p1:inst-tags-list
-        let tags = self.store().read(|c| {
-            c.prepare(
-                "SELECT min(tag), count(*) FROM call_tags GROUP BY tag_norm
-                 ORDER BY count(*) DESC, tag_norm",
-            )?
-            .query_map([], |r| {
-                Ok(TagCount {
-                    tag: r.get(0)?,
-                    calls: r.get(1)?,
-                })
-            })?
-            .collect::<Result<Vec<_>, _>>()
-        })?;
-        Ok(TagList { tags })
+        self.store().read(tags)
         // @cpt-end:cpt-noter-flow-core-items-today-tags:p1:inst-tags-list
     }
 

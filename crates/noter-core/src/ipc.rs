@@ -1114,10 +1114,10 @@ impl CoreApi for Core {
 
     async fn capture_mark_moment(
         &self,
-        _ctx: &CommandCtx,
+        ctx: &CommandCtx,
         args: MarkMomentArgs,
     ) -> Result<MarkView, CoreError> {
-        self.mark_moment(args).await
+        self.mark_moment(ctx, args).await
     }
 
     async fn capture_continue(

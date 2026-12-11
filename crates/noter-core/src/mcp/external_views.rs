@@ -4,6 +4,7 @@ use noter_llm::{ExternalGate, ExternalRedactor, RedactedSpan};
 use noter_protocol::internal;
 use noter_protocol::TextRange;
 use serde_json::{json, Value};
+use tokio::time::Instant;
 
 use super::{Connection, CoreError, ErrorCode, OptionalExtension};
 
@@ -43,20 +44,6 @@ impl ReleasedView {
         Ok(())
     }
 
-    fn released_offset(&self, pos: u32) -> Option<u32> {
-        let mut delta = 0;
-        for span in &self.spans {
-            if pos <= span.stored.start {
-                break;
-            }
-            if pos < span.stored.end {
-                return None;
-            }
-            delta = i64::from(span.released.end) - i64::from(span.stored.end);
-        }
-        u32::try_from(i64::from(pos) + delta).ok()
-    }
-
     fn stored_offset(&self, pos: u32) -> Result<u32, CoreError> {
         if pos > self.released.encode_utf16().count() as u32 {
             return Err(invalid_view());
@@ -73,6 +60,45 @@ impl ReleasedView {
         }
         u32::try_from(i64::from(pos) + delta).map_err(|_| invalid_view())
     }
+}
+
+fn released_offset(spans: &[RedactedSpan], pos: u32) -> Option<u32> {
+    let mut delta = 0;
+    for span in spans {
+        if pos <= span.stored.start {
+            break;
+        }
+        if pos < span.stored.end {
+            return None;
+        }
+        delta = i64::from(span.released.end) - i64::from(span.stored.end);
+    }
+    u32::try_from(i64::from(pos) + delta).ok()
+}
+
+fn translate_corrections(corrections: &mut Value, spans: &[RedactedSpan]) {
+    let Some(corrections) = corrections.as_array_mut() else {
+        return;
+    };
+    corrections.retain_mut(|correction| {
+        let Ok(range) = serde_json::from_value::<TextRange>(correction["range"].clone()) else {
+            return false;
+        };
+        if spans
+            .iter()
+            .any(|span| range.start < span.stored.end && span.stored.start < range.end)
+        {
+            return false;
+        }
+        let (Some(start), Some(end)) = (
+            released_offset(spans, range.start),
+            released_offset(spans, range.end),
+        ) else {
+            return false;
+        };
+        correction["range"] = json!(TextRange { start, end });
+        true
+    });
 }
 
 // @cpt-flow:cpt-noter-flow-core-external-mcp-edit:p1
@@ -143,6 +169,7 @@ fn restore_fields(gate: &ExternalGate, value: &mut Value) -> Result<(), CoreErro
                         | "short_name"
                         | "text"
                         | "replacement"
+                        | "note"
                         | "notes"
                         | "prompt_md"
                         | "body_md"
@@ -151,10 +178,13 @@ fn restore_fields(gate: &ExternalGate, value: &mut Value) -> Result<(), CoreErro
                         | "term"
                 ) {
                     restore_text(gate, value)?;
-                } else if field == "aliases" {
-                    if let Some(aliases) = value.as_array_mut() {
-                        for alias in aliases {
-                            restore_text(gate, alias)?;
+                } else if matches!(
+                    field.as_str(),
+                    "aliases" | "variants_latin" | "variants_cyrillic" | "spoken_forms"
+                ) {
+                    if let Some(forms) = value.as_array_mut() {
+                        for form in forms {
+                            restore_text(gate, form)?;
                         }
                     }
                 } else {
@@ -295,9 +325,9 @@ pub(super) fn redact(
     stored_segments: &SegmentRows,
     value: &mut Value,
     views: &mut Views,
-    deadline: std::time::Instant,
+    deadline: Instant,
 ) -> Result<bool, CoreError> {
-    if std::time::Instant::now() >= deadline {
+    if Instant::now() > deadline {
         return Err(internal("external deadline elapsed"));
     }
     let mut changed = false;
@@ -320,29 +350,32 @@ pub(super) fn redact(
             }
             if object.contains_key("release_token") && object.contains_key("state") {
                 if let (Some(call), Some(segment), Some(text)) = (
-                    object.get("call_id").and_then(Value::as_str),
-                    object.get("id").and_then(Value::as_str),
+                    object
+                        .get("call_id")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                    object.get("id").and_then(Value::as_str).map(str::to_owned),
                     object.get("text").and_then(Value::as_str),
                 ) {
-                    let stored =
-                        stored_segments
-                            .get(segment)
-                            .filter(|(stored_call, stored_text, _)| {
-                                call == stored_call && text == stored_text
-                            });
+                    let stored = stored_segments.get(segment.as_str()).filter(
+                        |(stored_call, stored_text, _)| &call == stored_call && text == stored_text,
+                    );
                     let (released, spans) = redactor.redact(text);
                     changed |= !spans.is_empty();
-                    if let Some((_, _, revision)) = stored {
+                    if let Some(corrections) = object.get_mut("corrections") {
+                        translate_corrections(corrections, &spans);
+                    }
+                    if let Some((_, original, revision)) = stored {
                         let token = super::new_token()
                             .map_err(|_| internal("release token unavailable"))?;
                         views.insert(
-                            segment.into(),
+                            segment.clone(),
                             ReleasedView {
-                                call: call.into(),
-                                segment: segment.into(),
+                                call,
+                                segment,
                                 token: token.clone(),
                                 revision: revision.clone(),
-                                original: text.into(),
+                                original: original.clone(),
                                 released: released.clone(),
                                 spans,
                             },
@@ -401,7 +434,7 @@ pub(super) fn translate_split_times(value: &mut Value, views: &Views) {
         *offsets = std::mem::take(offsets)
             .into_iter()
             .filter_map(|(offset, at)| {
-                let released = view.released_offset(offset.parse().ok()?)?;
+                let released = released_offset(&view.spans, offset.parse().ok()?)?;
                 Some((released.to_string(), at))
             })
             .collect();

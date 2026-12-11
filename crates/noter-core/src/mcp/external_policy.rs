@@ -6,6 +6,9 @@ use serde_json::Value;
 
 use super::{Connection, OptionalExtension};
 
+const ASK_THREAD_TURNS: &str = "SELECT a.scope, a.citations FROM ask_threads t
+     LEFT JOIN ask_turns a ON a.thread_id = t.id WHERE t.id = ?1";
+
 #[derive(Clone, Default)]
 pub(super) struct Provenance {
     pub calls: BTreeSet<String>,
@@ -15,6 +18,7 @@ pub(super) struct Provenance {
     call_types: BTreeSet<String>,
     entities: BTreeSet<(String, String)>,
     ask_threads: BTreeSet<String>,
+    ask_scopes: Vec<Self>,
     pub unresolved: bool,
 }
 
@@ -37,6 +41,7 @@ impl Provenance {
             | "item_create"
             | "outputs_get"
             | "output_edit"
+            | "capture_mark_moment"
             | "call_get"
             | "perf_call" => args["call_id"].as_str(),
             _ => None,
@@ -128,44 +133,91 @@ impl Provenance {
             command,
             "ask_thread_get" | "ask_thread_delete" | "ask_rate" | "ask_stop"
         ) {
-            let (field, sql) = if args.get("thread_id").is_some() {
-                (
-                    "thread_id",
-                    "SELECT t.scope, a.citations FROM ask_threads t
-                 LEFT JOIN ask_turns a ON a.thread_id = t.id WHERE t.id = ?1",
-                )
+            let (field, sql) = if matches!(command, "ask_thread_get" | "ask_thread_delete") {
+                ("thread_id", ASK_THREAD_TURNS)
             } else {
                 (
                     "turn_id",
-                    "SELECT t.scope, a.citations FROM ask_turns a
-                 JOIN ask_threads t ON a.thread_id = t.id WHERE a.id = ?1",
+                    "SELECT scope, citations FROM ask_turns WHERE id = ?1",
                 )
             };
             if let Some(id) = args.get(field).and_then(Value::as_str) {
-                let mut stmt = conn.prepare(sql).map_err(internal)?;
-                let rows = stmt
-                    .query_map([id], |row| {
-                        Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
-                    })
-                    .map_err(internal)?;
-                for row in rows {
-                    let (scope, citations) = row.map_err(internal)?;
-                    let scope: Value = serde_json::from_str(&scope).map_err(internal)?;
-                    provenance.inspect(&scope);
-                    if let Some(citations) = citations {
-                        let citations: Value =
-                            serde_json::from_str(&citations).map_err(internal)?;
-                        provenance.inspect(&citations);
-                    }
-                }
+                provenance.read_ask_turns(conn, sql, id)?;
             }
         }
+        if command == "tags_list" {
+            provenance.read_tag_calls(conn)?;
+        }
         Ok(provenance)
+    }
+
+    pub fn read_tag_calls(&mut self, conn: &Connection) -> Result<(), CoreError> {
+        self.calls = conn
+            .prepare("SELECT DISTINCT call_id FROM call_tags")
+            .and_then(|mut stmt| stmt.query_map([], |row| row.get(0))?.collect())
+            .map_err(internal)?;
+        Ok(())
+    }
+
+    fn read_ask_turns(
+        &mut self,
+        conn: &Connection,
+        sql: &str,
+        id: &str,
+    ) -> Result<bool, CoreError> {
+        let mut stmt = conn.prepare(sql).map_err(internal)?;
+        let mut rows = stmt.query([id]).map_err(internal)?;
+        let mut found = false;
+        while let Some(row) = rows.next().map_err(internal)? {
+            found = true;
+            let stored: Option<String> = row.get(0).map_err(internal)?;
+            let scope = stored
+                .map(|scope| serde_json::from_str(&scope).map_err(internal))
+                .transpose()?
+                .unwrap_or(Value::Null);
+            if let Some(stored) = row.get::<_, Option<String>>(1).map_err(internal)? {
+                self.inspect_ask_turn(&scope, &serde_json::from_str(&stored).map_err(internal)?);
+            }
+        }
+        Ok(found)
+    }
+
+    fn inspect_ask_turn(&mut self, scope: &Value, citations: &Value) {
+        let mut cited = Self::default();
+        cited.inspect(citations);
+        self.calls.extend(cited.calls);
+        self.entities.extend(cited.entities);
+        self.unresolved |= cited.unresolved;
+
+        // Only this turn's recorded scope can authorize its document citations.
+        let mut context = Self {
+            documents: cited.documents,
+            sources: cited.sources,
+            ..Self::default()
+        };
+        context.inspect(scope);
+        if let Some(values) = scope["call_types"].as_array() {
+            context
+                .call_types
+                .extend(values.iter().filter_map(Value::as_str).map(str::to_owned));
+        }
+        if let Some(values) = scope["people"].as_array() {
+            context
+                .people
+                .extend(values.iter().filter_map(Value::as_str).map(str::to_owned));
+        }
+        self.ask_scopes.push(context);
     }
 
     pub fn inspect(&mut self, value: &Value) {
         match value {
             Value::Object(object) => {
+                if let (Some(Value::String(_)), Some(citations)) =
+                    (object.get("turn_id"), object.get("citations"))
+                {
+                    self.inspect_ask_turn(&value["scope"], citations);
+                    return;
+                }
                 if let Some(id) = object.get("id").and_then(Value::as_str) {
                     if ["updated_at", "turns", "title"]
                         .iter()
@@ -250,36 +302,18 @@ impl Provenance {
         if self.unresolved {
             return Err(internal("external provenance is unavailable"));
         }
-        let mut thread_provenance = Self::default();
+        for scope in &self.ask_scopes {
+            scope.verify(conn, require_rows)?;
+        }
         for thread in &self.ask_threads {
-            let mut query = conn
-                .prepare(
-                    "SELECT t.scope, a.citations FROM ask_threads t
-                 LEFT JOIN ask_turns a ON a.thread_id = t.id WHERE t.id = ?1",
-                )
-                .map_err(internal)?;
-            let mut rows = query.query([thread]).map_err(internal)?;
-            let mut found = false;
-            while let Some(row) = rows.next().map_err(internal)? {
-                found = true;
-                let scope: String = row.get(0).map_err(internal)?;
-                thread_provenance.inspect(&serde_json::from_str(&scope).map_err(internal)?);
-                if let Some(citations) = row.get::<_, Option<String>>(1).map_err(internal)? {
-                    thread_provenance.inspect(&serde_json::from_str(&citations).map_err(internal)?);
-                }
-            }
-            if !found {
+            let mut turns = Self::default();
+            if !turns.read_ask_turns(conn, ASK_THREAD_TURNS, thread)? {
                 return Err(internal("external thread provenance disappeared"));
             }
-        }
-        // Scope and citations are stored protocol values and cannot contain thread lists.
-        if !thread_provenance.ask_threads.is_empty() || thread_provenance.unresolved {
-            return Err(internal("external thread provenance is unavailable"));
+            turns.verify(conn, require_rows)?;
         }
         let mut calls = self.calls.clone();
-        calls.extend(thread_provenance.calls);
         let mut sources = self.sources.clone();
-        sources.extend(thread_provenance.sources);
         for (kind, id) in &self.entities {
             let sql = match kind.as_str() {
                 "call" => {
@@ -317,7 +351,7 @@ impl Provenance {
                 None => return Err(CoreError::new(ErrorCode::NotFound, "call not found")),
             }
         }
-        for document in self.documents.iter().chain(&thread_provenance.documents) {
+        for document in &self.documents {
             let source: String = conn
                 .query_row(
                     "SELECT source_id FROM documents WHERE id = ?1",

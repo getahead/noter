@@ -1,11 +1,12 @@
 use std::future::Future;
 use std::io;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use noter_llm::{ExternalAudit, ExternalGate};
 use noter_protocol::{internal, ErrorDetail, PrivacyMode};
 use tokio::net::unix::OwnedWriteHalf;
+use tokio::time::Instant;
 
 use super::external_policy::{denied, privacy, Provenance, DELETE_OPERATION};
 use super::external_views::{self, Views};
@@ -22,7 +23,12 @@ pub(super) const AUTH_FAILED: Rpc = (-32001, "external authentication failed");
 pub(super) const DEADLINE: Rpc = (-32004, "response_deadline_exceeded");
 const TOO_LARGE: Rpc = (-32003, "result_too_large");
 const ASSEMBLY_BYTES: i64 = MAX_FRAME as i64 * 4;
-const RESPONSE_BUDGET: Duration = Duration::from_secs(10);
+pub(super) const RESPONSE_BUDGET: Duration = Duration::from_secs(10);
+
+/// The last instant of the budget is available to a ready handoff.
+pub(super) fn deadline_timer(deadline: Instant) -> Instant {
+    deadline + Duration::from_nanos(1)
+}
 
 pub(super) struct ExternalSession {
     grant_id: ExternalGrantId,
@@ -256,7 +262,7 @@ impl Core {
         let id = request.id;
         let deadline = received + RESPONSE_BUDGET;
         let prepared = tokio::time::timeout_at(
-            deadline.into(),
+            deadline_timer(deadline),
             self.external_request(session, request, deadline),
         )
         .await;
@@ -381,7 +387,7 @@ impl Core {
         let affected = provenance.clone();
         let grant_id = grant.id.clone();
         let check: noter_db::WriterCheck = Arc::new(move |conn| {
-            if Instant::now() >= deadline {
+            if Instant::now() > deadline {
                 return Err(internal("external deadline elapsed"));
             }
             let grant = noter_db::active_grant(conn, &grant_id)
@@ -464,26 +470,30 @@ impl Core {
         let mut task = tokio::task::spawn_blocking(move || {
             // @cpt-begin:cpt-noter-algo-core-external-mcp-release:p1:inst-release-grant
             store.on_writer(move |conn| {
-                if Instant::now() >= deadline {
+                let _runtime = handle.enter();
+                if Instant::now() > deadline {
                     return Ok(Err(DEADLINE));
                 }
-                let live = noter_db::active_grant(conn, &grant).map_err(internal)?;
+                let tx = conn
+                    .transaction_with_behavior(noter_db::rusqlite::TransactionBehavior::Immediate)
+                    .map_err(internal)?;
+                let live = noter_db::active_grant(&tx, &grant).map_err(internal)?;
                 let Some(live) = live else {
                     return Ok(Err(AUTH_FAILED));
                 };
                 // @cpt-end:cpt-noter-algo-core-external-mcp-release:p1:inst-release-grant
-                let (payload, command, call) = prepared.payload(conn, &live)?;
-                if Instant::now() >= deadline {
+                let (payload, command, call) = prepared.payload(&tx, &live)?;
+                if Instant::now() > deadline {
                     return Ok(Err(DEADLINE));
                 }
-                let (mode, pseudonyms) = privacy(conn)?;
+                let (mode, pseudonyms) = privacy(&tx)?;
                 let mut payload = payload;
                 // @cpt-begin:cpt-noter-algo-core-external-mcp-release:p1:inst-release-redact
                 let redacted = if let Some(data) = payload.get_mut("result") {
                     if pseudonyms {
-                        gate.remember_names(people_in(data));
+                        gate.remember_names(people_in(data, true));
                     }
-                    let segments = external_views::segment_rows(conn, data)?;
+                    let segments = external_views::segment_rows(&tx, data)?;
                     let mut redactor = gate.redactor(mode, pseudonyms);
                     let redacted = external_views::redact(
                         &mut redactor,
@@ -503,11 +513,11 @@ impl Core {
                 };
                 // @cpt-end:cpt-noter-algo-core-external-mcp-release:p1:inst-release-redact
                 // @cpt-begin:cpt-noter-algo-core-external-mcp-release:p1:inst-release-audit
-                if Instant::now() >= deadline {
+                if Instant::now() > deadline {
                     return Ok(Err(DEADLINE));
                 }
                 gate.audit(
-                    conn,
+                    &tx,
                     ExternalAudit {
                         destination: &live.client_label,
                         command,
@@ -517,21 +527,25 @@ impl Core {
                         at: clock.now(),
                     },
                 )?;
-                // @cpt-end:cpt-noter-algo-core-external-mcp-release:p1:inst-release-audit
-                // @cpt-begin:cpt-noter-algo-core-external-mcp-release:p1:inst-release-return
+                if Instant::now() > deadline {
+                    return Ok(Err(DEADLINE));
+                }
                 if progress_on_writer
                     .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
                     .is_err()
                 {
                     return Ok(Err(DEADLINE));
                 }
+                tx.commit().map_err(internal)?;
+                // @cpt-end:cpt-noter-algo-core-external-mcp-release:p1:inst-release-audit
+                // @cpt-begin:cpt-noter-algo-core-external-mcp-release:p1:inst-release-return
                 let handoff = handle.block_on(write_frame(&socket, &bytes, deadline));
                 progress_on_writer.store(2, Ordering::Release);
                 Ok(Ok((handoff, gate, views)))
                 // @cpt-end:cpt-noter-algo-core-external-mcp-release:p1:inst-release-return
             })
         });
-        let released = match tokio::time::timeout_at(deadline.into(), &mut task).await {
+        let released = match tokio::time::timeout_at(deadline_timer(deadline), &mut task).await {
             Ok(result) => result,
             Err(_) => {
                 if progress
@@ -555,7 +569,7 @@ impl Core {
             Ok(Ok(Ok((Handoff::Expired, _, _)))) => Delivery::reply(id, Err(DEADLINE)),
             Ok(Ok(Ok((Handoff::Closed, _, _)))) => Delivery::Close,
             Ok(Ok(Err(rpc))) => Delivery::reply(id, Err(rpc)),
-            _ if Instant::now() >= deadline => Delivery::reply(id, Err(DEADLINE)),
+            _ if Instant::now() > deadline => Delivery::reply(id, Err(DEADLINE)),
             _ => Delivery::reply(id, Err(INTERNAL)),
         }
         // @cpt-end:cpt-noter-algo-core-external-mcp-release:p1:inst-release-fail-closed
@@ -632,6 +646,12 @@ impl Prepared {
                         provenance.calls.clear();
                         // @cpt-end:cpt-noter-flow-core-external-mcp-delete:p1:inst-delete-return
                     } else {
+                        if name == "tags_list" {
+                            // Assemble the delivered aggregate and resolve its contributors in
+                            // the same release snapshot.
+                            provenance.read_tag_calls(conn)?;
+                            value = to_json(&crate::today::tags(conn).map_err(internal)?);
+                        }
                         provenance.inspect(&value);
                         provenance.verify(conn, true)?;
                     }
@@ -724,7 +744,7 @@ enum Handoff {
 async fn write_frame(socket: &OwnedWriteHalf, mut bytes: &[u8], deadline: Instant) -> Handoff {
     let len = bytes.len();
     while !bytes.is_empty() {
-        let writable = tokio::time::timeout_at(deadline.into(), socket.writable()).await;
+        let writable = tokio::time::timeout_at(deadline_timer(deadline), socket.writable()).await;
         match writable {
             Err(_) => {
                 return if bytes.len() == len {
@@ -736,7 +756,7 @@ async fn write_frame(socket: &OwnedWriteHalf, mut bytes: &[u8], deadline: Instan
             Ok(Err(_)) => return Handoff::Closed,
             Ok(Ok(())) => {}
         }
-        if Instant::now() >= deadline {
+        if Instant::now() > deadline {
             return if bytes.len() == len {
                 Handoff::Expired
             } else {
@@ -756,7 +776,7 @@ fn response_frame(id: u64, payload: Value, deadline: Instant) -> Result<Vec<u8>,
     struct Frame(Vec<u8>, Instant);
     impl io::Write for Frame {
         fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-            if Instant::now() >= self.1 {
+            if Instant::now() > self.1 {
                 return Err(io::ErrorKind::TimedOut.into());
             }
             if self.0.len().saturating_add(data.len()) > MAX_FRAME as usize {
@@ -1303,6 +1323,240 @@ pub(super) mod tests {
             );
             assert!(response["result"].get("result").is_none());
         }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn external_mark_rechecks_call_policy_and_attributes_a_permitted_mark() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, created) = core_and_grant(dir.path());
+        seed_calls(&core, &["call_recording"]);
+        core.set_capture(|state| {
+            state.phase = noter_protocol::model::CapturePhase::Recording;
+            state.call_id = Some(noter_protocol::CallId::new("call_recording"));
+        });
+        let mut socket = connect(&core).await;
+        send(
+            &mut socket,
+            "external_authenticate",
+            json!({"token": created.token}),
+        )
+        .await;
+        assert_eq!(reply(&mut socket).await.unwrap()["result"], json!({}));
+
+        let invocation = json!({"command": "capture_mark_moment",
+            "args": {"call_id": "call_recording", "note": "Check the plan"}});
+        let (authorized, resume) = pause_next(&core, Checkpoint::BeforeDispatch);
+        send(&mut socket, "invoke_command", invocation.clone()).await;
+        within(authorized).await.unwrap();
+        core.store()
+            .on_writer(|conn| {
+                conn.execute(
+                    "UPDATE calls SET privacy_class = 'sensitive' WHERE id = 'call_recording'",
+                    [],
+                )
+                .map_err(internal)?;
+                Ok(())
+            })
+            .unwrap();
+        resume.send(()).unwrap();
+        let refused = reply(&mut socket).await.unwrap();
+        assert_eq!(refused["result"]["error"]["code"], "permission_denied");
+        assert_eq!(count(&core, "SELECT count(*) FROM marks"), 0);
+
+        core.store()
+            .on_writer(|conn| {
+                conn.execute(
+                    "UPDATE calls SET privacy_class = 'normal' WHERE id = 'call_recording'",
+                    [],
+                )
+                .map_err(internal)?;
+                Ok(())
+            })
+            .unwrap();
+        send(&mut socket, "invoke_command", invocation).await;
+        let allowed = reply(&mut socket).await.unwrap();
+        assert_eq!(
+            allowed["result"]["result"]["call_id"], "call_recording",
+            "{allowed}"
+        );
+        assert_eq!(count(&core, "SELECT count(*) FROM marks"), 1);
+        let id = created.grant.id.clone();
+        let attributed: i64 = core.store().read(move |conn| {
+            conn.query_row("SELECT count(*) FROM changes WHERE actor = ?1
+                 AND entity_id = 'call_recording' AND reason = 'capture_mark_moment' AND undoable = 0",
+                 [format!("external:{id}")], |row| row.get(0))
+        }).unwrap();
+        assert_eq!(attributed, 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn external_ask_stop_keeps_the_turn_running_when_edit_is_downgraded() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, created) = core_and_grant(dir.path());
+        core.store()
+            .on_writer(|conn| {
+                conn.execute_batch(
+                    "INSERT INTO ask_threads VALUES ('ask_fixture', 'Notes', '{}', 1);
+                INSERT INTO ask_turns (id, thread_id, question, asked_at)
+                VALUES ('turn_fixture', 'ask_fixture', 'Question', 1);",
+                )
+                .map_err(internal)?;
+                Ok(())
+            })
+            .unwrap();
+        let cancel = core.seed_running_ask_for_test("turn_fixture", "ask_fixture");
+        let mut socket = connect(&core).await;
+        send(
+            &mut socket,
+            "external_authenticate",
+            json!({"token": created.token}),
+        )
+        .await;
+        assert_eq!(reply(&mut socket).await.unwrap()["result"], json!({}));
+
+        let (authorized, resume) = pause_next(&core, Checkpoint::BeforeDispatch);
+        let invocation = json!({"command": "ask_stop", "args": {"turn_id": "turn_fixture"}});
+        send(&mut socket, "invoke_command", invocation.clone()).await;
+        within(authorized).await.unwrap();
+        let read = core
+            .set_external_grant_level(
+                &settings(),
+                ExternalGrantSetLevelArgs {
+                    grant_id: created.grant.id.clone(),
+                    access_level: ExternalGrantLevel::Read,
+                    rev: created.grant.rev,
+                },
+            )
+            .unwrap();
+        resume.send(()).unwrap();
+        let refused = reply(&mut socket).await.unwrap();
+        assert_eq!(refused["result"]["error"]["code"], "permission_denied");
+        assert!(!cancel.is_cancelled());
+        assert_eq!(
+            count(
+                &core,
+                "SELECT count(*) FROM ask_turns WHERE answer_md IS NOT NULL"
+            ),
+            0
+        );
+
+        core.set_external_grant_level(
+            &settings(),
+            ExternalGrantSetLevelArgs {
+                grant_id: read.id,
+                access_level: ExternalGrantLevel::Edit,
+                rev: read.rev,
+            },
+        )
+        .unwrap();
+        core.store()
+            .on_writer(|conn| {
+                conn.execute_batch(
+                    "CREATE TRIGGER reject_ask_finish BEFORE UPDATE ON ask_turns
+                 BEGIN SELECT RAISE(ABORT, 'unable to persist stop'); END;",
+                )
+                .map_err(internal)?;
+                Ok(())
+            })
+            .unwrap();
+        send(&mut socket, "invoke_command", invocation.clone()).await;
+        assert_eq!(
+            reply(&mut socket).await.unwrap()["error"]["code"],
+            INTERNAL.0
+        );
+        assert!(!cancel.is_cancelled());
+        core.store()
+            .on_writer(|conn| {
+                conn.execute_batch("DROP TRIGGER reject_ask_finish")
+                    .map_err(internal)?;
+                Ok(())
+            })
+            .unwrap();
+        send(&mut socket, "invoke_command", invocation).await;
+        let allowed = reply(&mut socket).await.unwrap();
+        assert_eq!(allowed["result"]["result"], json!({}), "{allowed}");
+        assert!(cancel.is_cancelled());
+        assert_eq!(
+            count(
+                &core,
+                "SELECT count(*) FROM ask_turns WHERE answer_md = 'A partial answer'"
+            ),
+            1
+        );
+        let grant = created.grant.id;
+        let attributed: i64 = core
+            .store()
+            .read(move |conn| {
+                conn.query_row(
+                    "SELECT count(*) FROM changes WHERE actor = ?1
+                 AND entity_id = 'turn_fixture' AND field = 'stopped' AND undoable = 0",
+                    [format!("external:{grant}")],
+                    |row| row.get(0),
+                )
+            })
+            .unwrap();
+        assert_eq!(attributed, 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn external_release_hands_off_at_ten_seconds_and_refuses_after_deadline() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, created) = core_and_grant(dir.path());
+        for overdue in [false, true] {
+            let mut session = core
+                .authenticate_external(json!({"token": created.token}))
+                .unwrap();
+            let (mut client, socket) = UnixStream::pair().unwrap();
+            let (_, socket) = socket.into_split();
+            let received = tokio::time::Instant::now();
+            let deadline = received + RESPONSE_BUDGET;
+            let delay = if overdue {
+                RESPONSE_BUDGET + Duration::from_millis(1)
+            } else {
+                RESPONSE_BUDGET
+            };
+            tokio::time::advance(delay).await;
+            let prepared = Prepared {
+                id: 42,
+                command: command("people_list"),
+                result: Ok(json!({"label": "Contact example@example.org"})),
+                provenance: Arc::default(),
+                delete_operation: None,
+            };
+            let delivery = core
+                .release_external(&mut session, prepared, Arc::new(socket), deadline)
+                .await;
+            if overdue {
+                let Delivery::Reply(response) = delivery else {
+                    panic!("expected deadline refusal");
+                };
+                let response = to_json(&response);
+                assert_eq!(response["error"]["code"], DEADLINE.0);
+                assert!(response["result"].is_null());
+                let mut byte = [0];
+                assert_eq!(within(client.read(&mut byte)).await.unwrap(), 0);
+            } else {
+                assert!(matches!(delivery, Delivery::Sent));
+                let mut raw = String::new();
+                tokio::io::BufReader::new(&mut client)
+                    .read_line(&mut raw)
+                    .await
+                    .unwrap();
+                let response: Value = serde_json::from_str(&raw).unwrap();
+                assert!(!response["result"]["result"]["label"]
+                    .as_str()
+                    .unwrap()
+                    .contains('@'));
+                assert_eq!(
+                    count(
+                        &core,
+                        "SELECT count(*) FROM audit_log WHERE redaction_map_id IS NOT NULL"
+                    ),
+                    1
+                );
+            }
+        }
+        assert_eq!(count(&core, "SELECT count(*) FROM audit_log"), 1);
     }
 
     #[test]

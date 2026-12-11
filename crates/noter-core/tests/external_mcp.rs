@@ -151,6 +151,11 @@ async fn send(socket: &mut BufStream<UnixStream>, message: Value) -> Option<Valu
 }
 
 async fn exchange(socket: &mut BufStream<UnixStream>, message: Value) -> Option<Value> {
+    let reply = exchange_frame(socket, message).await;
+    (!reply.is_empty()).then(|| serde_json::from_str(&reply).unwrap())
+}
+
+async fn exchange_frame(socket: &mut BufStream<UnixStream>, message: Value) -> String {
     let line = format!("{}\n", message);
     socket.write_all(line.as_bytes()).await.unwrap();
     socket.flush().await.unwrap();
@@ -159,7 +164,7 @@ async fn exchange(socket: &mut BufStream<UnixStream>, message: Value) -> Option<
         .await
         .unwrap()
         .unwrap();
-    (!reply.is_empty()).then(|| serde_json::from_str(&reply).unwrap())
+    reply
 }
 
 fn request(method: &str, params: Value) -> Value {
@@ -1189,7 +1194,7 @@ async fn external_edit_and_delete_round_trip_history_after_revocation() {
 }
 
 #[tokio::test]
-async fn external_projection_omits_local_fields_from_eligible_replies() {
+async fn external_projection_omits_local_fields_and_audits_each_grant_level() {
     let dir = tempfile::tempdir().unwrap();
     let core = open(dir.path());
     transcript_fixture(&core);
@@ -1212,37 +1217,56 @@ async fn external_projection_omits_local_fields_from_eligible_replies() {
          INSERT INTO job_runs (id, job_id, subject, started_at, finished_at, status)
          SELECT 'run_output', id, 'call_visible', 1, 2, 'succeeded' FROM jobs WHERE kind = 'post_call';"
     ).unwrap();
-    let grant = create(&core, ExternalGrantLevel::Read).await;
-    let mut socket = connect(&core).await;
-    auth(&mut socket, &grant.token).await;
-    for (command, args, local_only) in [
-        ("item_get", json!({"item_id": "itm_a"}), "history"),
-        (
-            "call_get",
-            json!({"call_id": "call_visible"}),
-            "archive_rerun",
-        ),
-        (
-            "outputs_get",
-            json!({"call_id": "call_visible"}),
-            "processing_run",
-        ),
+    for level in [
+        ExternalGrantLevel::Read,
+        ExternalGrantLevel::Edit,
+        ExternalGrantLevel::Delete,
     ] {
-        let local = dispatch_json(&*core, &main, command, args.clone(), None)
-            .await
-            .unwrap();
-        let reply = invoke(&mut socket, command, args).await;
-        let mut expected = local;
-        let embedded = expected
-            .as_object_mut()
-            .unwrap()
-            .remove(local_only)
-            .unwrap();
-        assert!(
-            !embedded.is_null(),
-            "{command} must exercise removal of a populated field"
-        );
-        assert_eq!(reply["result"]["result"], expected, "{reply}");
+        let grant = create(&core, level).await;
+        let mut socket = connect(&core).await;
+        auth(&mut socket, &grant.token).await;
+        for (command, args, local_only) in [
+            ("item_get", json!({"item_id": "itm_a"}), "history"),
+            (
+                "call_get",
+                json!({"call_id": "call_visible"}),
+                "archive_rerun",
+            ),
+            (
+                "outputs_get",
+                json!({"call_id": "call_visible"}),
+                "processing_run",
+            ),
+        ] {
+            let local = dispatch_json(&*core, &main, command, args.clone(), None)
+                .await
+                .unwrap();
+            let reply = invoke(&mut socket, command, args).await;
+            let mut expected = local;
+            let embedded = expected
+                .as_object_mut()
+                .unwrap()
+                .remove(local_only)
+                .unwrap();
+            assert!(
+                !embedded.is_null(),
+                "{command} must exercise removal of a populated field"
+            );
+            assert_eq!(reply["result"]["result"], expected, "{reply}");
+            let grant_id = grant.grant.id.clone();
+            let audited: i64 = core
+                .store()
+                .read(move |conn| {
+                    conn.query_row(
+                        "SELECT count(*) FROM audit_log WHERE recipient_kind = 'external'
+                     AND kind = 'tool_result' AND grant_id = ?1 AND command_or_tool_name = ?2",
+                        [grant_id.as_str(), command],
+                        |row| row.get(0),
+                    )
+                })
+                .unwrap();
+            assert_eq!(audited, 1, "{level:?} {command}");
+        }
     }
 }
 
@@ -1256,6 +1280,10 @@ async fn external_release_tokens_translate_offsets_and_reject_other_views() {
     let mut socket = connect(&core).await;
     auth(&mut socket, &grant.token).await;
     let args = json!({"call_id": "call_visible"});
+    common::exec(dir.path(),
+        r#"UPDATE segments SET corrections = '[{"range":{"start":28,"end":44},"original":"example"}]'
+           WHERE id = 'seg_a'"#,
+    ).unwrap();
     let first = invoke(&mut socket, "transcript_snapshot", args.clone()).await;
     let second = invoke(&mut socket, "transcript_snapshot", args).await;
     let older = &first["result"]["result"]["segments"][0];
@@ -1267,6 +1295,7 @@ async fn external_release_tokens_translate_offsets_and_reject_other_views() {
     let start = released[..term].encode_utf16().count();
     let range = json!({"start": start, "end": start + 3});
     assert_eq!(segment["text"], older["text"]);
+    assert_eq!(segment["corrections"], json!([]));
     assert_ne!(segment["release_token"], older["release_token"]);
     let mut fix = json!({
         "call_id": "call_visible", "segment_id": "seg_a", "range": range,
@@ -1319,6 +1348,13 @@ async fn external_release_tokens_translate_offsets_and_reject_other_views() {
     );
     let updated = &result["result"]["result"]["segment"];
     let released = updated["text"].as_str().unwrap();
+    let correction: TextRange =
+        serde_json::from_value(updated["corrections"][0]["range"].clone()).unwrap();
+    let units: Vec<_> = released.encode_utf16().collect();
+    assert_eq!(
+        String::from_utf16(&units[correction.start as usize..correction.end as usize]).unwrap(),
+        "the"
+    );
     let at = released[..released.find("the plan").unwrap()]
         .encode_utf16()
         .count();
@@ -1611,4 +1647,286 @@ async fn external_audit_export_keeps_grant_and_command_with_duplicate_labels() {
             );
         }
     }
+}
+
+#[tokio::test]
+async fn external_tags_require_policy_for_every_contributing_call() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    transcript_fixture(&core);
+    set_mode(&core, PrivacyMode::CloudAllowed).await;
+    common::exec(
+        dir.path(),
+        "INSERT INTO call_tags VALUES ('call_private', 'Private tag', 'private tag')",
+    )
+    .unwrap();
+    let grant = create(&core, ExternalGrantLevel::Read).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &grant.token).await;
+    let allowed = invoke(&mut socket, "tags_list", json!({})).await;
+    assert_eq!(allowed["result"]["result"]["tags"][0]["tag"], "Private tag");
+    core.capture_set_sensitive(
+        &window(WindowLabel::Main),
+        SensitiveArgs {
+            call_id: CallId::new("call_private"),
+            sensitive: true,
+        },
+    )
+    .await
+    .unwrap();
+    let refused = invoke(&mut socket, "tags_list", json!({})).await;
+    assert_eq!(refused["result"]["error"]["code"], "permission_denied");
+    assert!(refused["result"].get("result").is_none());
+}
+
+#[tokio::test]
+async fn external_ask_verifies_source_scope_per_originating_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    transcript_fixture(&core);
+    set_mode(&core, PrivacyMode::CloudAllowed).await;
+    let citation = json!([{
+        "n": 1, "strength": "strong", "quote": "A document excerpt", "deleted": false,
+        "provenance": {
+            "type": "document", "source_id": "src_fixture", "document_id": "doc_fixture",
+            "chunk_id": "dch_fixture", "title": "Notes", "source_name": "Folder"
+        }
+    }]);
+    let scoped = json!({"call_id": "call_visible", "include_documents": true});
+    let unscoped = json!({"include_documents": true});
+    core.store().on_writer(move |conn| {
+        conn.execute_batch(
+            "INSERT INTO sources (id, rev, kind, mode, name, location, privacy_class, scope, status)
+               VALUES ('src_fixture', 1, 'folder', 'indexed', 'Folder', '/fixture', 'normal',
+                       '{\"type\":\"all_calls\"}', '{}');
+             INSERT INTO documents (id, source_id, uri, title, mime, content_hash, indexed_at)
+               VALUES ('doc_fixture', 'src_fixture', 'notes.md', 'Notes', 'text/markdown', 'hash', 1);",
+        ).map_err(internal)?;
+        conn.execute("INSERT INTO ask_threads VALUES ('ask_fixture', 'Notes', ?1, 2)", [scoped.to_string()])
+            .map_err(internal)?;
+        for (id, scope, at) in [("turn_first", unscoped, 1), ("turn_second", scoped, 2)] {
+            conn.execute(
+                "INSERT INTO ask_turns (id, thread_id, question, answer_md, citations, found, asked_at, scope)
+                 VALUES (?1, 'ask_fixture', 'Question', 'Answer', ?2, 1, ?3, ?4)",
+                noter_db::rusqlite::params![id, citation.to_string(), at, scope.to_string()],
+            ).map_err(internal)?;
+        }
+        Ok(())
+    }).unwrap();
+    let grant = create(&core, ExternalGrantLevel::Read).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &grant.token).await;
+    let args = json!({"thread_id": "ask_fixture"});
+    let allowed = invoke(&mut socket, "ask_thread_get", args.clone()).await;
+    assert_eq!(
+        allowed["result"]["result"]["turns"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    let limited = SourceScope::Limited {
+        call_types: vec![CallTypeId("planning".into())],
+        people: vec![],
+    };
+    core.store()
+        .on_writer(move |conn| {
+            conn.execute(
+                "UPDATE sources SET scope = ?1 WHERE id = 'src_fixture'",
+                [serde_json::to_string(&limited).unwrap()],
+            )
+            .map_err(internal)?;
+            Ok(())
+        })
+        .unwrap();
+    let refused = invoke(&mut socket, "ask_thread_get", args.clone()).await;
+    assert_eq!(
+        refused["result"]["error"]["code"], "permission_denied",
+        "{refused}"
+    );
+    assert!(refused["result"].get("result").is_none());
+
+    common::exec(dir.path(), "DELETE FROM ask_turns WHERE id = 'turn_first'").unwrap();
+    let scoped = invoke(&mut socket, "ask_thread_get", args).await;
+    assert_eq!(
+        scoped["result"]["result"]["turns"][0]["turn_id"], "turn_second",
+        "{scoped}"
+    );
+}
+
+#[tokio::test]
+async fn external_call_reads_pseudonymise_unconfirmed_invitees() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    transcript_fixture(&core);
+    set_mode(&core, PrivacyMode::CloudRedacted).await;
+    common::exec(
+        dir.path(),
+        "INSERT INTO call_guests (id, call_id, display_name)
+         VALUES ('invite_fixture', 'call_visible', 'Flora Example')",
+    )
+    .unwrap();
+    let grant = create(&core, ExternalGrantLevel::Read).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &grant.token).await;
+    let detail = invoke(&mut socket, "call_get", json!({"call_id": "call_visible"})).await;
+    let list_args = json!({"filter": {}, "sort": "newest", "page": {}});
+    let listing = invoke(&mut socket, "calls_list", list_args).await;
+    fn invite(value: &Value) -> Option<&str> {
+        if let Some(name) = value["invited_guests"]
+            .as_array()
+            .and_then(|names| names.first())
+        {
+            return name.as_str();
+        }
+        match value {
+            Value::Object(object) => object.values().find_map(invite),
+            Value::Array(values) => values.iter().find_map(invite),
+            _ => None,
+        }
+    }
+    let alias = invite(&detail["result"]["result"]).unwrap_or_else(|| panic!("{detail}"));
+    assert!(alias.starts_with("Person "), "{detail}");
+    assert_eq!(
+        invite(&listing["result"]["result"]),
+        Some(alias),
+        "{listing}"
+    );
+}
+
+#[tokio::test]
+async fn external_glossary_arrays_restore_known_names_and_refuse_unknown_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    transcript_fixture(&core);
+    set_mode(&core, PrivacyMode::CloudRedacted).await;
+    let fields = ["variants_latin", "variants_cyrillic", "spoken_forms"];
+    let mut fixture = json!({"term": "Project name", "always_apply": false});
+    for field in fields {
+        fixture[field] = json!(["Alexandria Example"]);
+    }
+    dispatch_json(
+        &*core,
+        &window(WindowLabel::Settings),
+        "glossary_upsert",
+        fixture,
+        None,
+    )
+    .await
+    .unwrap();
+    let grant = create(&core, ExternalGrantLevel::Edit).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &grant.token).await;
+    let learned = invoke(
+        &mut socket,
+        "transcript_snapshot",
+        json!({"call_id": "call_visible"}),
+    )
+    .await;
+    assert!(learned["result"]["result"]["segments"][0]["text"]
+        .as_str()
+        .unwrap()
+        .starts_with("Person 1"));
+    let list = invoke(&mut socket, "glossary_list", json!({})).await;
+    let term = &list["result"]["result"]["terms"][0];
+    let mut edit = json!({
+        "id": term["id"], "rev": term["rev"], "term": "Updated project name", "always_apply": false,
+    });
+    for field in fields {
+        assert_eq!(term[field], json!(["Person 1"]), "{list}");
+        edit[field] = term[field].clone();
+    }
+    let saved = invoke(&mut socket, "glossary_upsert", edit.clone()).await;
+    let local = dispatch_json(
+        &*core,
+        &window(WindowLabel::Settings),
+        "glossary_list",
+        json!({}),
+        None,
+    )
+    .await
+    .unwrap();
+    for field in fields {
+        assert_eq!(
+            local["terms"][0][field],
+            json!(["Alexandria Example"]),
+            "{saved}"
+        );
+    }
+    edit["rev"] = local["terms"][0]["rev"].clone();
+    for field in fields {
+        let known = std::mem::replace(&mut edit[field], json!(["Person 999"]));
+        let refused = invoke(&mut socket, "glossary_upsert", edit.clone()).await;
+        assert_eq!(
+            refused["result"]["error"]["code"], "invalid_input",
+            "{refused}"
+        );
+        edit[field] = known;
+    }
+    let after = dispatch_json(
+        &*core,
+        &window(WindowLabel::Settings),
+        "glossary_list",
+        json!({}),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(after, local);
+}
+
+#[tokio::test]
+async fn external_frame_limit_counts_redacted_payload_envelope_and_newline() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    transcript_fixture(&core);
+    set_mode(&core, PrivacyMode::CloudRedacted).await;
+    let grant = create(&core, ExternalGrantLevel::Read).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &grant.token).await;
+    let snapshot = request(
+        "invoke_command",
+        json!({
+            "command": "transcript_snapshot", "args": {"call_id": "call_visible"}
+        }),
+    );
+    let sample = exchange_frame(&mut socket, snapshot.clone()).await;
+    let capacity = 1_048_576 - sample.len();
+    for (padding, expected) in [(capacity, None), (capacity + 1, Some(-32003))] {
+        let sample_text = "Alexandria Example emailed alex@example.org about teh plan";
+        core.store()
+            .on_writer(move |conn| {
+                conn.execute(
+                    "UPDATE segments SET text = ?1 WHERE id = 'seg_a'",
+                    [format!("{sample_text}{}", "x".repeat(padding))],
+                )
+                .map_err(internal)?;
+                Ok(())
+            })
+            .unwrap();
+        let frame = exchange_frame(&mut socket, snapshot.clone()).await;
+        let reply: Value = serde_json::from_str(&frame).unwrap();
+        if let Some(error) = expected {
+            assert_eq!(reply["error"]["code"], error);
+            assert!(reply["result"].is_null());
+        } else {
+            assert_eq!(frame.len(), 1_048_576, "{:?}", reply["error"]);
+            assert!(!reply.to_string().contains("alex@example.org"));
+        }
+    }
+    assert_eq!(
+        common::count(
+            dir.path(),
+            "SELECT count(*) FROM audit_log WHERE recipient_kind = 'external'
+         AND bytes_out = 1048576 AND redaction_map_id IS NOT NULL"
+        ),
+        1
+    );
+    assert_eq!(
+        common::count(
+            dir.path(),
+            "SELECT count(*) FROM audit_log WHERE recipient_kind = 'external'"
+        ),
+        2
+    );
 }

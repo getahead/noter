@@ -8,11 +8,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use noter_db::ChangeMeta;
+use noter_db::rusqlite::params;
+use noter_db::{ChangeMeta, Logged, Store};
 use noter_llm::{
     Cancel, Failure, Packet, PacketContext, PacketItem, RunRequest, Skill, SourceClass, TaskKind,
 };
-use noter_protocol::ipc::{CommandCtx, Sink};
+use noter_protocol::ipc::{Caller, CommandCtx, Sink};
 use noter_protocol::model::settings::AuditWhat;
 use noter_protocol::model::*;
 use noter_protocol::skills::AskAnswerOutput;
@@ -95,7 +96,7 @@ struct Active {
 
 /// The running turns, by turn id.
 #[derive(Default)]
-pub(crate) struct Turns(Mutex<HashMap<String, Active>>, AtomicU64);
+pub(crate) struct Turns(Arc<Mutex<HashMap<String, Active>>>, AtomicU64);
 
 /// Why a worker ended without an answer.
 enum Ended {
@@ -603,6 +604,9 @@ impl Core {
         let stopped = AskEvent::Failed {
             error: CoreError::new(ErrorCode::AnswerStopped, "the answer was stopped"),
         };
+        if matches!(ctx.caller, Caller::External { .. }) {
+            return self.stop_external_ask(ctx, args.turn_id, stopped);
+        }
         let active = match self.settle_stop(&args.turn_id, stopped) {
             StopOutcome::Done => return Ok(Ack {}),
             StopOutcome::Stopped(active) => active,
@@ -619,7 +623,7 @@ impl Core {
                 return if known > 0 {
                     Ok(Ack {})
                 } else {
-                    Err(CoreError::new(ErrorCode::NotFound, "no such Ask turn"))
+                    Err(no_such_ask_turn())
                 };
             }
         };
@@ -660,6 +664,69 @@ impl Core {
             Err(e) => Err(e),
         }
         // @cpt-end:cpt-noter-flow-core-retrieval-ask-threads:p1:inst-thread-stop
+    }
+
+    fn stop_external_ask(
+        &self,
+        ctx: &CommandCtx,
+        turn: AskTurnId,
+        terminal: AskEvent,
+    ) -> Result<Ack, CoreError> {
+        let turns = self.ask.0.clone();
+        let hub = self.ask_hub();
+        let runtime = serde_json::to_value(self.ask_route().runtime).map_err(internal)?;
+        let now = self.deps.clock.now();
+        let mut meta = self.change_meta(ctx, "Ask stopped".into(), "ask_stop");
+        meta.undoable = false;
+
+        // The socket's writer check runs before this job. Persist under the
+        // active-turn lock so final-answer settlement cannot race the stop.
+        self.store().on_writer(move |conn| {
+            let mut turns = lock(&turns);
+            let id = turn.as_str();
+            let Some(active) = turns.get(id) else {
+                let known = conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM ask_turns WHERE id = ?1)",
+                    [id],
+                    |row| row.get::<_, bool>(0),
+                ).map_err(internal)?;
+                return if known { Ok(Ack {}) } else { Err(no_such_ask_turn()) };
+            };
+            if active.state == TurnState::Done {
+                return Ok(Ack {});
+            }
+            let citations = serde_json::to_string(&active.citations).map_err(internal)?;
+            Store::write_with_on_connection(conn, meta, |tx| {
+                let written = tx.execute(
+                    "UPDATE ask_turns SET answer_md = ?2, citations = ?3, found = NULL, runtime = ?4,
+                         llm_run_id = NULL, sensitive_skipped = 0, keyword_only = 0, only_weak = 0,
+                         meta = NULL
+                     WHERE id = ?1 AND thread_id = ?5",
+                    params![id, active.partial, citations, runtime.as_str(), active.thread.as_str()],
+                ).map_err(internal)?;
+                if written == 0 {
+                    return Err(no_such_ask_turn());
+                }
+                tx.execute(
+                    "UPDATE ask_threads SET updated_at = ?2 WHERE id = ?1",
+                    params![active.thread.as_str(), now.0],
+                ).map_err(internal)?;
+                Ok(((), vec![Logged {
+                    entity_type: "ask_turn",
+                    entity_id: id.to_owned(),
+                    field: Some("stopped".into()),
+                    before: None,
+                    after: None,
+                    delta: None,
+                }]))
+            })?;
+            active.cancel.cancel();
+            turns.remove(id);
+            drop(turns);
+            hub.publish(id, AskMsg { seq: Seq(0), event: terminal });
+            hub.close(id);
+            Ok(Ack {})
+        })
     }
 
     /// `ask_threads_list`.
@@ -738,6 +805,10 @@ fn segment_speaker(
     }
 }
 
+fn no_such_ask_turn() -> CoreError {
+    CoreError::new(ErrorCode::NotFound, "no such Ask turn")
+}
+
 /// A turn ended by the user (stopped), or answered without a model run.
 fn ask_meta() -> ChangeMeta {
     ChangeMeta {
@@ -769,5 +840,23 @@ fn failure(f: Failure) -> CoreError {
     match f {
         Failure::Unavailable(e) | Failure::Storage(e) => e,
         _ => CoreError::new(code, "the answer could not be written"),
+    }
+}
+
+#[cfg(test)]
+impl Core {
+    pub(crate) fn seed_running_ask_for_test(&self, turn: &str, thread: &str) -> Cancel {
+        let cancel = Cancel::default();
+        lock(&self.ask.0).insert(
+            turn.to_owned(),
+            Active {
+                thread: AskThreadId::new(thread),
+                state: TurnState::Answering,
+                cancel: cancel.clone(),
+                partial: "A partial answer".into(),
+                citations: vec![],
+            },
+        );
+        cancel
     }
 }
