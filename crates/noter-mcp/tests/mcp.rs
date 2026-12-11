@@ -1086,6 +1086,84 @@ async fn propose_correction_records_a_proposed_change_and_never_applies_it() {
     assert_eq!(rig.sql("SELECT id FROM changes").len(), n);
 }
 
+// #1552: a segment's term ranges follow their terms into the corrected text when the correction
+// is accepted (a term the new text no longer holds is dropped), and undo puts them back.
+#[tokio::test(flavor = "multi_thread")]
+async fn accepting_a_segment_correction_moves_its_term_ranges_and_undo_restores_them() {
+    use noter_protocol::ipc::{Caller, CommandCtx, CoreApi};
+    use noter_protocol::model::*;
+    use noter_protocol::{ChangeId, Rev};
+
+    let rig = rig().await;
+    // "ship" (8..12) was fixed from "chip", and "importer" (17..25) from "imp order".
+    let ranges = r#"[{"range":{"start":8,"end":12},"original":"chip"},{"range":{"start":17,"end":25},"original":"imp order"}]"#;
+    noter_db::rusqlite::Connection::open(rig.dir.path().join("noter.db"))
+        .unwrap()
+        .execute(
+            "UPDATE segments SET corrections = ?1 WHERE id = 'seg_1'",
+            [ranges],
+        )
+        .unwrap();
+    let (token, config) = rig.local("run_fix");
+    let mut mcp = Mcp::start(&config, &token).await;
+    let staged = mcp
+        .tool(
+            "propose_correction",
+            json!({ "entity": "segment", "entity_id": "seg_1", "field": "text",
+                    "before": "We will ship the importer.",
+                    "after": "On Monday we will ship the importer.", "reason": "Anna said Monday",
+                    "evidence_segment_ids": ["seg_1"] }),
+        )
+        .await
+        .unwrap();
+    let reference = staged["reference"].as_str().unwrap().to_owned();
+    let ctx = CommandCtx {
+        caller: Caller::Window {
+            label: WindowLabel::Main,
+        },
+    };
+    rig.core
+        .proposal_decide(
+            &ctx,
+            ProposalDecideArgs {
+                proposal_id: ChangeId::new(&reference),
+                rev: Rev(1),
+                decision: ProposalDecision::Accept,
+            },
+        )
+        .await
+        .unwrap();
+    let moved: Value = serde_json::from_str(
+        rig.sql("SELECT corrections FROM segments WHERE id = 'seg_1'")[0]["corrections"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        moved,
+        json!([{"range":{"start":18,"end":22},"original":"chip"},
+               {"range":{"start":27,"end":35},"original":"imp order"}])
+    );
+    let decision = rig.sql(
+        "SELECT id FROM changes WHERE reason = 'proposal_decision' AND summary LIKE 'Accepted%'",
+    );
+    rig.core
+        .change_undo(
+            &ctx,
+            UndoArgs {
+                target: UndoTarget::Change {
+                    change_id: ChangeId::new(decision[0]["id"].as_str().unwrap()),
+                },
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        rig.sql("SELECT corrections FROM segments WHERE id = 'seg_1'"),
+        [json!({ "corrections": ranges })]
+    );
+}
+
 // #1486: a staged correction waits in Activity and Today like any proposal; accepting it writes
 // the corrected text, and undoing the acceptance puts the old text back.
 #[tokio::test(flavor = "multi_thread")]

@@ -1100,6 +1100,194 @@ async fn cpt_noter_seq_call_page_name_speakers_rerun_preserves_archive_edits() {
     );
 }
 
+/// Stages a correction of one segment's text as noter-mcp's `propose_correction` does, and
+/// accepts it through `proposal_decide`.
+async fn accept_correction(core: &Core, segment: &str, before: &str, after: &str) {
+    let meta = noter_db::ChangeMeta {
+        actor: Actor::You,
+        summary: "Proposed a correction to a segment text".into(),
+        reason: "Anna said Monday".into(),
+        evidence_ids: vec![],
+        batch_id: None,
+        undoable: true,
+        surface: None,
+    };
+    let (segment_id, before_text, after_text) =
+        (segment.to_owned(), before.to_owned(), after.to_owned());
+    let staged = core
+        .store()
+        .write_proposed(meta, "correction", move |_| {
+            Ok((
+                (),
+                vec![noter_db::Logged {
+                    entity_type: "segment",
+                    entity_id: segment_id,
+                    field: Some("text".into()),
+                    before: Some(before_text),
+                    after: Some(after_text),
+                    delta: None,
+                }],
+            ))
+        })
+        .unwrap();
+    let outcome = core
+        .proposal_decide(
+            &main_window(),
+            ProposalDecideArgs {
+                proposal_id: staged.change_ids[0].clone(),
+                rev: Rev(1),
+                decision: ProposalDecision::Accept,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(outcome.status, ChangeStatus::Applied);
+}
+
+// #1552: a line the user approved through an accepted correction is protected from reruns, like
+// a line with term corrections; once the acceptance is undone, a rerun takes the engine's words.
+#[tokio::test(start_paused = true)]
+async fn a_rerun_keeps_an_accepted_correction_until_its_acceptance_is_undone() {
+    let r = open("", true).await;
+    seed_call(&r.core, CALL, 2);
+    let dir = r.dir.path().join(format!("audio/{CALL}"));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("mic.wav"), b"audio").unwrap();
+    let input = ["We agree on step 0.", "We ship on Friday."]
+        .into_iter()
+        .enumerate()
+        .map(|(i, text)| {
+            json!({
+                "id": format!("input_{i}"), "call_id": CALL, "channel": "sys",
+                "speaker": { "speaker_id": "input_spk", "label": { "type": "unnamed", "n": 1 } },
+                "crosstalk_with": [], "t0_ms": i * 10_000, "t1_ms": i * 10_000 + 5_000,
+                "text": text, "lang": "en", "lang_p": 0.9, "confidence": 0.8,
+                "state": "confirmed", "pass": "live", "corrections": []
+            })
+            .to_string()
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    std::fs::write(dir.join("transcript.jsonl"), &input).unwrap();
+    let first = trigger(&r.core, JobKind::ArchivePass, CALL);
+    assert_eq!(
+        settle(&r.core, &first).await.status,
+        JobRunStatus::Succeeded
+    );
+    let archive = "SELECT id, text FROM segments WHERE pass = 'archive' ORDER BY t0_ms";
+    let segment = rows(&r.core, archive)[1][0].as_str().unwrap().to_owned();
+    accept_correction(
+        &r.core,
+        &segment,
+        "We ship on Friday.",
+        "We ship on Monday.",
+    )
+    .await;
+    for run in r
+        .core
+        .scheduler()
+        .runs()
+        .unwrap()
+        .into_iter()
+        .filter(|run| run.kind == JobKind::Regeneration)
+    {
+        settle(&r.core, &run.id).await;
+    }
+    let request = || ArchiveRerunArgs {
+        call_id: CallId::new(CALL),
+        expected_rev: Rev(rows(&r.core, "SELECT rev FROM calls")[0][0]
+            .as_u64()
+            .unwrap() as u32),
+    };
+    // The first line holds a saved term range that no longer fits its text (55..60 of 19).
+    let first_line = rows(&r.core, archive)[0][0].as_str().unwrap().to_owned();
+    seed_write(
+        &r.core,
+        format!(
+            r#"UPDATE segments SET corrections = '[{{"range":{{"start":55,"end":60}},"original":"x"}}]'
+               WHERE id = '{first_line}'"#
+        ),
+    );
+    // The engine hears the line differently this time.
+    std::fs::write(
+        dir.join("transcript.jsonl"),
+        input.replace("We ship on Friday.", "We shipped it Friday."),
+    )
+    .unwrap();
+    let run = r
+        .core
+        .archive_rerun(&main_window(), request())
+        .await
+        .unwrap();
+    assert_eq!(
+        settle(&r.core, &run.job_run_id).await.status,
+        JobRunStatus::Succeeded
+    );
+    assert_eq!(
+        rows(&r.core, archive)[1],
+        vec![json!(segment), json!("We ship on Monday.")],
+        "the accepted correction keeps its line and its words"
+    );
+    // The stale range was skipped with a log line, not a conflict: the line keeps its words.
+    assert_eq!(
+        rows(
+            &r.core,
+            &format!("SELECT text, corrections FROM segments WHERE id = '{first_line}'")
+        ),
+        vec![vec![json!("We agree on step 0."), json!("[]")]]
+    );
+    let log = std::fs::read_to_string(r.dir.path().join("logs/noter.log")).unwrap();
+    assert!(
+        log.lines()
+            .any(|l| l.contains("\"stale_term_range\"") && l.contains("\"count\":1")),
+        "{log}"
+    );
+
+    // Undo the acceptance: the line is no longer protected.
+    let decision = rows(
+        &r.core,
+        "SELECT id FROM changes WHERE reason = 'proposal_decision' AND summary LIKE 'Accepted%'",
+    )[0][0]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    r.core
+        .change_undo(
+            &main_window(),
+            UndoArgs {
+                target: UndoTarget::Change {
+                    change_id: ChangeId::new(decision),
+                },
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(rows(&r.core, archive)[1][1], json!("We ship on Friday."));
+    for run in r
+        .core
+        .scheduler()
+        .runs()
+        .unwrap()
+        .into_iter()
+        .filter(|run| run.kind == JobKind::Regeneration)
+    {
+        settle(&r.core, &run.id).await;
+    }
+    std::fs::write(
+        dir.join("transcript.jsonl"),
+        input.replace("We ship on Friday.", "We shipped it Friday."),
+    )
+    .unwrap();
+    let run = r
+        .core
+        .archive_rerun(&main_window(), request())
+        .await
+        .unwrap();
+    let last = settle(&r.core, &run.job_run_id).await;
+    assert_eq!(last.status, JobRunStatus::Succeeded);
+    assert_eq!(rows(&r.core, archive)[1][1], json!("We shipped it Friday."));
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_archive_of_a_silent_call_is_done_and_queues_the_regeneration() {
     let r = open("", true).await;

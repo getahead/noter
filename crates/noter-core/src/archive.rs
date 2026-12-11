@@ -49,6 +49,65 @@ pub(crate) struct LiveLine {
     pub corrections: Vec<TermCorrection>,
     /// The user moved this line to its speaker (it opens a cannot-link of the call).
     pub moved: bool,
+    /// An accepted correction, not undone, wrote this line's text: the user approved its words.
+    pub accepted: bool,
+}
+
+/// The line's term ranges that still fit its text (ascending, apart, on UTF-16 boundaries), and
+/// how many do not.
+pub(crate) fn fitting_terms(line: &LiveLine) -> (Vec<TermCorrection>, usize) {
+    let text: Vec<u16> = line.text.encode_utf16().collect();
+    let mut kept = Vec::new();
+    let mut from = 0usize;
+    for term in &line.corrections {
+        let (start, stop) = (term.range.start as usize, term.range.end as usize);
+        if start >= from
+            && start < stop
+            && stop <= text.len()
+            && String::from_utf16(&text[start..stop]).is_ok()
+        {
+            kept.push(term.clone());
+            from = stop;
+        }
+    }
+    let stale = line.corrections.len() - kept.len();
+    (kept, stale)
+}
+
+/// How many saved term ranges of `lines` no longer fit their text.
+pub(crate) fn stale_ranges(lines: &[LiveLine]) -> usize {
+    lines.iter().map(|l| fitting_terms(l).1).sum()
+}
+
+/// The term ranges of `old` moved onto `new`: each corrected term is looked for after the
+/// previous one and keeps its range where it is found; a term `new` no longer holds is dropped.
+/// Ranges count UTF-16 code units, as the UI does.
+pub(crate) fn rebase_terms(old: &str, new: &str, terms: &[TermCorrection]) -> Vec<TermCorrection> {
+    let old: Vec<u16> = old.encode_utf16().collect();
+    let new: Vec<u16> = new.encode_utf16().collect();
+    let mut from = 0usize;
+    let mut out = Vec::new();
+    for term in terms {
+        let (start, stop) = (term.range.start as usize, term.range.end as usize);
+        let Some(word) = old.get(start..stop).filter(|w| !w.is_empty()) else {
+            continue;
+        };
+        let found = new
+            .get(from..)
+            .and_then(|rest| rest.windows(word.len()).position(|w| w == word));
+        if let Some(at) = found {
+            let begin = from + at;
+            from = begin + word.len();
+            out.push(TermCorrection {
+                range: TextRange {
+                    start: begin as u32,
+                    end: from as u32,
+                },
+                original: term.original.clone(),
+            });
+        }
+    }
+    out
 }
 
 /// Where an archive segment goes: onto a live speaker's archive row, or a new speaker for a
@@ -337,7 +396,9 @@ fn pass_of(
                 speaker_id IS NOT NULL AND ((channel = 'sys' AND EXISTS (SELECT 1 FROM speaker_constraints k WHERE k.call_id = s.call_id
                           AND k.kind = 'cannot_link' AND k.a_t0_ms = s.t0_ms AND k.a_t1_ms = s.t1_ms))
                 OR EXISTS (SELECT 1 FROM changes h WHERE h.entity_type = 'segment' AND h.entity_id = s.id
-                            AND h.reason = 'speaker_name' AND h.status = 'applied'))
+                            AND h.reason = 'speaker_name' AND h.status = 'applied')),
+                EXISTS (SELECT 1 FROM changes h WHERE h.entity_type = 'segment' AND h.entity_id = s.id
+                        AND h.proposal_kind = 'correction' AND h.status = 'applied')
          FROM segments s
          WHERE call_id = ?1 AND pass = ?2 ORDER BY t0_ms, rowid",
     )?;
@@ -358,6 +419,7 @@ fn pass_of(
                 })?,
                 id: r.get(6)?,
                 moved: r.get(7)?,
+                accepted: r.get(8)?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -743,6 +805,7 @@ mod tests {
             text: text.into(),
             corrections: vec![],
             moved: false,
+            accepted: false,
         }
     }
 
@@ -978,6 +1041,126 @@ mod tests {
         assert_eq!(
             map_speakers(&mic, &live).0,
             vec![Target::New(AudioChannel::Mic, "you".into())]
+        );
+    }
+
+    // #1552: accepting a correction moves each term range to where its corrected term now is,
+    // in UTF-16 code units, and drops one whose term the new text no longer holds.
+    #[test]
+    fn term_ranges_follow_their_terms_into_the_corrected_text() {
+        let term = |start, end, original: &str| TermCorrection {
+            range: TextRange { start, end },
+            original: original.into(),
+        };
+        let old = "Use Kubernetes and ostor now";
+        let terms = [term(4, 14, "Cubanetes"), term(19, 24, "o-store")];
+        let moved = rebase_terms(old, "😀 Please use Kubernetes and ostor today", &terms);
+        assert_eq!(
+            moved,
+            vec![term(14, 24, "Cubanetes"), term(29, 34, "o-store")]
+        );
+        let dropped = rebase_terms(old, "Use Kubernetes now", &terms);
+        assert_eq!(dropped, vec![term(4, 14, "Cubanetes")]);
+        // A range that no longer fits its text is dropped, never an error.
+        assert!(rebase_terms("short", "short text", &[term(3, 40, "x")]).is_empty());
+    }
+
+    // #1552: a saved term range that no longer fits its line never stops a rerun: the range is
+    // skipped and the line keeps its words.
+    #[test]
+    fn a_stale_term_range_is_skipped_and_the_rerun_goes_on() {
+        let call = CallId::new("c");
+        let mut fixed = line("anna", 0, 5_000, "Use Kubernetes now");
+        fixed.id = "seg_fixed".into();
+        fixed.corrections = vec![
+            TermCorrection {
+                range: TextRange { start: 4, end: 14 },
+                original: "Cubanetes".into(),
+            },
+            TermCorrection {
+                range: TextRange { start: 15, end: 60 },
+                original: "gone".into(),
+            },
+        ];
+        assert_eq!(stale_ranges(std::slice::from_ref(&fixed)), 1);
+        let result = ArchiveResult {
+            call_id: call.clone(),
+            backend: AsrBackend::WhisperTurbo,
+            segments: vec![seg(AudioChannel::Sys, "a", 0, 5_000, "Use Cubanetes now")],
+        };
+        let rows =
+            rerun::replacement_rows(&call, &result, (vec![], vec![]), (vec![], vec![fixed]), &[])
+                .unwrap();
+        let row = rows.iter().find(|r| r.table == "segments").unwrap();
+        let get = |key: &str| {
+            row.values
+                .iter()
+                .find(|(k, _)| *k == key)
+                .unwrap()
+                .1
+                .clone()
+        };
+        assert_eq!(get("id"), json!("seg_fixed"));
+        assert_eq!(get("text"), json!("Use Kubernetes now"));
+        let kept: Vec<TermCorrection> =
+            serde_json::from_str(get("corrections").as_str().unwrap()).unwrap();
+        assert_eq!(kept.len(), 1, "only the range that still fits is kept");
+    }
+
+    // #1552: a line with an accepted correction keeps its id and words whatever the engine
+    // heard; the same line without one takes the engine's words.
+    #[test]
+    fn an_accepted_correction_protects_its_line() {
+        let call = CallId::new("c");
+        let mut approved = line("anna", 0, 5_000, "We ship on Monday.");
+        approved.id = "seg_ok".into();
+        approved.accepted = true;
+        let result = ArchiveResult {
+            call_id: call.clone(),
+            backend: AsrBackend::WhisperTurbo,
+            segments: vec![seg(
+                AudioChannel::Sys,
+                "a",
+                100,
+                5_100,
+                "We shipped it Friday.",
+            )],
+        };
+        let text_of = |lines: Vec<LiveLine>, live: bool| {
+            let (live, old) = if live {
+                ((vec![], lines), (vec![], vec![]))
+            } else {
+                ((vec![], vec![]), (vec![], lines))
+            };
+            let rows = rerun::replacement_rows(&call, &result, live, old, &[]).unwrap();
+            let row = rows.into_iter().find(|r| r.table == "segments").unwrap();
+            let get = |key: &str| {
+                row.values
+                    .iter()
+                    .find(|(k, _)| *k == key)
+                    .unwrap()
+                    .1
+                    .clone()
+            };
+            (get("id"), get("text"), get("text_norm"))
+        };
+        assert_eq!(
+            text_of(vec![approved.clone()], false),
+            (
+                json!("seg_ok"),
+                json!("We ship on Monday."),
+                json!(shadow("We ship on Monday."))
+            )
+        );
+        // A live line's accepted correction reaches the archive too.
+        assert_eq!(
+            text_of(vec![approved.clone()], true).1,
+            json!("We ship on Monday.")
+        );
+        approved.accepted = false;
+        assert_eq!(
+            text_of(vec![approved], false).1,
+            json!("We shipped it Friday.")
         );
     }
 
