@@ -721,6 +721,16 @@ pub(super) fn change_row(c: &Value) -> noter_db::Insert {
     }
 }
 
+/// When a measured call started, in ms from the clock (the newest call, a 1:1 on the 9th, a
+/// standup four days back); the scenario dates the call and its ticks from it.
+pub(super) fn measured_call_offset(call: &str) -> i64 {
+    match call {
+        "call_release_planning" => 60_000,
+        "call_1on1_anna" => -7 * 86_400_000 + 7_200_000,
+        _ => -4 * 86_400_000,
+    }
+}
+
 /// The measured ticks of `performance-*`, as `metrics` rows (the recorder's names and units).
 /// Release planning, the example call: six normal ticks, four late ones after a session reset
 /// (Claude's first token 4.4 s) and two slow ones (9.8 s in all); the 1:1 and the standup are on
@@ -777,7 +787,8 @@ pub(super) fn metric_rows(name: &str, now: i64) -> Vec<noter_db::Insert> {
         });
     };
     for (call, ticks) in &calls {
-        let ts = now - 6 * 3_600_000;
+        // Ticks come at offsets from the call's own start: +60 s, +125 s, ...
+        let ts = now + measured_call_offset(call) + 60_000;
         for (n, tick) in ticks.iter().enumerate() {
             let id = format!("tick_{call}_{n}");
             for (k, (stage, component)) in stages.iter().enumerate() {
@@ -787,7 +798,7 @@ pub(super) fn metric_rows(name: &str, now: i64) -> Vec<noter_db::Insert> {
                     stage,
                     component,
                     Some(id.clone()),
-                    ts + n as i64 * 60_000,
+                    ts + n as i64 * 65_000,
                     tick[k],
                     "ms",
                 );
@@ -798,7 +809,7 @@ pub(super) fn metric_rows(name: &str, now: i64) -> Vec<noter_db::Insert> {
                 "",
                 "",
                 Some(id.clone()),
-                ts + n as i64 * 60_000 + 1,
+                ts + n as i64 * 65_000 + 1,
                 tick[5],
                 "ms",
             );
@@ -814,7 +825,7 @@ pub(super) fn metric_rows(name: &str, now: i64) -> Vec<noter_db::Insert> {
                 outcome,
                 "",
                 Some(id),
-                ts + n as i64 * 60_000 + 2,
+                ts + n as i64 * 65_000 + 2,
                 1.0,
                 "count",
             );

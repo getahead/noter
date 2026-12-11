@@ -776,6 +776,7 @@ impl Core {
     // @cpt-end:cpt-noter-algo-core-metrics-performance-overview:p1:inst-overview-write
     // @cpt-end:cpt-noter-algo-core-metrics-performance-overview:p1:inst-overview-quantiles
 
+    // @cpt-dod:cpt-noter-dod-core-metrics-performance-brief-tests:p1
     // @cpt-flow:cpt-noter-flow-core-metrics-performance-brief:p1
     pub(crate) async fn perf_brief_of(&self, args: BriefArgs) -> Result<BriefResult, CoreError> {
         // @cpt-begin:cpt-noter-flow-core-metrics-performance-brief:p1:inst-brief-call

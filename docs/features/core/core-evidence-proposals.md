@@ -91,7 +91,7 @@ Let the user review the night's changes in one list and reverse a wrong correcti
 
 ### Read Activity and waiting proposals
 
-- [ ] `p1` - **ID**: `cpt-noter-flow-core-evidence-proposals-read`
+- [x] `p1` - **ID**: `cpt-noter-flow-core-evidence-proposals-read`
 
 **Actor**: Primary user (main window)
 
@@ -105,8 +105,8 @@ Let the user review the night's changes in one list and reverse a wrong correcti
 **Steps**:
 1. [x] - `p1` - API: `activity_get` with optional local day and actor filter; default an omitted day to today using the injected clock - `inst-read-activity`
 2. [x] - `p1` - Run `cpt-noter-algo-core-evidence-proposals-activity` - `inst-read-build`
-3. [ ] - `p1` - API: `proposals_list` with kind filters and cursor page when requesting the waiting queue - `inst-read-proposals`
-4. [ ] - `p1` - DB: SELECT proposed changes using the status index, filter by requested kinds and return a stable cursor page of `ProposalRow`, including target revision, reason, count, term and evidence - `inst-read-page`
+3. [x] - `p1` - API: `proposals_list` with kind filters and cursor page when requesting the waiting queue - `inst-read-proposals`
+4. [x] - `p1` - DB: SELECT proposed changes using the status index, filter by requested kinds and return a stable cursor page of `ProposalRow`, including target revision, reason, count, term and evidence - `inst-read-page`
 5. [x] - `p1` - **RETURN** `ActivityView` or the requested proposal page; no placeholder evidence or fabricated changes - `inst-read-return`
 
 ### Accept or reject a proposal
@@ -188,16 +188,16 @@ Let the user review the night's changes in one list and reverse a wrong correcti
 
 **Steps**:
 1. [x] - `p1` - DB: under the writer, reload the item and verify its revision and current review/status; skip a removed or already closed item - `inst-close-recheck`
-2. [ ] - `p1` - Recognise automatic completion only for Jira category Done or a default-branch merged pull request carrying the user-linked key, dated strictly after the item's creation - `inst-close-rule`
-3. [ ] - `p1` - **IF** the item is accepted, still awaits completion and the strict rule holds - `inst-close-auto`
+2. [x] - `p1` - Recognise automatic completion only for Jira category Done or a default-branch merged pull request carrying the user-linked key, dated strictly after the item's creation - `inst-close-rule`
+3. [x] - `p1` - **IF** the item is accepted, still awaits completion and the strict rule holds - `inst-close-auto`
    1. [x] - `p1` - DB: in one change-log transaction INSERT evidence with source, reference, summary, dated and collected times and `closed_item` set; UPDATE item to `closed_by_evidence` and attach its evidence id; INSERT applied change with before/after, actor, reason and batch id - `inst-close-transaction`
    2. [x] - `p1` - Preserve review as accepted and emit `entity:changed` only after commit; make the closure available to the next call's carry-forward review - `inst-close-publish`
-4. [ ] - `p1` - **ELSE IF** the item is not rejected and evidence supports a possible completion - `inst-close-propose`
+4. [x] - `p1` - **ELSE IF** the item is not rejected and evidence supports a possible completion - `inst-close-propose`
    1. [x] - `p1` - DB: store supporting evidence without a closing flag and a proposed CloseItem change with its target base revision; leave item status and review unchanged - `inst-close-proposal-write`
-5. [ ] - `p1` - Treat commits, keyword matches, speech, unlinked or older completions as proposal-only; never promote a suggested item automatically or revive a rejected suggestion - `inst-close-weak`
-6. [ ] - `p1` - **RETURN** the committed outcome; rollback evidence and item/log changes together on transaction failure - `inst-close-return`
+5. [x] - `p1` - Treat commits, keyword matches, speech, unlinked or older completions as proposal-only; never promote a suggested item automatically or revive a rejected suggestion - `inst-close-weak`
+6. [x] - `p1` - **RETURN** the committed outcome; rollback evidence and item/log changes together on transaction failure - `inst-close-return`
 7. [ ] - `p1` - **FROM** open **TO** answered_in_call **WHEN** an open question is answered with logged evidence; carried questions may also close during that call (moved from `core-items-today`, 2.18) - `inst-st-answered`
-8. [ ] - `p1` - **FROM** open **TO** closed_by_evidence **WHEN** a later evidence job supplies qualifying closure for an accepted item; handed_off may also close this way (moved from `core-items-today`, 2.18) - `inst-st-evidence`
+8. [x] - `p1` - **FROM** open **TO** closed_by_evidence **WHEN** a later evidence job supplies qualifying closure for an accepted item; handed_off may also close this way (moved from `core-items-today`, 2.18) - `inst-st-evidence`
 
 ### Apply a guarded decision
 

@@ -2502,3 +2502,179 @@ fn first_retrieval_migration_backfills_existing_keyword_rows() {
         ["chk_before_retrieval"]
     );
 }
+
+/// The keyword index: each trigram with the row and position it is indexed at.
+fn keyword_index(db: &Connection) -> Vec<(String, i64, i64)> {
+    db.execute_batch(
+        "CREATE VIRTUAL TABLE IF NOT EXISTS temp.segments_vocab
+           USING fts5vocab(main, segments_fts, instance)",
+    )
+    .unwrap();
+    let mut st = db
+        .prepare("SELECT term, doc, offset FROM temp.segments_vocab ORDER BY 1, 2, 3")
+        .unwrap();
+    let rows = st
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap();
+    rows.map(Result::unwrap).collect()
+}
+
+/// One random write to a call's transcript, the same on every library it is applied to.
+fn transcript_write(libs: &[&Library], rnd: u64, step: usize) {
+    let call = ["call_x", "call_y"][(rnd >> 8) as usize % 2];
+    let pick = |pass: &str| -> Option<String> {
+        libs[0]
+            .db
+            .query_row(
+                "SELECT id FROM segments WHERE call_id = ?1 AND pass LIKE ?2
+                 ORDER BY rowid LIMIT 1 OFFSET (?3 % max(1, (SELECT count(*) FROM segments
+                   WHERE call_id = ?1 AND pass LIKE ?2)))",
+                params![call, pass, (rnd >> 16) as i64],
+                |r| r.get(0),
+            )
+            .ok()
+    };
+    let (sql, id) = match rnd % 8 {
+        0..=2 => ("INSERT live", Some(format!("seg_{step}"))),
+        3 => ("INSERT archive", Some(format!("seg_{step}"))),
+        4 => ("UPDATE text", pick("%")),
+        5 => ("UPDATE pass", pick("%")),
+        6 => ("DELETE one", pick("%")),
+        _ => ("DELETE archive", Some(String::new())),
+    };
+    let Some(id) = id else { return };
+    let text = format!("word{} shared{}", rnd % 97, step % 5);
+    for lib in libs {
+        let db = &lib.db;
+        match sql {
+            "INSERT live" | "INSERT archive" => db.execute(
+                "INSERT INTO segments (id, call_id, speaker_id, channel, t0_ms, t1_ms, text,
+                                       text_norm, lang, pass)
+                 VALUES (?1, ?2, ?3, 'sys', ?4, ?4 + 1, ?5, ?5, 'en', ?6)",
+                params![
+                    id,
+                    call,
+                    format!("spk_{call}"),
+                    step as i64,
+                    text,
+                    &sql[7..]
+                ],
+            ),
+            "UPDATE text" => db.execute(
+                "UPDATE segments SET text = ?2, text_norm = ?2 WHERE id = ?1",
+                params![id, text],
+            ),
+            "UPDATE pass" => db.execute(
+                "UPDATE segments SET pass = CASE pass WHEN 'live' THEN 'archive' ELSE 'live' END
+                 WHERE id = ?1",
+                params![id],
+            ),
+            "DELETE one" => db.execute("DELETE FROM segments WHERE id = ?1", params![id]),
+            _ => db.execute(
+                "DELETE FROM segments WHERE call_id = ?1 AND pass = 'archive'",
+                params![call],
+            ),
+        }
+        .unwrap();
+    }
+}
+
+// The indexing triggers of retrieval migration 9 leave the keyword index exactly as migration 5's
+// did after every write: live and archive inserts, text and pass updates both ways, deleting one
+// row, the last archive row or the whole archive pass (re-archiving).
+#[test]
+fn transcript_writes_leave_the_same_keyword_index_as_the_shipped_triggers() {
+    let shipped = library_with_migrations(&crate::MIGRATIONS[..8]);
+    let current = library();
+    for lib in [&shipped, &current] {
+        for call in ["call_x", "call_y"] {
+            lib.call(call, call, "planning", "normal", OCT_1);
+            lib.speaker(&format!("spk_{call}"), call, None, "Speaker 1");
+        }
+    }
+    let mut rnd: u64 = 0x5eed;
+    let mut states = std::collections::HashSet::new();
+    for step in 0..600 {
+        rnd = rnd
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        transcript_write(&[&shipped, &current], rnd >> 11, step);
+        assert_eq!(
+            keyword_index(&current.db),
+            keyword_index(&shipped.db),
+            "the keyword index differs after write {step}"
+        );
+        for call in ["call_x", "call_y"] {
+            let archived: bool = shipped
+                .db
+                .query_row(
+                    "SELECT EXISTS (SELECT 1 FROM segments WHERE call_id = ?1 AND pass = 'archive')",
+                    [call],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            states.insert((call, archived));
+        }
+    }
+    // The sequence reached every state: each call with and without an archive pass.
+    assert_eq!(states.len(), 4);
+}
+
+/// SQLite VM steps of one write, its triggers included: a count, not a clock.
+fn write_steps(db: &Connection, sql: &str) -> i32 {
+    let mut st = db.prepare(sql).unwrap();
+    st.execute([]).unwrap();
+    st.get_status(noter_db::rusqlite::StatementStatus::VmStep)
+}
+
+/// The steps of a live insert, a live insert into an archived call, a second archive insert and
+/// deleting an archive row that is not the last, in a call that already has `lines` live lines.
+fn transcript_write_steps(lines: usize) -> [i32; 4] {
+    let lib = library();
+    lib.call("call_long", "Long", "planning", "normal", OCT_1);
+    lib.speaker("spk_long", "call_long", None, "Speaker 1");
+    let insert = |id: &str, pass: &str| {
+        format!(
+            "INSERT INTO segments (id, call_id, speaker_id, channel, t0_ms, t1_ms, text,
+                                   text_norm, lang, pass)
+             VALUES ('{id}', 'call_long', 'spk_long', 'sys', 1, 2, 'line {id}', 'line {id}', 'en',
+                     '{pass}')"
+        )
+    };
+    lib.db.execute_batch("BEGIN").unwrap();
+    for n in 0..lines {
+        lib.db
+            .execute_batch(&insert(&format!("seg_{n}"), "live"))
+            .unwrap();
+    }
+    lib.db.execute_batch("COMMIT").unwrap();
+    let live = write_steps(&lib.db, &insert("seg_live", "live"));
+    write_steps(&lib.db, &insert("seg_arch_1", "archive"));
+    let live_archived = write_steps(&lib.db, &insert("seg_live_late", "live"));
+    let archive = write_steps(&lib.db, &insert("seg_arch_2", "archive"));
+    write_steps(&lib.db, &insert("seg_arch_3", "archive"));
+    let delete = write_steps(&lib.db, "DELETE FROM segments WHERE id = 'seg_arch_2'");
+    [live, live_archived, archive, delete]
+}
+
+// One transcript write costs the same however long the call already is: a call of N lines costs
+// O(N) to index, not O(N²) (capture writes each live line on its own).
+#[test]
+fn a_transcript_write_costs_the_same_in_a_long_call() {
+    let short = transcript_write_steps(100);
+    let long = transcript_write_steps(1_000);
+    for (what, (s, l)) in [
+        "live insert",
+        "live insert after archive",
+        "archive insert",
+        "archive delete",
+    ]
+    .iter()
+    .zip(short.iter().zip(long))
+    {
+        assert!(
+            l < s * 2,
+            "{what}: {l} VM steps in a 1000-line call against {s} in a 100-line one"
+        );
+    }
+}

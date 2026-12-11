@@ -1,7 +1,7 @@
 import type { Bridge } from "../../app/bridge/bridge";
 import type { CallTypeInfo, PersonChip, PersonRow, PrivacyClass, PrivacyMode, SourceMode, SourceRow, SourceScope } from "../../core/bindings";
 import { clock, shortDay, t } from "../../i18n/format";
-import type { UiPrefs } from "../../core/bindings";
+import type { NavTarget, UiPrefs } from "../../core/bindings";
 import type { IconName } from "../../ui/icons";
 import type { StatusTone } from "../../ui/feedback/status-row";
 
@@ -78,6 +78,12 @@ export function announceFinished(prev: Map<string, string>, rows: readonly Sourc
 // @cpt-end:cpt-noter-algo-ui-privacy-sources-status:p1:inst-announce
 
 /** Rows in the core's order, once each. */
+// @cpt-begin:cpt-noter-flow-ui-activity-maintenance:p6:inst-enter
+/** The source a deep link to Knowledge Sources names (`source_id`, from a failed sync row of Activity), once the list holds it. */
+export const linkedSource = (nav: NavTarget | null | undefined, rows: readonly SourceRow[] | null): string | null =>
+  nav?.type === "settings" && nav.pane === "knowledge_sources" && nav.source_id && rows?.some((r) => r.id === nav.source_id) ? nav.source_id : null;
+// @cpt-end:cpt-noter-flow-ui-activity-maintenance:p6:inst-enter
+
 export const orderedSources = (rows: readonly SourceRow[]): SourceRow[] => [...new Map(rows.map((r) => [r.id, r])).values()];
 
 export const ALL_CALLS: SourceScope = { type: "all_calls" };

@@ -172,6 +172,56 @@ async fn an_update_replaces_one_section_bumps_rev_and_goes_out_whole() {
 }
 
 #[tokio::test]
+async fn a_settings_change_is_logged_with_the_sections_name_in_words() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, _) = open(dir.path());
+    let defaults = noter_core::default_settings();
+    let mut call_screen = defaults.call_screen.clone();
+    call_screen.show_latency = !call_screen.show_latency;
+    core.settings_update(
+        &settings_window(),
+        update(1, SettingsSection::CallScreen(call_screen)),
+    )
+    .await
+    .unwrap();
+    let mut menu_bar = defaults.menu_bar.clone();
+    menu_bar.title = MenuBarTitle::NewestCard;
+    core.settings_update(
+        &settings_window(),
+        update(2, SettingsSection::MenuBar(menu_bar)),
+    )
+    .await
+    .unwrap();
+
+    let mut privacy = defaults.privacy.clone();
+    privacy.mode = PrivacyMode::LocalOnly;
+    core.settings_update(
+        &settings_window(),
+        update(3, SettingsSection::Privacy(privacy)),
+    )
+    .await
+    .unwrap();
+
+    let c = Connection::open(dir.path().join("noter.db")).unwrap();
+    let mut st = c
+        .prepare("SELECT summary FROM changes WHERE entity_type = 'setting' ORDER BY rowid")
+        .unwrap();
+    let summaries: Vec<String> = st
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(
+        summaries,
+        [
+            "Changed Call screen settings",
+            "Changed Menu bar settings",
+            "Changed Privacy settings"
+        ]
+    );
+}
+
+#[tokio::test]
 async fn a_stale_rev_is_a_conflict_and_nothing_is_lost() {
     let dir = tempfile::tempdir().unwrap();
     let (core, events) = open(dir.path());

@@ -149,8 +149,9 @@ struct Row {
     switch_acks: Vec<i64>,
     /// 0..1 of its rated output rated useful over its last 20 calls; `None` without ratings.
     useful_share: Option<f32>,
-    /// The logged `agent_switch_off` change History still has, for Undo.
-    switch_change: Option<String>,
+    /// For each switch-off, in `switched_off`'s order, the logged `agent_switch_off` change
+    /// History still has, for its Undo.
+    switch_changes: Vec<Option<String>>,
 }
 
 impl Row {
@@ -328,7 +329,7 @@ fn read_rows(c: &Connection) -> rusqlite::Result<Vec<Row>> {
             ord: r.get(16)?,
             switched_off: list(r.get(17)?)?,
             switch_acks: list(r.get(18)?)?,
-            switch_change: None,
+            switch_changes: vec![],
             useful_share: None,
         })
     })?;
@@ -351,19 +352,24 @@ fn read_snapshot(c: &Connection) -> rusqlite::Result<Snapshot> {
         row.useful_share = (rated > 0).then(|| up as f32 / rated as f32);
     }
     for row in rows.iter_mut().filter(|r| !r.switched_off.is_empty()) {
-        // The switch-off of the type the notice names: the change that added it.
-        let needle = format!("\"call_type\":\"{}\"", row.switched_off[0].call_type.0);
-        row.switch_change = c
-            .query_row(
-                "SELECT id FROM changes WHERE entity_type = 'agent' AND entity_id = ?1
-                   AND reason = 'agent_switch_off' AND status = 'applied'
-                   AND instr(ifnull(json_extract(CAST(delta AS TEXT), '$.switched_off_call_types[1]'), ''), ?2) > 0
-                   AND instr(ifnull(json_extract(CAST(delta AS TEXT), '$.switched_off_call_types[0]'), ''), ?2) = 0
-                 ORDER BY rowid DESC LIMIT 1",
-                [&row.id, &needle],
-                |r| r.get(0),
-            )
-            .optional()?;
+        // Each switch-off's change: the one that added its call type.
+        let mut found = Vec::with_capacity(row.switched_off.len());
+        for off in &row.switched_off {
+            let needle = format!("\"call_type\":\"{}\"", off.call_type.0);
+            found.push(
+                c.query_row(
+                    "SELECT id FROM changes WHERE entity_type = 'agent' AND entity_id = ?1
+                       AND reason = 'agent_switch_off' AND status = 'applied'
+                       AND instr(ifnull(json_extract(CAST(delta AS TEXT), '$.switched_off_call_types[1]'), ''), ?2) > 0
+                       AND instr(ifnull(json_extract(CAST(delta AS TEXT), '$.switched_off_call_types[0]'), ''), ?2) = 0
+                     ORDER BY rowid DESC LIMIT 1",
+                    [&row.id, &needle],
+                    |r| r.get(0),
+                )
+                .optional()?,
+            );
+        }
+        row.switch_changes = found;
     }
     let mut stmt = c.prepare("SELECT id, live, post_call FROM council_modes")?;
     let modes = stmt
@@ -445,28 +451,36 @@ fn same_tool(runtime: RuntimeChoice) -> Option<RuntimeChoice> {
     }
 }
 
-fn status_of(row: &Row, v: &AccountsView) -> AgentStatus {
+/// Every current reason the agent is not running, in order: Disabled, each switched-off call
+/// type, then Paused for an unavailable runtime (#1424).
+fn reasons_of(row: &Row, v: &AccountsView) -> Vec<AgentStatus> {
+    let mut reasons = vec![];
     // @cpt-begin:cpt-noter-state-core-agents-availability:p1:inst-st-disable
     if !row.enabled {
-        return AgentStatus::Disabled;
+        reasons.push(AgentStatus::Disabled);
     }
     // @cpt-end:cpt-noter-state-core-agents-availability:p1:inst-st-disable
     // @cpt-begin:cpt-noter-state-core-agents-availability:p1:inst-st-self-off
-    if let Some(off) = row.switched_off.first() {
-        return AgentStatus::SwitchedOff {
+    for (i, off) in row.switched_off.iter().enumerate() {
+        reasons.push(AgentStatus::SwitchedOff {
             call_type: off.call_type.clone(),
             after_calls: off.after_calls,
             dismissed_pct: off.dismissed_pct,
-            change_id: row.switch_change.clone().map(ChangeId::new),
+            change_id: row
+                .switch_changes
+                .get(i)
+                .cloned()
+                .flatten()
+                .map(ChangeId::new),
             acknowledged: row.switch_acks.contains(&off.at),
-        };
+        });
     }
     // @cpt-end:cpt-noter-state-core-agents-availability:p1:inst-st-self-off
     match runtime_state(v, row.runtime) {
         // @cpt-begin:cpt-noter-state-core-agents-availability:p1:inst-st-enable
         // @cpt-begin:cpt-noter-state-core-agents-availability:p1:inst-st-repair
         // @cpt-begin:cpt-noter-state-core-agents-availability:p1:inst-st-turn-on
-        Ok(()) => AgentStatus::Ok,
+        Ok(()) => {}
         // @cpt-end:cpt-noter-state-core-agents-availability:p1:inst-st-turn-on
         // @cpt-end:cpt-noter-state-core-agents-availability:p1:inst-st-repair
         // @cpt-end:cpt-noter-state-core-agents-availability:p1:inst-st-enable
@@ -474,21 +488,23 @@ fn status_of(row: &Row, v: &AccountsView) -> AgentStatus {
         // @cpt-begin:cpt-noter-state-core-agents-availability:p1:inst-st-unavailable
         // @cpt-begin:cpt-noter-state-core-agents-availability:p1:inst-st-turn-on-paused
         // @cpt-begin:cpt-noter-flow-core-agents-runtime-fix:p1:inst-fix-status
-        Err(reason) => AgentStatus::Paused {
+        Err(reason) => reasons.push(AgentStatus::Paused {
             reason,
             // @cpt-begin:cpt-noter-flow-core-agents-runtime-fix:p1:inst-fix-offer
             // No fix means the UI offers Settings to repair the key, CLI or account.
             fix: same_tool(row.runtime).filter(|r| runtime_state(v, *r).is_ok()),
             // @cpt-end:cpt-noter-flow-core-agents-runtime-fix:p1:inst-fix-offer
-        },
+        }),
         // @cpt-end:cpt-noter-flow-core-agents-runtime-fix:p1:inst-fix-status
         // @cpt-end:cpt-noter-state-core-agents-availability:p1:inst-st-turn-on-paused
         // @cpt-end:cpt-noter-state-core-agents-availability:p1:inst-st-unavailable
         // @cpt-end:cpt-noter-state-core-agents-availability:p1:inst-st-enable-paused
     }
+    reasons
 }
 
 fn view_of(row: &Row, order: usize, v: &AccountsView) -> AgentView {
+    let reasons = reasons_of(row, v);
     AgentView {
         id: AgentId::new(row.id.clone()),
         rev: Rev(row.rev),
@@ -504,10 +520,9 @@ fn view_of(row: &Row, order: usize, v: &AccountsView) -> AgentView {
         call_types: row.call_types.clone(),
         budget_share: row.budget_share,
         // @cpt-begin:cpt-noter-algo-core-agents-effective:p1:inst-effective-status
-        status: status_of(row, v),
+        status: reasons.first().cloned().unwrap_or(AgentStatus::Ok),
         // @cpt-end:cpt-noter-algo-core-agents-effective:p1:inst-effective-status
-        // shortcut: no reasons until the core lists every one (#1537).
-        reasons: vec![],
+        reasons,
         skill_path: row.skill_path.clone(),
         // @cpt-begin:cpt-noter-algo-core-agents-effective:p1:inst-effective-return
         // shortcut: `cards_7d` stays 0 until the `cards` table (core-copilot-cards, 2.28) lands.
@@ -1894,9 +1909,15 @@ impl Core {
             return Ok(());
         }
         let mut off = row.switched_off.clone();
+        // `at` keys the notice's acknowledgement, so it is unique per agent: a second switch-off
+        // in the same millisecond takes the next one.
+        let at = off
+            .iter()
+            .map(|o| o.at + 1)
+            .fold(self.deps.clock.now().0, i64::max);
         off.push(SwitchOff {
             call_type: call_type.clone(),
-            at: self.deps.clock.now().0,
+            at,
             after_calls: SWITCH_OFF_CALLS,
             dismissed_pct,
         });

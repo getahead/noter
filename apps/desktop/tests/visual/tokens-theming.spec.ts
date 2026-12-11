@@ -19,11 +19,12 @@ const base = proto("00-base");
 const components = [base.slice(base.indexOf("}", base.indexOf(':root[data-theme="dark"]')) + 1).replace(/@media \(prefers-reduced-motion: reduce\)[^\n]*\n/, ""), proto("01-macos27"), ...groups.map(proto)].join("\n");
 const wholePrototype = ["00-base", "01-macos27", "02-contrast", ...groups].map(proto).join("\n");
 // Values changed from the prototype to meet WCAG 2.2 AA: Increase Contrast (PRD AC5; FEATURE spec › Additional Context)
-// and default-light secondary text, 4.5:1 on every light surface (#1377, tokens.test.ts).
+// and secondary text and Find matches, 4.5:1 on every surface they are drawn on (#1377, #1536, tokens.test.ts).
 const deviations: Record<string, Record<string, string>> = {
   light: { "--label-2": "rgba(0,0,0,.56)" },
-  "light-contrast": { "--accent-text": "#0060C9" },
-  "dark-contrast": { "--accent-text": "#6DB4FF" },
+  dark: { "--label-2": "rgba(255,255,255,.59)", "--match": "rgba(255,214,10,.32)" },
+  "light-contrast": { "--accent-text": "#0060C9", "--label-2": "#5E5E5E" },
+  "dark-contrast": { "--accent-text": "#6DB4FF", "--label-2": "#B2B2B2", "--match": "rgba(255,214,10,.32)" },
 };
 
 const colours = [
@@ -171,7 +172,9 @@ test.describe("cpt-noter-flow-ui-tokens-theming-follow-appearance", () => {
     test(`Increase Contrast treatments win over the component sheets loaded after tokens.css (${state})`, async ({ page }) => {
       await page.emulateMedia(states[state]);
       const theme = state === "dark-contrast" ? ' data-theme="dark"' : "";
-      await page.setContent(`<html data-contrast="more"${theme}><body><style>${wholePrototype}</style>${controls}</body></html>`);
+      // the prototype with this state's deviations (#1536: --label-2 draws the 1px inset ring of .np-lang)
+      const deviated = Object.entries(deviations[state] ?? {}).map(([k, v]) => `${k}: ${v} !important;`).join(" ");
+      await page.setContent(`<html data-contrast="more"${theme}><body><style>${wholePrototype}</style><style>:root { ${deviated} }</style>${controls}</body></html>`);
       const expected = await treatments(page);
       await page.setContent(`<html><body><style>${css}</style><style>${components}</style>${controls}</body></html>`);
       const actual = await treatments(page);

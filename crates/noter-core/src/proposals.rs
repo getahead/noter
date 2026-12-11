@@ -302,6 +302,7 @@ impl Core {
         args: ProposalsListArgs,
     ) -> Result<Page<ProposalRow>, CoreError> {
         self.ready()?;
+        // @cpt-begin:cpt-noter-flow-core-evidence-proposals-read:p1:inst-read-proposals
         let limit = args.page.limit.unwrap_or(DEFAULT_PAGE).clamp(1, MAX_PAGE);
         let cursor = args
             .page
@@ -310,16 +311,21 @@ impl Core {
             .map(|c| c.0.parse::<i64>())
             .transpose()
             .map_err(|_| invalid("cursor", ValidationRule::InvalidFormat))?;
+        // @cpt-end:cpt-noter-flow-core-evidence-proposals-read:p1:inst-read-proposals
+        // @cpt-begin:cpt-noter-flow-core-evidence-proposals-read:p1:inst-read-page
         let (found, total) = self
             .store()
             .read(move |c| waiting(c, &args.kinds, cursor, limit))
             .map_err(|e| unreadable(e.message))?;
         let (rows, next_cursor) = paged(found, limit)?;
+        // @cpt-end:cpt-noter-flow-core-evidence-proposals-read:p1:inst-read-page
+        // @cpt-begin:cpt-noter-flow-core-evidence-proposals-read:p1:inst-read-return
         Ok(Page {
             rows,
             next_cursor,
             total: Some(total),
         })
+        // @cpt-end:cpt-noter-flow-core-evidence-proposals-read:p1:inst-read-return
     }
 
     /// Up to `limit` newest waiting proposals and the total, for Today.
