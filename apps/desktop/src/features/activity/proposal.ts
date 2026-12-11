@@ -26,32 +26,55 @@ export type Ev =
 
 export const INITIAL: RowState = { phase: "WAITING" };
 
+// @cpt-state:cpt-noter-state-ui-activity-proposal:p6
 export function step(s: RowState, e: Ev): RowState {
   const { phase } = s;
   switch (e.t) {
     case "toggle":
+      // @cpt-begin:cpt-noter-state-ui-activity-proposal:p6:inst-expand
       if (phase === "WAITING") return { ...s, phase: "EXPANDED" };
+      // @cpt-end:cpt-noter-state-ui-activity-proposal:p6:inst-expand
+      // @cpt-begin:cpt-noter-state-ui-activity-proposal:p6:inst-collapse
       if (phase === "EXPANDED") return { ...s, phase: "WAITING" };
+      // @cpt-end:cpt-noter-state-ui-activity-proposal:p6:inst-collapse
       return phase === "FAILED" || phase === "OUT_OF_DATE" ? { ...s, open: !s.open } : s;
     case "rule":
+      // @cpt-begin:cpt-noter-state-ui-activity-proposal:p6:inst-rule
       return phase === "WAITING" || phase === "EXPANDED" ? { ...s, phase: "RULE_OPEN" } : s;
+      // @cpt-end:cpt-noter-state-ui-activity-proposal:p6:inst-rule
     case "apply":
       // dismissal is the one operation an out-of-date row still offers
+      // @cpt-begin:cpt-noter-state-ui-activity-proposal:p6:inst-apply
       return phase === "WAITING" || phase === "EXPANDED" || phase === "RULE_OPEN" || (phase === "OUT_OF_DATE" && e.op === "dismiss") ? { phase: "APPLYING", op: e.op } : s;
+      // @cpt-end:cpt-noter-state-ui-activity-proposal:p6:inst-apply
     case "retry":
+      // @cpt-begin:cpt-noter-state-ui-activity-proposal:p6:inst-retry
       return phase === "FAILED" ? { phase: "APPLYING", op: s.op } : s;
+      // @cpt-end:cpt-noter-state-ui-activity-proposal:p6:inst-retry
     case "done":
       if (phase !== "APPLYING") return s;
+      // @cpt-begin:cpt-noter-state-ui-activity-proposal:p6:inst-dismiss
       if (s.op === "dismiss") return { phase: "DISMISSED" };
+      // @cpt-end:cpt-noter-state-ui-activity-proposal:p6:inst-dismiss
+      // @cpt-begin:cpt-noter-state-ui-activity-proposal:p6:inst-success
       return { phase: s.op === "reject" ? "REJECTED" : "ACCEPTED", op: s.op, batch_id: e.outcome?.batch_id ?? null, applied: e.outcome?.applied };
+      // @cpt-end:cpt-noter-state-ui-activity-proposal:p6:inst-success
     case "stale":
+      // @cpt-begin:cpt-noter-state-ui-activity-proposal:p6:inst-stale
       return phase === "APPLYING" ? { phase: "OUT_OF_DATE" } : s;
+      // @cpt-end:cpt-noter-state-ui-activity-proposal:p6:inst-stale
     case "fail":
+      // @cpt-begin:cpt-noter-state-ui-activity-proposal:p6:inst-failure
       return phase === "APPLYING" ? { phase: "FAILED", op: s.op } : s;
+      // @cpt-end:cpt-noter-state-ui-activity-proposal:p6:inst-failure
     case "log":
+      // @cpt-begin:cpt-noter-state-ui-activity-proposal:p6:inst-log
       return phase === "ACCEPTED" || phase === "REJECTED" ? { ...s, phase: "LOGGED" } : s;
+      // @cpt-end:cpt-noter-state-ui-activity-proposal:p6:inst-log
     case "undone":
+      // @cpt-begin:cpt-noter-state-ui-activity-proposal:p6:inst-undo
       return phase === "ACCEPTED" || phase === "REJECTED" || phase === "LOGGED" ? INITIAL : s;
+      // @cpt-end:cpt-noter-state-ui-activity-proposal:p6:inst-undo
   }
 }
 

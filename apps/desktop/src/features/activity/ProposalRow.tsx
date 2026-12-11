@@ -53,7 +53,9 @@ export function ProposalRow(p: ProposalRowProps) {
 
   const onKey = (e: KeyboardEvent) => {
     if (e.target !== e.currentTarget || e.metaKey || e.ctrlKey || e.altKey) return;
+    // @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-expand
     const act = e.code === "Enter" ? p.onToggle : e.code === "KeyA" && canAct(state, "accept") ? () => p.onDecide("accept") : e.code === "KeyR" && canAct(state, "reject") ? () => p.onDecide("reject") : e.code === "KeyT" && row.term && canAct(state, "rule") ? p.onRule : e.code === "KeyU" && canAct(state, "undo") ? p.onUndo : null;
+    // @cpt-end:cpt-noter-flow-ui-activity-decide:p6:inst-expand
     if (!act) return;
     e.preventDefault();
     act();
