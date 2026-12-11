@@ -593,6 +593,62 @@ async fn undoing_an_acceptance_undoes_the_batch() {
     );
 }
 
+async fn always_applies(core: &Core) -> bool {
+    core.glossary_list(&main_window(), NoArgs {})
+        .await
+        .unwrap()
+        .terms
+        .into_iter()
+        .find(|t| t.term == "ostor")
+        .unwrap()
+        .always_apply
+}
+
+async fn save_rule(core: &Core) -> GlossaryTerm {
+    core.proposal_always_for_term(
+        &main_window(),
+        AlwaysForTermArgs {
+            proposal_id: ChangeId::new("chg_t1"),
+            always: true,
+        },
+    )
+    .await
+    .unwrap()
+}
+
+// #1645: Save Rule is one decision; undoing it returns to the state before it.
+#[tokio::test]
+async fn undoing_always_for_this_term_restores_the_rule_and_the_proposal_waits_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, _) = open(dir.path());
+    seed(&core);
+    let before = waiting(&core).await;
+    save_rule(&core).await;
+    assert!(always_applies(&core).await);
+    let decision = history(&core, true, None).await.remove(0);
+
+    undo(&core, decision.id.as_str()).await.unwrap();
+    assert_eq!(text_of(&core, "itm_1"), "the o-store plan");
+    assert!(
+        !always_applies(&core).await,
+        "the rule is back to its value before the decision"
+    );
+    assert_eq!(waiting(&core).await, before, "the proposal waits again");
+    assert_eq!(status(&statuses(&core), "chg_t1"), "proposed");
+    let row = history(&core, true, None).await.remove(0);
+    assert_eq!(row.status, ChangeStatus::Undone);
+    assert_eq!(
+        undo(&core, decision.id.as_str()).await.unwrap_err().code,
+        ErrorCode::AlreadyUndone
+    );
+
+    // Redo is deciding again: Save Rule re-applies both.
+    let term = save_rule(&core).await;
+    assert!(term.always_apply);
+    assert_eq!(text_of(&core, "itm_1"), "the ostor plan");
+    assert!(!waiting(&core).await.contains(&"chg_t1".to_string()));
+}
+
 #[tokio::test]
 async fn a_close_proposal_seeded_with_a_text_delta_accepts_and_the_item_reads_its_evidence_back() {
     let dir = tempfile::tempdir().unwrap();

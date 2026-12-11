@@ -198,6 +198,8 @@ export function replayChanges(world: World, rows: ChangeRow[], value: "before" |
       segment.text = r[value]!;
       fake.push("transcript_subscribe", { event: { type: "segments_updated", segments: [segment] } });
     }
+    const term = r.entity.kind === "glossary" && r.field === "always_apply" ? world.glossary.terms.find((t) => t.id === r.entity.id) : undefined;
+    if (term && r[value] != null) Object.assign(term, { always_apply: r[value] === "true", rev: term.rev + 1 });
     const call = r.entity.kind === "call" && r.field === "title" ? world.calls.find((c) => c.id === r.entity.id) : undefined;
     if (call) {
       call.title = r[value] ?? "";

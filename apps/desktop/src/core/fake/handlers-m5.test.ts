@@ -562,6 +562,29 @@ describe("fake core undo of decision rows", () => {
     expect(row.status).toBe("undone");
     await expect(fake.invoke("change_undo", { target: { type: "change", change_id: row.id } })).rejects.toMatchObject({ code: "already_undone" });
   });
+
+  // #1645: undoing Always for This Term returns to the state before it; deciding again re-applies both.
+  it("undoes Always for This Term: the rule goes back and the proposal waits again", async () => {
+    const fake = core();
+    const p = fake.world.proposals.find((x) => x.term) as ProposalRow;
+    const term = () => fake.world.glossary.terms.find((t) => t.term === p.term);
+    const before = term()?.always_apply ?? false;
+    const waiting = fake.world.proposals.length;
+    const counts: { waiting: number }[] = [];
+    await fake.listen("proposals:counts", (c) => void counts.push(c as never));
+    await fake.invoke("proposal_always_for_term", { proposal_id: p.id, always: true });
+    const row = decisionRow(fake, "Accepted");
+
+    await fake.invoke("change_undo", { target: { type: "change", change_id: row.id } });
+
+    expect(term()?.always_apply ?? false).toBe(before);
+    expect(fake.world.proposals.map((x) => x.id)).toContain(p.id);
+    expect(counts.at(-1)?.waiting).toBe(waiting);
+    expect(row.status).toBe("undone");
+    const again = (await fake.invoke("proposal_always_for_term", { proposal_id: p.id, always: true })) as { always_apply: boolean };
+    expect(again.always_apply).toBe(true);
+    expect(fake.world.proposals.map((x) => x.id)).not.toContain(p.id);
+  });
 });
 
 // F-4: Add Mapping… opens Settings on Repositories with the key to prefill.
