@@ -18,7 +18,9 @@ export function PerformanceBanners({ bridge, appBannerList = [], onDismiss }: Pa
   const run = useWindow(bridge, (s) => (st.runId ? Object.values(s.jobs).find((r) => r.id === st.runId) : undefined));
   useEffect(() => void followRun(bridge, run), [bridge, run?.status]);
   const view = rollupView(overview?.roll_up_failed === true, st, run);
+  // @cpt-begin:cpt-noter-flow-ui-performance-rollup:p6:inst-progress
   const text = !view ? "" : view.kind === "running" ? (view.percent === null ? t("perf.rollup.running") : t("perf.rollup.progress", { percent: view.percent })) : t(TEXT[view.kind]);
+  // @cpt-end:cpt-noter-flow-ui-performance-rollup:p6:inst-progress
   const banner = view ? [{ id: "perf-rollup", severity: "error" as const, text, actions: [{ label: t("perf.rollup.run"), loading: view.busy, onAction: () => void runRollup(bridge) }] }] : [];
   return <BannerSlot banners={[...appBannerList, ...banner]} region="MW-R5" onDismiss={onDismiss} />;
 }

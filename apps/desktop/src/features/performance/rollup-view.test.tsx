@@ -47,4 +47,11 @@ describe("Roll-up failure banner (cpt-noter-flow-ui-performance-rollup)", () => 
     await vi.waitFor(() => expect(rollupState().phase).toBe("BLOCKED")); // the default world has a live call
     expect(draw()).toContain("Jobs wait until the call ends.");
   });
+  it("while the run goes on the banner still says the roll-up failed, with the progress, until the core confirms", () => {
+    seed(true);
+    Object.assign(rollupState(), { phase: "STARTING" });
+    const html = draw();
+    expect(html).toContain("Last night’s roll-up failed");
+    expect(html).toContain("running the roll-up");
+  });
 });

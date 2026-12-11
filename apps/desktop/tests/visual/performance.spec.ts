@@ -3,7 +3,7 @@
 // workflow only. The Add Mapping prefill lives in the Settings window and is covered by the Settings visual specs.
 import { expect, test, type Page } from "@playwright/test";
 
-import { openWindow } from "../e2e/support/app";
+import { openWindow, settingsCompanion } from "../e2e/support/app";
 import { windowReady } from "../e2e/support/call-page";
 import { fakeWorld, type State } from "../e2e/support/performance-world";
 import { settled } from "./freeze";
@@ -85,4 +85,16 @@ test.describe("cpt-noter-component-screen-performance Call performance", () => {
     await expect(page.getByRole("table")).toBeVisible();
     await shot(page, "call-performance-wide");
   });
+});
+
+// The brief sheet's Add Mapping… opens Settings on Repositories with its dialog prefilled with Noter.
+test("cpt-noter-component-screen-performance Add Mapping prefilled in Settings, from the brief sheet", async ({ page }) => {
+  await performance(page, "bottleneck", WIDTHS.wide);
+  const settings = await settingsCompanion(page);
+  await page.getByRole("button", { name: "Export Improvement Brief…" }).click();
+  await page.getByRole("dialog", { name: "Export Improvement Brief" }).getByRole("button", { name: "Add Mapping…" }).click();
+  const dialog = settings.getByRole("dialog", { name: "Add Mapping", exact: true });
+  await expect(dialog.getByRole("textbox", { name: "Jira project or component" })).toHaveValue("Noter");
+  await settled(settings);
+  await expect(settings).toHaveScreenshot("add-mapping-prefilled-settings.png", { fullPage: true });
 });

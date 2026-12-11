@@ -60,6 +60,7 @@ export function PerformancePage() {
           const { word, value, p50, trend, needed } = tileStatus(tile, s.period);
           return (
             <li key={tile.metric} data-component="cpt-noter-component-ui-metric-tile" data-state={word} data-selected={s.metric === tile.metric || undefined} onClick={() => pickMetric(tile.metric)}>
+              {/* @cpt-begin:cpt-noter-flow-ui-performance-bottleneck:p6:inst-tile */}
               <button type="button" aria-pressed={s.metric === tile.metric} aria-label={t("perf.filter_metric", { metric: tile.label })}>{tile.label}</button>{" "}
               <strong>{value === null ? "–" : t("perf.value", { value: displayNumber(value, tile.unit), unit: tile.unit })}</strong> <span>{t(STATE[word])}</span>{" "}
               {tile.target !== null && <span>{t(tile.higher_is_better ? "perf.target_atleast" : "perf.target", { target: displayNumber(tile.target, tile.unit), unit: tile.unit })}</span>}{" "}
@@ -67,6 +68,7 @@ export function PerformancePage() {
               {trend && <span>{t(TREND[trend])}</span>}{" "}
               {needed > 0 && <span>{t("perf.calls_needed", { count: needed })}</span>}{" "}
               {tile.blocker && <span>{t("perf.blocker")}</span>}
+              {/* @cpt-end:cpt-noter-flow-ui-performance-bottleneck:p6:inst-tile */}
             </li>
           );
         })}
@@ -81,10 +83,14 @@ export function PerformancePage() {
             <li key={`${b.stage}:${b.component}:${b.agent?.id ?? ""}`} data-component="cpt-noter-component-ui-bottleneck-row">
               <span>{t(b.over > 0 ? "perf.state.over" : "perf.state.near")}</span>{" "}
               <span>{b.cause ? t(CAUSE[b.cause]) : b.component}</span>
+              {/* @cpt-begin:cpt-noter-flow-ui-performance-bottleneck:p6:inst-stage */}
               <button type="button" aria-pressed={s.stage === b.stage} onClick={() => pickStage(b.stage)}>{t("perf.bottleneck_line", { component: b.component, stage: stageLabelKey(b.stage) ? t(stageLabelKey(b.stage)!) : b.stage, over: b.over, near: b.near })}</button>
+              {/* @cpt-end:cpt-noter-flow-ui-performance-bottleneck:p6:inst-stage */}
+              {/* @cpt-begin:cpt-noter-flow-ui-performance-bottleneck:p6:inst-example */}
               {b.example_calls.map((c) => (
                 <Link key={c.id} label={c.title} onAction={() => navigate(callRoute(c.id))} />
               ))}
+              {/* @cpt-end:cpt-noter-flow-ui-performance-bottleneck:p6:inst-example */}
             </li>
           ))}
         </ul>

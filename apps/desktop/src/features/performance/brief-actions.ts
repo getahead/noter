@@ -102,14 +102,14 @@ export async function copyBrief(write: (text: string) => Promise<void>): Promise
 }
 // @cpt-end:cpt-noter-flow-ui-performance-brief:p6:inst-copy
 
-// @cpt-begin:cpt-noter-flow-ui-performance-brief:p6:inst-copy-end
+// @cpt-begin:cpt-noter-state-ui-performance-brief:p6:inst-copy-end
 /** Copied lasts 2 s, then the sheet is back at its settled phase. Returns the cleanup. */
 export function copiedTimer(phase: BriefPhase): (() => void) | undefined {
   if (phase !== "COPIED") return undefined;
   const id = setTimeout(endCopied, 2000);
   return () => clearTimeout(id);
 }
-// @cpt-end:cpt-noter-flow-ui-performance-brief:p6:inst-copy-end
+// @cpt-end:cpt-noter-state-ui-performance-brief:p6:inst-copy-end
 
 /** The mapping is added in the Settings window and repository commands have no change event: look again when the
  *  window gets focus, and every second while the sheet waits for a mapping. Returns the cleanup. */

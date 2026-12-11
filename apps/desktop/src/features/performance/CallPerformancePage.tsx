@@ -36,9 +36,13 @@ export function CallPerformancePage({ callId }: { callId: string }) {
   const date = new Intl.DateTimeFormat(locale(), { dateStyle: "medium" }).format(perf.call.started_at);
   return (
     <div data-component="cpt-noter-component-screen-performance" data-state={status.toLowerCase()}>
+      {/* @cpt-begin:cpt-noter-flow-ui-performance-call:p6:inst-head */}
       <h2>{t("perf.call.title")}</h2>
       <p>{[perf.call.title, date, length].filter(Boolean).join(" · ")}</p>
+      {/* @cpt-begin:cpt-noter-flow-ui-performance-call:p6:inst-open-call */}
       <PushButton label={t("perf.call.open")} onAction={() => void bridge.act("window:navigate", "window_navigate", () => bridge.core.windowNavigate({ target: { type: "call_page", call_id: perf.call.id, tab: "summary" } }))} />
+      {/* @cpt-end:cpt-noter-flow-ui-performance-call:p6:inst-open-call */}
+      {/* @cpt-end:cpt-noter-flow-ui-performance-call:p6:inst-head */}
       <Checkbox label={t("perf.call.late_only")} checked={s.lateOnly} onAction={setLateOnly} />
       {status === "NO_LATE" ? (
         <>
@@ -55,6 +59,7 @@ export function CallPerformancePage({ callId }: { callId: string }) {
             </tr>
           </thead>
           <tbody>
+            {/* @cpt-begin:cpt-noter-flow-ui-performance-call:p6:inst-ticks */}
             {rows.map((tick, i) => (
               <tr key={tick.tick_id} data-state={tick.late ? "over" : "ok"}>
                 <td>
@@ -71,6 +76,7 @@ export function CallPerformancePage({ callId }: { callId: string }) {
                 <td>{tick.dropped ? t("perf.call.dropped") : cardsOf(tick.tick_id).length > 0 ? t("perf.call.shown") : null}</td>
               </tr>
             ))}
+            {/* @cpt-end:cpt-noter-flow-ui-performance-call:p6:inst-ticks */}
           </tbody>
         </table>
       )}

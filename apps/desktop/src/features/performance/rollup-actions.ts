@@ -35,7 +35,9 @@ export async function runRollup(bridge: Bridge): Promise<void> {
 /** The run's reported status decides: success rereads the overview (the banner leaves only when the core confirms), failure keeps Run Now. */
 export async function followRun(bridge: Bridge, run: JobRunRow | undefined): Promise<void> {
   if (state.phase !== "FOLLOWING" || !run) return;
+  // @cpt-begin:cpt-noter-flow-ui-performance-rollup:p6:inst-failure
   if (run.status === "failed" || run.status === "cancelled") return set({ phase: "FAILED", runId: null });
+  // @cpt-end:cpt-noter-flow-ui-performance-rollup:p6:inst-failure
   if (run.status !== "succeeded") return;
   set(initial());
   await loadOverview(bridge);
