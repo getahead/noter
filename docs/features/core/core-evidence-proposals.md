@@ -173,7 +173,7 @@ Let the user review the night's changes in one list and reverse a wrong correcti
 4. [x] - `p1` - **FOR EACH** candidate in batches of at most 200, yielding to capture between batches - `inst-collect-loop`
    1. [x] - `p1` - Route each enabled external lookup through the LLM egress gate, which writes `audit_log` with kind lookup before dispatch; pass keys as subprocess arguments, never shell commands - `inst-collect-egress`
    2. [x] - `p1` - Read Jira status category and transition date, and Bitbucket/GitHub merged pull requests whose title, branch or description carries the user-linked key; require the default target branch - `inst-collect-external`
-   3. [ ] - `p1` - Judge owner utterances about completion in later calls on the same topic with the local model and preserve the cited time span; sensitive call content stays local - `inst-collect-speech`
+   3. [ ] - `p1` - Judge owner utterances about completion in later calls on the same topic with the local model and preserve the cited time span; sensitive call content stays local (no code yet: issue #1587) - `inst-collect-speech`
    4. [x] - `p1` - Run `cpt-noter-algo-core-evidence-proposals-close` for each collected fact - `inst-collect-classify`
 5. [x] - `p1` - **IF** a tracker cannot be reached, fail the run with `tracker_unreachable`; preserve earlier committed batches and their counts, and allow a fresh run through Run now - `inst-collect-unreachable`
 6. [x] - `p1` - **RETURN** counts and `jobs:progress`; a retry must not create a second closure or duplicate waiting proposal for the same target and evidence - `inst-collect-return`
@@ -196,7 +196,7 @@ Let the user review the night's changes in one list and reverse a wrong correcti
    1. [x] - `p1` - DB: store supporting evidence without a closing flag and a proposed CloseItem change with its target base revision; leave item status and review unchanged - `inst-close-proposal-write`
 5. [x] - `p1` - Treat commits, keyword matches, speech, unlinked or older completions as proposal-only; never promote a suggested item automatically or revive a rejected suggestion - `inst-close-weak`
 6. [x] - `p1` - **RETURN** the committed outcome; rollback evidence and item/log changes together on transaction failure - `inst-close-return`
-7. [ ] - `p1` - **FROM** open **TO** answered_in_call **WHEN** an open question is answered with logged evidence; carried questions may also close during that call (moved from `core-items-today`, 2.18) - `inst-st-answered`
+7. [ ] - `p1` - **FROM** open **TO** answered_in_call **WHEN** an open question is answered with logged evidence; carried questions may also close during that call (moved from `core-items-today`, 2.18; no code sets this status yet: issue #1586) - `inst-st-answered`
 8. [x] - `p1` - **FROM** open **TO** closed_by_evidence **WHEN** a later evidence job supplies qualifying closure for an accepted item; handed_off may also close this way (moved from `core-items-today`, 2.18) - `inst-st-evidence`
 
 ### Apply a guarded decision
@@ -316,10 +316,10 @@ The system **MUST** expose proposal and evidence batches through existing histor
 
 ## 6. Acceptance Criteria
 
-- [ ] Unit tests cover linked Jira Done and default-branch merged PRs strictly newer than item creation; older, equal-time, unlinked, commit-only, keyword and speech matches never auto-close. Suggested items remain suggested and rejected items never return.
-- [ ] Storage integration tests prove evidence, item closure and applied change commit together, retries do not duplicate closures/proposals, and a target edited during collection is not overwritten.
-- [ ] Egress tests prove lookup audit rows precede subprocess requests, missing or signed-out tools do not guess, tracker failure records `tracker_unreachable`, and later-call judgement stays local with a resolvable span.
-- [ ] Unit tests cover all-or-nothing propagation, stale `rev`, missing targets, Reject/Dismiss, term-only validation, atomic rule-plus-acceptance and future propose-only reconciliation.
+- [ ] Unit tests cover linked Jira Done and default-branch merged PRs strictly newer than item creation; older, equal-time, unlinked, commit-only, keyword and speech matches never auto-close. Suggested items remain suggested and rejected items never return. Open: speech matches wait on #1587.
+- [x] Storage integration tests prove evidence, item closure and applied change commit together, retries do not duplicate closures/proposals, and a target edited during collection is not overwritten.
+- [ ] Egress tests prove lookup audit rows precede subprocess requests, missing or signed-out tools do not guess, tracker failure records `tracker_unreachable`, and later-call judgement stays local with a resolvable span. Open: the later-call judgement waits on #1587.
+- [x] Unit tests cover all-or-nothing propagation, stale `rev`, missing targets, Reject/Dismiss, term-only validation, atomic rule-plus-acceptance and future propose-only reconciliation.
 - [ ] Conformance against the real core covers all four commands' main-only scopes, paging, kind and actor filters, typed errors, result payloads and increasing `proposals:counts.version` consistent with app snapshots.
 - [ ] E2E against the real core, story `cpt-noter-seq-activity-review-proposals`: expand and accept a term batch, reject a proposal, save Always for This Term, handle stale acceptance, show empty Waiting, and retry a failed evidence run until its warning clears.
 - [ ] E2E against the real core, story `cpt-noter-seq-activity-undo-batch`: undo 37 changes, redo after the strip expires, keep two later edits during a partial undo, open/reopen a mistaken closure, and distinguish an empty log from `change_log_unreadable`.
