@@ -12279,7 +12279,7 @@ User:
 
 **Description**: The user creates a grant and connects a Claude Code or Codex client they start themselves.
 
-**Preconditions**: Noter is running. The user has Claude Code or Codex available on this Mac.
+**Preconditions**: Noter is running. The user has Claude Code or Codex available on this Mac. The privacy mode is Cloud allowed. A non-sensitive call with a stored transcript has a privacy class that permits cloud release. The [core FEATURE gate tests](features/core/core-external-mcp.md#6-acceptance-criteria) cover blocked results.
 
 ```mermaid
 sequenceDiagram
@@ -12296,7 +12296,7 @@ sequenceDiagram
         Core-->>Pane: Grant metadata and one-time token
         Pane-->>User: Show token and copyable instructions
         User->>Client: Configure and start the client
-        Client->>Core: Send a tool request through the stdio bridge
+        Client->>Core: Request a transcript through the stdio bridge
         Core-->>Client: Release the gated and audited result
         User->>Pane: Return to check last use
         Pane->>Core: Refresh grant metadata

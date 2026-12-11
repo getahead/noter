@@ -152,7 +152,7 @@ Users can set or withdraw access for each client in Settings. The core applies t
 1. [ ] - `p1` - Bridge answers MCP initialization and `tools/list` with the protocol-generated schemas for `list_commands` and `invoke_command` - `inst-discover-schemas`
 2. [ ] - `p1` - Client calls `list_commands` and the bridge forwards the call on the authenticated socket - `inst-discover-request`
 3. [ ] - `p1` - Core runs `cpt-noter-algo-core-external-mcp-authorize` to select the currently permitted registry entries - `inst-discover-filter`
-4. [ ] - `p1` - Core assembles the command names, argument and result type names, and access levels - `inst-discover-metadata`
+4. [ ] - `p1` - Core assembles the command names, argument and result type names, and access levels. Use the projected result type names for commands that return projected results - `inst-discover-metadata`
 5. [ ] - `p1` - Run `cpt-noter-algo-core-external-mcp-release` and **RETURN** the gated and audited result - `inst-discover-return`
 
 ### Read a whole transcript
@@ -202,7 +202,7 @@ Users can set or withdraw access for each client in Settings. The core applies t
 **Actor**: External client with Read, Edit and Delete access.
 
 **Success Scenarios**:
-- A permitted whole-call deletion takes effect directly and leaves irreversible History entries that identify the client.
+- A permitted whole-call deletion returns an audited count-only acknowledgement. The deletion leaves irreversible History entries that identify the client.
 
 **Error Scenarios**:
 - A lower grant cannot delete. A stale revision yields `conflict` on commands that take `rev`. A failure after commit can leave an unknown outcome for the client.
@@ -210,9 +210,9 @@ Users can set or withdraw access for each client in Settings. The core applies t
 **Steps**:
 1. [ ] - `p1` - Client invokes an eligible delete such as `calls_delete` with the command's target arguments - `inst-delete-request`
 2. [ ] - `p1` - Run `cpt-noter-algo-core-external-mcp-authorize` for Delete access and affected calls or sources before execution - `inst-delete-authorize`
-3. [ ] - `p1` - Use the core writer and preserve any command-specific `rev` check. **RETURN** a stale-revision `conflict` through the gate before mutation where the command accepts `rev` - `inst-delete-dispatch`
-4. [ ] - `p1` - Log each deleted call with `Actor::External` in the same transaction. Omit deleted content from those change rows - `inst-delete-commit`
-5. [ ] - `p1` - Run `cpt-noter-algo-core-external-mcp-release` and **RETURN** the existing delete reply with any `change_id` it already defines. `calls_delete` takes no `rev` and returns no undo `change_id` - `inst-delete-return`
+3. [ ] - `p1` - Use the core writer and preserve any command-specific `rev` check. **RETURN** a stale-revision `conflict` through the gate before mutation where the command accepts `rev`. For `calls_delete`, check the current grant and every target call's policy inside the delete transaction before deleting any target. **RETURN** a safe refusal without deleting any calls if the grant or policy check fails - `inst-delete-dispatch`
+4. [ ] - `p1` - Log each deleted call with `Actor::External` in the same transaction. Omit deleted content from those change rows. For `calls_delete`, record internal evidence of the grant level, privacy mode and each target call's sensitivity and privacy class that authorized the deletion. Bind the evidence to the grant and the committed deletion - `inst-delete-commit`
+5. [ ] - `p1` - Run `cpt-noter-algo-core-external-mcp-release` and **RETURN** the existing delete reply. For `calls_delete`, return only `DeleteResult.deleted`. The reply carries no user text or undo handle - `inst-delete-return`
 
 ### Revoke access
 
@@ -259,18 +259,18 @@ Users can set or withdraw access for each client in Settings. The core applies t
 
 - [ ] `p7` - **ID**: `cpt-noter-algo-core-external-mcp-release`
 
-**Input**: Grant-bound gate session, tool or command name, data provenance and an assembled result or typed refusal.
+**Input**: Grant-bound gate session, tool or command name, data provenance and an assembled result or typed refusal. A whole-call deletion acknowledgement includes internal policy evidence from the committed delete transaction.
 
 **Output**: One audited result or a sanitized transport error without a tool payload.
 
 **Steps**:
 1. [ ] - `p1` - Enter the release ordering boundary shared by grant revocation, grant level changes and privacy changes. Recheck current grant liveness and level. Refuse revoked access and withhold results outside the current level - `inst-release-grant`
-2. [ ] - `p1` - Re-read privacy mode, each affected or returned call's sensitivity and privacy class, and each affected or returned source's privacy within that boundary. Resolve provenance for derived results even when the response has no call ID. Withhold the protected result if a restrictive change committed before release - `inst-release-policy`
-3. [ ] - `p1` - Apply full cloud policy to results, discovery metadata and typed errors. Keep audio, voice profiles and secrets outside the release path - `inst-release-protected-data`
+2. [ ] - `p1` - Re-read privacy mode within that boundary. Re-read each affected or returned call's sensitivity and privacy class and each affected or returned source's privacy and scope. Evaluate current source scope against the call, call types or people that the core resolves for the result. Withhold source-derived data if the scope does not permit that context or the core cannot establish the applicable scope. Resolve provenance for derived results even when the response has no call ID. For the count-only `calls_delete` acknowledgement, verify the recorded policy evidence for the grant and the committed deletion in place of reading the deleted rows. Withhold the protected result if a restrictive change committed before release - `inst-release-policy`
+3. [ ] - `p1` - Project results for eligible reads that require it. Apply full cloud policy to results, discovery metadata and typed errors. Keep audio, voice profiles and secrets outside the release path - `inst-release-protected-data`
 4. [ ] - `p1` - Substitute a safe typed refusal where policy permits one. Local only blocks external data and all cloud modes block sensitive data - `inst-release-refusal`
 5. [ ] - `p1` - Apply the connection's redaction map when policy requires redaction. Preserve record IDs, revisions and allowed change handles. Check the encoded response size before committing the audit row - `inst-release-redact`
 6. [ ] - `p1` - Commit exactly one `tool_result` row in `audit_log` for the final payload, including any safe typed refusal. Set `recipient_kind` to `external` and record the client label as destination, the stable grant ID and the command or tool name. Leave model-run and runtime fields empty - `inst-release-audit`
-7. [ ] - `p1` - **IF** policy verification, redaction or audit persistence fails **RETURN** socket error `-32603` without the tool payload - `inst-release-fail-closed`
+7. [ ] - `p1` - **IF** policy verification, redaction or audit persistence fails **RETURN** socket error `-32603` without the tool payload. Missing or unverifiable provenance on a data-bearing result fails policy verification - `inst-release-fail-closed`
 8. [ ] - `p1` - **RETURN** the gated payload with its request ID after the audit commits and before leaving the ordering boundary. Apply the response deadline at handoff - `inst-release-return`
 
 Grant revocation, level changes and restrictive policy writes cannot commit between the final check and the handoff of the complete frame to the authenticated connection. If preparation runs outside the ordering boundary, revalidate its policy inputs inside the boundary before handoff. Any queued payload stays inside the gate until handoff.
@@ -315,6 +315,8 @@ The contract **MUST** export an effective `read`, `edit`, `delete` or `never` le
 The core **MUST** deny `transcript_subscribe`, `levels_subscribe`, `cards_subscribe`, `ask_start` and `self_test_run`. It **MUST** also deny commands that require a window or OS action, manage grants or credentials, handle account sign-in, or replay changes through `change_undo` or `change_redo`. In M6 every command that can change egress policy **MUST** be `never`. This includes `settings_update`, `capture_set_sensitive`, `source_update` and every other command that can change privacy mode, a call's sensitivity or privacy class, or a source's privacy or scope.
 
 A command is eligible only if every argument variant and every deferred job it starts keep their effects inside the core's data folder and pass any release through the egress gate. The core **MUST** classify `storage_move` and any command that can write files outside the data folder, use the clipboard, open a URL or start a process as `never`. Discovery excludes these commands at all grant levels. The core denies exact-name invocation before dispatch, job creation or any other side effect.
+
+Classify `history_list`, `history_export`, `jobs_list`, `job_cancel` and `job_update` as `never` in M6. Classify `proposal_decide` as `never` because accepting a proposal can replay a staged batch whose effects cross access levels.
 
 **Implements**:
 - `cpt-noter-flow-core-external-mcp-discover`
@@ -435,6 +437,8 @@ A frame larger than the limit yields a sanitized, request-correlated JSON-RPC er
 
 The core **MUST** check the grant and privacy before dispatch and invoke an eligible command through `dispatch_json` with no Channel. It uses the owning service's normal validation, writer and post-commit notifications. Authenticated command failures keep their typed error codes where safe. M6 exposes `transcript_rename_speaker`, `transcript_name_speakers`, `transcript_split_segment` and `transcript_fix_term` as edits. Free-text replacement of a segment is deferred.
 
+The core **MUST** use the external result projection for `item_get`, `call_get`, `outputs_get`, `proposals_list` and `activity_get` at Read access. Remove local-only fields before release at every nesting depth. Omit before and after values from History entries and proposal span deltas. Omit job run records from `archive_rerun`, `processing_run`, Activity group `run` and `needs_attention`. Omit embeddings. Preserve all remaining fields and apply the full cloud gate to the projected result. Commands that can return local-only fields require an approved projection to be eligible.
+
 **Implements**:
 - `cpt-noter-algo-core-external-mcp-authorize`
 - `cpt-noter-flow-core-external-mcp-read`
@@ -513,10 +517,17 @@ The delivered feature **MUST** pass the unit, conformance and real-core E2E crit
 - [ ] Core integration tests exercise the three grant levels against both discovery and exact-name invocation. They cover forbidden commands, malformed arguments, unknown commands, missing records and stale revisions. They verify the same refusal even when the client skips discovery.
 - [ ] Real-core tests try to weaken call sensitivity and source privacy or scope through `capture_set_sensitive` and `source_update` at each grant level. Assert exact-name denials and unchanged call and source policy. Verify `settings_update` cannot change privacy mode at any grant level.
 - [ ] Real-core tests invoke `storage_move` by exact name with a supplied destination at each grant level. Assert denial before job creation or any file write. Verify other excluded commands cannot trigger clipboard writes, URL opens or process starts.
+- [ ] Real-core tests populate History with before and after values, job run records and embeddings under Cloud allowed. Use a Read, Edit and Delete grant. Verify discovery omits `history_list`, `history_export`, `jobs_list`, `job_cancel`, `job_update`, `change_undo`, `change_redo` and `proposal_decide`. Verify exact-name invocation refuses each one without a protected payload. Verify eligible retrieval results contain no embeddings.
+- [ ] A real-core test uses a Read, Edit and Delete grant under Cloud allowed. Seed a call with an archive rerun, outputs with a processing run and an action item with History before and after values. Invoke `item_get`, `call_get` and `outputs_get` through external stdio. Assert all three succeed and their payloads preserve all other fields from their corresponding local replies. Assert that the replies omit local-only fields entirely, including nested before and after values, `archive_rerun`, `processing_run` and any embeddings. Verify a committed audit row for each reply.
+- [ ] A real-core test invokes `proposals_list` and `activity_get` with the same grant and mode. Seed proposal span deltas, Activity job runs and Activity History entries. Assert both reads succeed and preserve the other fields while omitting local-only values and job run records from all nested entries.
 - [ ] Gate tests exercise Local only, Cloud with redaction and Cloud allowed. They cover sensitive calls and sources, derived results without a call ID, nested content and safe typed refusals. Force policy and audit failures and verify that no tool payload is delivered. Every released result has exactly one preceding audit row with the external identity and command or tool name. Create two grants with the same label and release results at distinct times. Verify each grant reports its own last-use timestamp and that Privacy and its export label the rows as external.
 - [ ] Gate tests pause a result before release. In one case commit a change to Local only. In separate cases reclassify the affected call or source to block release. Resume delivery and assert that the client receives no protected result. Exercise call sensitivity, call privacy class and source privacy.
+- [ ] Gate tests pause an otherwise cloud-eligible source-derived result before release. Narrow its source scope so that it excludes the result's call context. Keep the source privacy class unchanged. Resume release and verify that no source-derived data reaches the client. Verify the gate also withholds the data when it cannot establish the applicable scope.
 - [ ] Core integration tests confirm pseudonym consistency during a connection and recognized-name restoration before writing. Unknown pseudonyms fail before mutation. Reconnecting clears the map. IDs, revisions and change handles survive redaction.
 - [ ] Core integration tests verify a direct item edit and whole-call deletion with external History actors. Replayable edits can be undone by the user. Whole-call deletions have no undo handle and the change rows retain no deleted record content. Force a disconnect after commit and verify the bridge does not replay the write.
+- [ ] A real-core test invokes `calls_delete` for permitted targets and receives only the number of calls it deleted. Verify the calls are gone. Verify exactly one `tool_result` audit row for the grant and command committed before the acknowledgement reached the client.
+- [ ] A real-core test pauses `calls_delete` after dispatch authorization and before the delete transaction. Mark one of several target calls sensitive and commit the change. Resume the delete and assert a refusal with every target still present.
+- [ ] Real-core tests pause a permitted `calls_delete` after its transaction commits and before result release. Revoke the grant in one case and downgrade it below Delete in another. Resume release and verify that neither case delivers the success acknowledgement.
 - [ ] Desktop conformance tests exercise all five M6 commands against the generated contract and real core. Check Settings scope, token omission on list, current grant metadata and error shapes. Check snapshot parity with the existing transcript assembly and verify that snapshot reads create no subscription or engine startup. Exercise a large snapshot with the gate and audit active.
 - [ ] Desktop conformance sends the grant ID, desired level and current `rev` to `external_grant_set_level`. Assert success returns the incremented revision. Resubmit the stale revision and assert `conflict` reports `detail.current_rev` and leaves the grant level and revision unchanged.
 - [ ] Budget tests release a response of exactly 1 MiB and refuse one byte more with `result_too_large`. With a controlled clock, verify release at the 10-second boundary and `response_deadline_exceeded` past it. Assert neither failure sends a partial result. Verify the limits apply with redaction and audit active.

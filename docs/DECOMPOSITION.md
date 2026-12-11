@@ -1907,6 +1907,7 @@ Every state in a screen's or component's States table must match a prototype sta
   - List grants and show their access level, privacy mode, sensitive-data status and last use. Default new grants to Read.
   - Create a grant and show its token once with copyable connection instructions for each client.
   - Change a grant's level and confirm revocation through the native alert. Link to the Privacy audit.
+  - Update the existing Privacy audit view to label external recipients and name the tool or command.
 
 - **Out of scope**:
   - The core feature owns the bridge, grant storage, command authorization, result gate, audit writes and change attribution.
