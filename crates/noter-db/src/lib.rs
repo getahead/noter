@@ -9,6 +9,7 @@
 
 // @cpt-component:cpt-noter-component-core-storage:p1
 // @cpt-component:cpt-noter-component-core-changelog:p1
+// @cpt-principle:cpt-noter-principle-core-single-writer:p1
 
 pub mod backup;
 mod change;
