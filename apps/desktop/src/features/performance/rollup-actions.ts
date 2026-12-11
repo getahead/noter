@@ -17,6 +17,7 @@ export const useRollup = (): RollupState => useSyncExternalStore((l) => (listene
 
 // @cpt-begin:cpt-noter-flow-ui-performance-rollup:p6:inst-run
 /** Run Now: resolve the job whose kind is `metrics_roll_up`, then ask the core to run exactly that job. */
+// @cpt-begin:cpt-noter-state-ui-performance-scope:p6:inst-rollup-start
 export async function runRollup(bridge: Bridge): Promise<void> {
   if (state.phase === "STARTING" || state.phase === "FOLLOWING") return;
   set({ phase: "STARTING", runId: null });
@@ -29,6 +30,7 @@ export async function runRollup(bridge: Bridge): Promise<void> {
   set({ phase: res.error.code === "job_blocked" ? "BLOCKED" : "FAILED", runId: null });
   // @cpt-end:cpt-noter-flow-ui-performance-rollup:p6:inst-blocked
 }
+// @cpt-end:cpt-noter-state-ui-performance-scope:p6:inst-rollup-start
 // @cpt-end:cpt-noter-flow-ui-performance-rollup:p6:inst-run
 
 // @cpt-begin:cpt-noter-flow-ui-performance-rollup:p6:inst-refresh
@@ -36,10 +38,16 @@ export async function runRollup(bridge: Bridge): Promise<void> {
 export async function followRun(bridge: Bridge, run: JobRunRow | undefined): Promise<void> {
   if (state.phase !== "FOLLOWING" || !run) return;
   // @cpt-begin:cpt-noter-flow-ui-performance-rollup:p6:inst-failure
+  // @cpt-begin:cpt-noter-state-ui-performance-scope:p6:inst-rollup-error
   if (run.status === "failed" || run.status === "cancelled") return set({ phase: "FAILED", runId: null });
+  // @cpt-end:cpt-noter-state-ui-performance-scope:p6:inst-rollup-error
   // @cpt-end:cpt-noter-flow-ui-performance-rollup:p6:inst-failure
   if (run.status !== "succeeded") return;
+  // @cpt-begin:cpt-noter-flow-ui-performance-rollup:p6:inst-if-success
+  // @cpt-begin:cpt-noter-state-ui-performance-scope:p6:inst-rollup-done
   set(initial());
   await loadOverview(bridge);
+  // @cpt-end:cpt-noter-state-ui-performance-scope:p6:inst-rollup-done
+  // @cpt-end:cpt-noter-flow-ui-performance-rollup:p6:inst-if-success
 }
 // @cpt-end:cpt-noter-flow-ui-performance-rollup:p6:inst-refresh

@@ -39,12 +39,16 @@ export async function loadOverview(bridge: Bridge): Promise<void> {
 
 // @cpt-begin:cpt-noter-flow-ui-performance-bottleneck:p6:inst-scope
 /** A new period or call type clears the stage selection and rereads that exact pair. */
+// @cpt-begin:cpt-noter-state-ui-performance-scope:p6:inst-scope
 export function chooseScope(bridge: Bridge, scope: Partial<Scope>): Promise<void> {
   set({ ...scope, stage: null, metric: null });
   return loadOverview(bridge);
 }
+// @cpt-end:cpt-noter-state-ui-performance-scope:p6:inst-scope
 // @cpt-end:cpt-noter-flow-ui-performance-bottleneck:p6:inst-scope
 
 export const pickStage = (stage: string) => set({ stage: toggleStage(state.stage, stage) });
 export const pickMetric = (metric: string) => set({ metric: toggleMetric(state.metric, metric), stage: null });
+// @cpt-begin:cpt-noter-state-ui-performance-scope:p6:inst-clear
 export const clearStage = () => set({ stage: null, metric: null });
+// @cpt-end:cpt-noter-state-ui-performance-scope:p6:inst-clear

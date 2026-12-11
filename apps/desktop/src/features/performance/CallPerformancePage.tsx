@@ -64,6 +64,7 @@ export function CallPerformancePage({ callId }: { callId: string }) {
             {/* @cpt-begin:cpt-noter-flow-ui-performance-call:p6:inst-ticks */}
             {rows.map((tick, i) => (
               <tr key={tick.tick_id} data-state={tick.late ? "over" : "ok"}>
+                {/* @cpt-begin:cpt-noter-flow-ui-performance-call:p6:inst-row */}
                 <td>
                   {t("perf.call.tick", { number: tick.number ?? i + 1, at: clock(tick.at_ms), trigger: triggerLabelKey(tick.trigger) ? t(triggerLabelKey(tick.trigger)!) : tick.trigger, total: tick.total_ms == null ? t("perf.call.no_total") : t("perf.call.seconds", { value: seconds(tick.total_ms) }) })}
                   {tick.late && <span className="pf-overword"> {t("perf.call.over")}</span>}
@@ -86,6 +87,7 @@ export function CallPerformancePage({ callId }: { callId: string }) {
                   })()}
                 </td>
                 <td>{tick.dropped ? t("perf.call.dropped") : cardsOf(tick.tick_id).length > 0 ? t("perf.call.shown") : null}</td>
+                {/* @cpt-end:cpt-noter-flow-ui-performance-call:p6:inst-row */}
               </tr>
             ))}
             {/* @cpt-end:cpt-noter-flow-ui-performance-call:p6:inst-ticks */}

@@ -33,6 +33,7 @@ const isNoter = (key: string) => key.trim().toLowerCase() === "noter";
 
 // @cpt-begin:cpt-noter-flow-ui-performance-brief:p6:inst-mapping
 /** Reread whether Noter's repository is mapped, then let Open work again in the same sheet. */
+// @cpt-begin:cpt-noter-state-ui-performance-brief:p6:inst-mapped
 export async function refreshMapping(bridge: Bridge): Promise<void> {
   const mine = seq;
   const res = await readRepos(bridge);
@@ -40,10 +41,12 @@ export async function refreshMapping(bridge: Bridge): Promise<void> {
   const mapped = res.data.mappings.some((m) => isNoter(m.key));
   set({ mapped, phase: state.phase === "NO_MAPPING" && mapped ? "READY" : state.phase });
 }
+// @cpt-end:cpt-noter-state-ui-performance-brief:p6:inst-mapped
 // @cpt-end:cpt-noter-flow-ui-performance-brief:p6:inst-mapping
 
 // @cpt-begin:cpt-noter-flow-ui-performance-brief:p6:inst-preview
 /** Open the sheet for a scope and read the core's brief for exactly that scope. */
+// @cpt-begin:cpt-noter-state-ui-performance-brief:p6:inst-open
 export async function openBrief(bridge: Bridge, scope: BriefScope): Promise<void> {
   const mine = ++seq;
   set({ ...initial(), open: true, scope, phase: "PREPARING" });
@@ -55,39 +58,56 @@ export async function openBrief(bridge: Bridge, scope: BriefScope): Promise<void
   const mapped = repos.status === "ok" && repos.data.mappings.some((m) => isNoter(m.key));
   const markdown = res.status === "ok" ? previewFor(res.data) : null;
   if (markdown === null) return set({ phase: "FAILED", failed: "preview", mapped });
+  // @cpt-begin:cpt-noter-state-ui-performance-brief:p6:inst-ready
   set({ markdown, previewScope: scope, mapped, phase: mapped ? "READY" : "NO_MAPPING" });
+  // @cpt-end:cpt-noter-state-ui-performance-brief:p6:inst-ready
 }
+// @cpt-end:cpt-noter-state-ui-performance-brief:p6:inst-open
 // @cpt-end:cpt-noter-flow-ui-performance-brief:p6:inst-preview
 
 // @cpt-begin:cpt-noter-flow-ui-performance-brief:p6:inst-return
+// @cpt-begin:cpt-noter-state-ui-performance-brief:p6:inst-close
 export const closeBrief = () => ((seq += 1), set({ ...initial() }));
+// @cpt-end:cpt-noter-state-ui-performance-brief:p6:inst-close
 // @cpt-end:cpt-noter-flow-ui-performance-brief:p6:inst-return
 
 const settled = (): BriefPhase => (state.mapped ? "READY" : "NO_MAPPING");
 
+// @cpt-begin:cpt-noter-state-ui-performance-brief:p6:inst-retry
 async function run(bridge: Bridge, step: BriefStep, busy: BriefPhase, action: BriefAction, tool: HandoffTarget | null) {
   if (state.phase === "SAVING" || state.phase === "OPENING") return;
   const mine = seq;
   set({ phase: busy, failed: null, tool });
   const res = await bridge.act(`performance:perf_brief:${step}`, "perf_brief", () => bridge.core.perfBrief(briefArgs(state.scope, action)), { screen: "performance" });
   if (mine !== seq) return;
+  // @cpt-begin:cpt-noter-state-ui-performance-brief:p6:inst-saved
+  // @cpt-begin:cpt-noter-state-ui-performance-brief:p6:inst-opened
   if (res.status === "ok") return step === "open" ? closeBrief() : set({ phase: settled() });
+  // @cpt-end:cpt-noter-state-ui-performance-brief:p6:inst-opened
+  // @cpt-end:cpt-noter-state-ui-performance-brief:p6:inst-saved
   const f = briefFailure(step, res.error.code);
   set({ phase: f.phase === "READY" ? settled() : f.phase, failed: f.failed, mapped: f.phase === "NO_MAPPING" ? false : state.mapped });
 }
+// @cpt-end:cpt-noter-state-ui-performance-brief:p6:inst-retry
 
 // @cpt-begin:cpt-noter-flow-ui-performance-brief:p6:inst-save
+// @cpt-begin:cpt-noter-state-ui-performance-brief:p6:inst-save
 export const saveBrief = (bridge: Bridge) => run(bridge, "save", "SAVING", { type: "save_file" }, null);
+// @cpt-end:cpt-noter-state-ui-performance-brief:p6:inst-save
 // @cpt-end:cpt-noter-flow-ui-performance-brief:p6:inst-save
 
 // @cpt-begin:cpt-noter-flow-ui-performance-brief:p6:inst-launch
+// @cpt-begin:cpt-noter-state-ui-performance-brief:p6:inst-launch
 export const openIn = (bridge: Bridge, target: HandoffTarget) => run(bridge, "open", "OPENING", { type: "open_in", target }, target);
+// @cpt-end:cpt-noter-state-ui-performance-brief:p6:inst-launch
 // @cpt-end:cpt-noter-flow-ui-performance-brief:p6:inst-launch
 
 export const endCopied = () => void (state.phase === "COPIED" && set({ phase: settled() }));
 
 // @cpt-begin:cpt-noter-flow-ui-performance-brief:p6:inst-copy
 /** COPIED only after the write succeeded; a failure keeps the sheet and the preview and allows another try. */
+// @cpt-begin:cpt-noter-state-ui-performance-brief:p6:inst-copy
+// @cpt-begin:cpt-noter-state-ui-performance-brief:p6:inst-fallback
 export async function copyBrief(write: (text: string) => Promise<void>): Promise<void> {
   const text = state.markdown;
   if (text === null) return;
@@ -100,6 +120,8 @@ export async function copyBrief(write: (text: string) => Promise<void>): Promise
   }
   if (mine === seq) set({ phase: "COPIED", failed: null });
 }
+// @cpt-end:cpt-noter-state-ui-performance-brief:p6:inst-fallback
+// @cpt-end:cpt-noter-state-ui-performance-brief:p6:inst-copy
 // @cpt-end:cpt-noter-flow-ui-performance-brief:p6:inst-copy
 
 // @cpt-begin:cpt-noter-state-ui-performance-brief:p6:inst-copy-end
