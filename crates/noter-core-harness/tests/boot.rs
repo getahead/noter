@@ -4489,3 +4489,57 @@ async fn the_failed_evidence_scenario_closes_the_10k_item_on_the_scripted_bkt_me
     );
     r.finish().await;
 }
+
+// X-4: the roll-up retry of both failed-rollup scenarios. The failed run has measured calls behind
+// it (the retry reads the seven days), and the retry shows progress for a moment (`running`, a
+// part-way fraction) before it succeeds, as the fake's quarter steps do.
+#[tokio::test]
+async fn the_activity_failed_rollup_scenario_has_measured_calls_and_a_retry_that_shows_progress() {
+    let mut r = start().await;
+    r.ok(
+        "main",
+        "harness.scenario",
+        json!({ "name": "activity-failed-rollup" }),
+    )
+    .await;
+    let before = overview(&mut r, Value::Null).await;
+    assert_eq!(before["roll_up_failed"], true, "{before}");
+    assert!(before["calls_measured"].as_u64().unwrap() > 0, "{before}");
+    r.ok(
+        "main",
+        "job_run_now",
+        json!({ "job_id": "job_metrics_roll_up" }),
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    let list = r.ok("main", "jobs_list", json!({})).await;
+    let run = list["jobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|j| j["kind"] == "metrics_roll_up")
+        .unwrap()["last_run"]
+        .clone();
+    assert_eq!(run["status"], "running", "{run}");
+    let mut seen_part_way = false;
+    for _ in 0..100 {
+        let list = r.ok("main", "jobs_list", json!({})).await;
+        let run = list["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|j| j["kind"] == "metrics_roll_up")
+            .unwrap()["last_run"]
+            .clone();
+        seen_part_way |= run["progress"].as_f64().is_some_and(|p| p > 0.0 && p < 1.0);
+        if run["status"] == "succeeded" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(seen_part_way, "the run reported progress part-way");
+    let after = overview(&mut r, Value::Null).await;
+    assert_eq!(after["roll_up_failed"], false, "{after}");
+    assert!(after["calls_measured"].as_u64().unwrap() > 0, "{after}");
+    r.finish().await;
+}

@@ -238,8 +238,10 @@ test(`${undo} — Item closed by mistake: reopen from the inspector and verify t
   await inspector.getByRole("link", { name: "Reopen", exact: true }).click();
   const requests = await sent(page, "item_reopen");
   expect(requests).toHaveLength(1);
-  const result = await command(page, "item_get", { item_id: String(requests[0]!.item_id) });
-  expect(result.item.status).toBe("open");
+  // The request is recorded when it is sent: the core has applied it a moment later.
+  const itemId = String(requests[0]!.item_id);
+  await expect.poll(async () => (await command(page, "item_get", { item_id: itemId })).item.status).toBe("open");
+  const result = await command(page, "item_get", { item_id: itemId });
   // The core's reopen row carries a delta, not field/before/after.
   expect(result.history).toContainEqual(expect.objectContaining({ actor: { type: "you" }, summary: "Reopened item" }));
 });
