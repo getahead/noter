@@ -10,11 +10,11 @@ describe("Performance toolbar subtitle (cpt-noter-flow-ui-performance-bottleneck
   it("is nothing before the first read", () => {
     expect(subtitleOf(null)).toBeUndefined();
   });
-  it("counts the measured calls, and adds the machine the numbers were measured on when the core sent it", () => {
+  it("is the machine the numbers were measured on (DESIGN), or the count of measured calls until the core sends it", () => {
     expect(subtitleOf(ov())).toBe("7 calls measured");
-    expect(subtitleOf(ov({ machine }))).toBe("7 calls measured · MacBook Pro M5 · 24 GB · macOS 15");
+    expect(subtitleOf(ov({ machine }))).toBe("MacBook Pro M5 · 24 GB · macOS 15");
   });
   it("keeps the machine visible on the empty page", () => {
-    expect(subtitleOf(ov({ calls_measured: 0, machine }))).toBe("0 calls measured · MacBook Pro M5 · 24 GB · macOS 15");
+    expect(subtitleOf(ov({ calls_measured: 0, machine }))).toBe("MacBook Pro M5 · 24 GB · macOS 15");
   });
 });

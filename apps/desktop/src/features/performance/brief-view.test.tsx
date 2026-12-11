@@ -25,6 +25,11 @@ describe("Export Improvement Brief sheet (cpt-noter-flow-ui-performance-brief)",
     for (const text of ["Export Improvement Brief", "Period: 7 Days", "Answer card 9.8 s", "Copy as Prompt", "Save as Markdown…", "Open in Codex", "Open in Claude Code"]) expect(html).toContain(text);
     expect(html).not.toMatch(/disabled=""[^>]*><span>Open in/);
   });
+  it("offers Claude Code before Codex, and the preview wraps inside the sheet", () => {
+    const html = render(ready);
+    expect(html.indexOf("Open in Claude Code")).toBeLessThan(html.indexOf("Open in Codex"));
+    expect(html).toContain('class="pf-brief-md"');
+  });
   it("without a mapping both Open buttons are disabled and Add Mapping… is offered; Copy and Save stay usable", () => {
     const html = render({ ...ready, phase: "NO_MAPPING", mapped: false });
     expect(html).toContain("No repository mapped for Noter");

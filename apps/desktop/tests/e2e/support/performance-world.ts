@@ -36,8 +36,9 @@ export function fakeWorld(w: World, state: State) {
   if (state === "two-calls") {
     const healthy = { ...answer, state: "ok" as const, trend: [], trend_word: null };
     view.tiles.push({ ...healthy, metric: "hypothesis_lag", label: "Hypothesis lag", p95: 1.4, target: 2 });
-    for (const [metric, label, target] of [["calls_without_dropouts", "Calls without dropouts", 99], ["cloud_requests_logged", "Cloud requests logged", 100]] as const) {
-      view.tiles.push({ ...healthy, metric, label, unit: "%", p95: 100, target, blocker: true });
+    for (const [metric, label, target] of [["calls_without_dropouts", "Calls without dropouts", 0.99], ["cloud_requests_logged", "Cloud requests logged", 1]] as const) {
+      // rates are fractions from 0 to 1; the page shows them as whole percents
+      view.tiles.push({ ...healthy, metric, label, unit: "%", p95: 1, p50: 0.98, target, higher_is_better: true, blocker: true });
     }
     for (const [metric, label, target] of [["outputs_ready_cloud", "Outputs ready, cloud", 120], ["confirmed_lag", "Confirmed text lag", 4]] as const) {
       const sparse = { ...answer, metric, label, target, p95: null, trend: [], trend_word: null, calls_needed: 3, state: "not_enough_data" as const };

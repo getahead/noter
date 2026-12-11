@@ -23,7 +23,9 @@ async function performance(page: Page, state: State, width: number, query = "") 
     await page.keyboard.press("Meta+Digit8");
     await expect(page.locator('[data-component="cpt-noter-component-screen-performance"]')).toBeVisible({ timeout: 1000 });
   }).toPass();
-  if (!query) await page.getByRole("tab", { name: "7 Days" }).click();
+  // 7 Days is the default; below the narrow breakpoint the period is a pop-up and has no tabs
+  const week = page.getByRole("tab", { name: "7 Days" });
+  if (!query && (await week.count())) await week.click();
 }
 const shot = async (page: Page, name: string) => {
   await page.mouse.move(0, 0);
