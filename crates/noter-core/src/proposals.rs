@@ -523,6 +523,7 @@ impl Core {
         found
     }
 
+    // @cpt-dod:cpt-noter-dod-core-evidence-proposals-decisions:p1
     // @cpt-flow:cpt-noter-flow-core-evidence-proposals-decide:p1
     pub(crate) fn decide_proposal(
         &self,

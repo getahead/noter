@@ -910,7 +910,7 @@ Talk-time and silence metrics are computed only when behaviour metrics are on, f
 
 #### Change log and proposals
 
-- [ ] `p1` - **ID**: `cpt-noter-component-core-changelog`
+- [x] `p1` - **ID**: `cpt-noter-component-core-changelog`
 
 ##### Why this component exists
 

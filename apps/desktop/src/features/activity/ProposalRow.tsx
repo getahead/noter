@@ -73,11 +73,13 @@ export function ProposalRow(p: ProposalRowProps) {
   const waiting = canAct(state, "accept");
   const spans = row.spans ?? [];
   // the evidence behind a proposal (a quote, its call span, the source and confidence) is read before Accept or Reject
+  // @cpt-begin:cpt-noter-flow-core-evidence-proposals-decide:p1:inst-decide-inspect
   const evidence = row.evidence.length > 0 && (
     <ul className="ii-evidence-list">
       {row.evidence.map((e) => <EvidenceRow key={e.id} bridge={p.bridge} e={e} meta={t("activity.evidence_meta", { source: t(SOURCE[e.source]), confidence: t(CONFIDENCE[e.confidence]) })} />)}
     </ul>
   );
+  // @cpt-end:cpt-noter-flow-core-evidence-proposals-decide:p1:inst-decide-inspect
   return (
     <li
       ref={li}

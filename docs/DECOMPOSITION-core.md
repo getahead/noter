@@ -1649,7 +1649,7 @@ This decomposition breaks `docs/DESIGN-core.md` (v0.6, `cpt-noter-design-core`) 
 
 ### 2.30 Evidence, proposals and Activity - LOW
 
-- [ ] `p6` - **ID**: `cpt-noter-feature-core-evidence-proposals`
+- [x] `p6` - **ID**: `cpt-noter-feature-core-evidence-proposals`
 
 - **Milestone**: M5 · **Lane**: core · **Status**: NOT_STARTED. FEATURE spec: [features/core/core-evidence-proposals.md](features/core/core-evidence-proposals.md)
 
@@ -1683,7 +1683,7 @@ This decomposition breaks `docs/DESIGN-core.md` (v0.6, `cpt-noter-design-core`) 
 - **Design Components**:
 
   - [x] `p6` - `cpt-noter-component-core-jobs`
-  - [ ] `p6` - `cpt-noter-component-core-changelog`
+  - [x] `p6` - `cpt-noter-component-core-changelog`
 
 - **API**:
   - Commands (frozen unless noted in DESIGN-core 3.3): `proposals_list`, `proposal_decide`, `proposal_always_for_term`, `activity_get`
