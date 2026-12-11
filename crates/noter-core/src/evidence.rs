@@ -15,11 +15,73 @@ use crate::Core;
 pub(crate) const EVIDENCE_COLUMNS: &str =
     "e.id, e.source, e.ref, e.summary, e.confidence, e.dated_at, e.collected_at, e.closed_item";
 
+/// A call's evidence cites the span it was said in, as `cal_x@83000-90000` (DESIGN-core: `ref` is a
+/// key, a pull request URL or a span).
+fn span_of(reference: &str) -> Option<TimeSpan> {
+    let (call, range) = reference.split_once('@')?;
+    let (t0, t1) = range.split_once('-')?;
+    Some(TimeSpan {
+        call_id: CallId::new(call),
+        channel: None,
+        t0_ms: OffsetMs(t0.parse().ok()?),
+        t1_ms: OffsetMs(t1.parse().ok()?),
+    })
+}
+
+/// A line a person said in a call, and where.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Utterance {
+    pub call_id: CallId,
+    pub t0_ms: OffsetMs,
+    pub t1_ms: OffsetMs,
+    pub text: String,
+}
+
+/// The most lines `later_owner_speech` returns for one item.
+const SPEECH_LINES_MAX: i64 = 200;
+
+impl Core {
+    /// What the item's owner said in later calls on the item's topic, by call then time: the
+    /// words the local model judges for completion. An item with no topic or no owner has none.
+    pub fn later_owner_speech(&self, item_id: &str) -> Result<Vec<Utterance>, CoreError> {
+        let id = item_id.to_string();
+        self.store()
+            .read(move |c| {
+                c.prepare(
+                    "SELECT s.call_id, s.t0_ms, s.t1_ms, s.text
+                     FROM items i
+                     JOIN calls home ON home.id = i.call_id
+                     JOIN items other ON other.topic_id = i.topic_id AND other.call_id <> i.call_id
+                     JOIN calls later ON later.id = other.call_id AND later.started_at > home.started_at
+                     JOIN speakers sp ON sp.call_id = later.id AND sp.person_id = i.owner_person_id
+                     JOIN segments s ON s.call_id = later.id AND s.speaker_id = sp.id
+                     WHERE i.id = ?1 AND i.topic_id IS NOT NULL AND i.owner_person_id IS NOT NULL
+                       AND later.status = 'ready'
+                     GROUP BY s.id
+                     ORDER BY later.started_at, s.t0_ms
+                     LIMIT ?2",
+                )?
+                .query_map(params![id, SPEECH_LINES_MAX], |r| {
+                    Ok(Utterance {
+                        call_id: CallId::new(r.get::<_, String>(0)?),
+                        t0_ms: OffsetMs(r.get(1)?),
+                        t1_ms: OffsetMs(r.get(2)?),
+                        text: r.get(3)?,
+                    })
+                })?
+                .collect()
+            })
+            .map_err(|e| CoreError::new(ErrorCode::Internal, e.message))
+    }
+}
+
 /// An evidence row as the views show it; a pull request's reference is its URL.
 pub(crate) fn evidence_view(r: &Row<'_>) -> noter_db::rusqlite::Result<EvidenceView> {
     let source: String = r.get(1)?;
     let reference: String = r.get(2)?;
     let confidence: String = r.get(4)?;
+    // A call's evidence cites the span it was said in (`span_ref`).
+    let span = (source == "call").then(|| span_of(&reference)).flatten();
     Ok(EvidenceView {
         id: EvidenceId::new(r.get::<_, String>(0)?),
         source: match source.as_str() {
@@ -30,9 +92,7 @@ pub(crate) fn evidence_view(r: &Row<'_>) -> noter_db::rusqlite::Result<EvidenceV
         },
         url: reference.starts_with("http").then(|| reference.clone()),
         reference,
-        // shortcut: a call span is not stored on the evidence row yet; E-2 writes it with the
-        // first evidence from a later call and fills this in.
-        span: None,
+        span,
         summary: r.get(3)?,
         confidence: match confidence.as_str() {
             "high" => ConfidenceLevel::High,
