@@ -1759,11 +1759,11 @@ Every state in a screen's or component's States table must match a prototype sta
 
 ### 2.29 Activity, proposals and maintenance — M5 · LOW
 
-- [ ] `p6` - **ID**: `cpt-noter-feature-ui-activity`
+- [x] `p6` - **ID**: `cpt-noter-feature-ui-activity`
 
 - **Purpose**: Let the user decide what Noter proposes, undo a batch of changes, see the day log, and manage maintenance jobs and evidence sources.
 
-- **Milestone**: M5. **Spec**: [`docs/features/ui/activity.md`](features/ui/activity.md). **Status**: NOT_STARTED.
+- **Milestone**: M5. **Spec**: [`docs/features/ui/activity.md`](features/ui/activity.md). **Status**: IMPLEMENTED.
 
 - **Depends On**: `cpt-noter-feature-ui-history-undo`, `cpt-noter-feature-ui-settings`, `cpt-noter-feature-ui-items`
 
@@ -1789,8 +1789,8 @@ Every state in a screen's or component's States table must match a prototype sta
 
 - **Design Components**:
 
-  - [ ] `p6` - `cpt-noter-component-screen-activity`
-  - [ ] `p6` - `cpt-noter-component-ui-proposal-row`
+  - [x] `p6` - `cpt-noter-component-screen-activity`
+  - [x] `p6` - `cpt-noter-component-ui-proposal-row`
 
 - **API** (contract commands, `contracts/ipc.manifest.json`; a milestone in parentheses is the command's own when it is later than the feature's):
   - `proposals_list`
