@@ -38,9 +38,9 @@ design: docs/DESIGN-core.md
 
 <!-- /toc -->
 
-- [ ] `p6` - **ID**: `cpt-noter-featstatus-core-metrics-performance`
+- [x] `p6` - **ID**: `cpt-noter-featstatus-core-metrics-performance`
 
-- [ ] `p6` - `cpt-noter-feature-core-metrics-performance`
+- [x] `p6` - `cpt-noter-feature-core-metrics-performance`
 
 ## 1. Feature Context
 
@@ -79,7 +79,7 @@ Make missed targets traceable to a stage, component, runtime and example call. T
 - **Decomposition**: [DECOMPOSITION-core.md](../../DECOMPOSITION-core.md), entry `cpt-noter-feature-core-metrics-performance` and overview discrepancy 6
 - **Design**: [DESIGN-core.md](../../DESIGN-core.md), 1.2 NFR allocation, 3.2 Metrics, 3.3 Performance commands, 3.7 metrics table; [DESIGN.md](../../DESIGN.md), Performance, Call performance and both M5 stories
 - **Component**:
-  - [ ] `p6` - `cpt-noter-component-core-metrics`
+  - [x] `p6` - `cpt-noter-component-core-metrics`
 - **Data**: `cpt-noter-dbtable-metrics`; `metric_rollups` from PRD › Data model and storage; existing `llm_runs`, `changes` and `prompt_versions`
 - **Dependencies**: `cpt-noter-feature-core-copilot`, `cpt-noter-feature-core-handoff`, `cpt-noter-feature-core-jobs-scheduler`
 - **Contract**: `crates/noter-protocol/src/model/performance.rs`, performance settings, `ipc/mod.rs`, `contracts/ipc.manifest.json`; reuse existing view types without adding fields
@@ -255,7 +255,7 @@ These are derived read-model states, recomputed on filter or settings changes, n
 
 ### Local measurements and quality
 
-- [ ] `p1` - **ID**: `cpt-noter-dod-core-metrics-performance-measure`
+- [x] `p1` - **ID**: `cpt-noter-dod-core-metrics-performance-measure`
 
 The system **MUST** correlate tick stages and LLM runs, measure lag from engine timestamps, sample footprint every ten seconds during capture, compute qualifying dropout totals and derive quality/usage from recorded outcomes. Metrics contain no transcript text and no telemetry is sent. The 90-minute capture against the footprint targets is an owner run ([issue 1529](https://github.com/getahead/noter/issues/1529)), not a gate.
 
@@ -264,7 +264,7 @@ The system **MUST** correlate tick stages and LLM runs, measure lag from engine 
 - `cpt-noter-algo-core-metrics-performance-quality`
 
 **Covers (DESIGN)**:
-- [ ] `p6` - `cpt-noter-component-core-metrics`
+- [x] `p6` - `cpt-noter-component-core-metrics`
 - `cpt-noter-dbtable-metrics`
 
 **Touches**:
@@ -316,9 +316,9 @@ The system **MUST** build a measured Markdown improvement brief, save it through
 - [x] Quality tests prove correction, reopen, proposal/citation acceptance and unedited-prompt denominators, preserve the one-week reopen observation window, price API-key runs only and never back-compute opted-out talk time.
 - [x] Roll-up tests cover p50/p95 from raw observations across unequal daily sample sizes, retry without duplication, transaction rollback, period and call-type isolation, twenty-call ordering and exact 90%/105% boundaries; privacy and capture blocker failures never receive duration tolerance.
 - [x] Conformance against the real core verifies main-only scope for all three M5 commands, unknown call types, missing calls, empty periods, result shapes and preserved draft stability until the M5 gate. Each command succeeds at least once in real-core E2E even while draft commands are excluded from the frozen-command denominator.
-- [ ] E2E against the real core, story `cpt-noter-seq-performance-find-bottleneck`: show answer-card p95 9.8 s against 9 s, a first-token overrun and matching example call; inspect every tick, show no late ticks and empty/no-data periods, retry a failed roll-up and clear its failure flag.
-- [ ] E2E against the real core, story `cpt-noter-seq-performance-export-brief`: save the selected period's brief, open it through the Noter repository mapping in each target with the prompt not sent, and cover missing mapping/path, cancelled save and launch/write failures through scripted native adapters.
+- [x] E2E against the real core, story `cpt-noter-seq-performance-find-bottleneck`: show answer-card p95 9.8 s against 9 s, a first-token overrun and matching example call; inspect every tick, show no late ticks and empty/no-data periods, retry a failed roll-up and clear its failure flag.
+- [x] E2E against the real core, story `cpt-noter-seq-performance-export-brief`: save the selected period's brief, open it through the Noter repository mapping in each target with the prompt not sent, and cover missing mapping/path, cancelled save and launch/write failures through scripted native adapters.
 - [x] Contract gaps stay explicit: `PerfOverview` now carries the stage p50/p95 against budgets, the quality rates, API-key cost and the machine profile (M5 contract asks); it still has no overall stage timeline, `MetricTile` has no missing-sample count beyond `calls_needed`, and the designs' exact “Needs 3 more calls” threshold is not defined upstream (the core uses three calls). `CallPerf` has no card column, and `BriefArgs`/`BriefResult` have no copy or metric-selection operation (the preview is `BriefAction::Preview`). Those UI details need an upstream contract decision before they can be delivered; this file defines no replacement fields or commands.
 - [x] In-app collection and read-model performance meet the harness limits; a scripted short capture checks the PRD footprint targets (4 GB without local LLM, 8 GB with it) through the host's `MacFootprint` sampler. The 90-minute capture on a real Mac is an owner run, tracked in [issue 1529](https://github.com/getahead/noter/issues/1529) and not a gate (owner decision H-4). Raw retention belongs to maintenance (one year by default).
 - [x] Cross-tenant auth, hosted service deployment and regulatory certification are not applicable to local metrics. Existing handoff/native services own path handling and launching; the UI owns keyboard navigation, chart accessibility and announcements. The brief stays local until the user chooses its handoff.
-- [ ] `just gate` passes.
+- [x] `just gate` passes.

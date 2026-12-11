@@ -1018,7 +1018,7 @@ Credentials are not settings; only the account binding (which account, plan, nev
 
 #### Metrics
 
-- [ ] `p2` - **ID**: `cpt-noter-component-core-metrics`
+- [x] `p2` - **ID**: `cpt-noter-component-core-metrics`
 
 ##### Why this component exists
 
