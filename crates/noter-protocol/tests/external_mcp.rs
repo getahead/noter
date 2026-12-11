@@ -165,6 +165,18 @@ fn fixed_exclusions_are_never_exposed() {
         agent_update
         council_set_mode
         people_merge
+        agent_create
+        agents_reorder
+        agents_set_shares
+        agent_remove
+        agent_skill_save
+        agent_skill_reset
+        agent_switched_off_ack
+        role_review_rate
+        call_update
+        person_delete
+        repo_remove
+        handoff_set_target
     ";
     let mut expected = exclusions.split_whitespace().collect::<Vec<_>>();
     expected.sort_unstable();

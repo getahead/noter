@@ -485,7 +485,7 @@ commands! {
     /// Stop a prompt that is generating.
     handoff_cancel(ItemIdArgs) -> HandoffView [Handoff, Frozen, Main, Edit];
     handoff_edit(HandoffEditArgs) -> HandoffView [Handoff, Frozen, Main, Edit];
-    handoff_set_target(HandoffTargetArgs) -> HandoffView [Handoff, Frozen, Main, Edit];
+    handoff_set_target(HandoffTargetArgs) -> HandoffView [Handoff, Frozen, Main, Never];
     /// Open in Claude Code or Codex through the launch path the drawer showed. Accepts a suggested
     /// item; records the prompt version and whether it was edited.
     handoff_open(ItemIdArgs) -> HandoffOpenResult [Handoff, Frozen, Main, Never];
@@ -495,7 +495,7 @@ commands! {
     // ── Library and Ask ───────────────────────────────────────────────────
     calls_list(CallsListArgs) -> Page<CallRow> [LibraryAndAsk, Frozen, Main, Read];
     call_get(CallIdArgs) -> CallDetail [LibraryAndAsk, Frozen, Main | CallScreen, Read];
-    call_update(CallUpdateArgs) -> CallMutation [LibraryAndAsk, Frozen, Main, Edit];
+    call_update(CallUpdateArgs) -> CallMutation [LibraryAndAsk, Frozen, Main, Never];
     call_tags_set(TagsSetArgs) -> TagsSetResult [LibraryAndAsk, Frozen, Main, Edit];
     tags_list(NoArgs) -> TagList [LibraryAndAsk, Frozen, Main, Read];
     /// Delete calls for good (native alert first).
@@ -539,25 +539,25 @@ commands! {
     person_update(PersonUpdateArgs) -> PersonMutation [People, Frozen, Main, Edit];
     people_merge(PeopleMergeArgs) -> PersonMutation [People, Frozen, Main, Never];
     /// Unnames their speakers everywhere and deletes the voice profile.
-    person_delete(PersonIdArgs) -> DeleteResult [People, Frozen, Main, Delete];
+    person_delete(PersonIdArgs) -> DeleteResult [People, Frozen, Main, Never];
     voice_profile_create(VoiceProfileArgs) -> VoiceProfileView [People, Frozen, Main, Never];
     voice_profile_delete(PersonIdArgs) -> VoiceProfileView [People, Frozen, Main, Never];
     voice_profile_rematch(PersonIdArgs) -> VoiceRematch [People, Frozen, Main, Never];
 
     // ── Agents (frozen at the M4 freeze review; the Copilot group stays draft) ─────────────────────────────
     agents_get(NoArgs) -> AgentsView [Agents, Frozen, Main | Settings | FirstRun, Read];
-    agent_create(AgentCreateArgs) -> AgentMutation [Agents, Frozen, Main, Edit];
+    agent_create(AgentCreateArgs) -> AgentMutation [Agents, Frozen, Main, Never];
     /// Edit an agent, including its runtime choice (PM-58). Takes effect at the next tick.
     agent_update(AgentUpdateArgs) -> AgentMutation [Agents, Frozen, Main, Never];
-    agents_reorder(AgentsReorderArgs) -> AgentsView [Agents, Frozen, Main, Edit];
+    agents_reorder(AgentsReorderArgs) -> AgentsView [Agents, Frozen, Main, Never];
     /// Saves several agents' budget shares, all or nothing: the total after the whole set must
     /// stay within 100 %, so lowering one share can make room for raising another.
-    agents_set_shares(AgentSharesArgs) -> AgentSharesMutation [Agents, Frozen, Main, Edit];
+    agents_set_shares(AgentSharesArgs) -> AgentSharesMutation [Agents, Frozen, Main, Never];
     /// Only added agents; built-in ones can be disabled, not removed.
-    agent_remove(AgentIdArgs) -> DeleteResult [Agents, Frozen, Main, Delete];
+    agent_remove(AgentIdArgs) -> DeleteResult [Agents, Frozen, Main, Never];
     agent_skill_get(AgentIdArgs) -> AgentSkill [Agents, Frozen, Main, Read];
-    agent_skill_save(AgentSkillSaveArgs) -> AgentSkill [Agents, Frozen, Main, Edit];
-    agent_skill_reset(AgentIdArgs) -> AgentSkill [Agents, Frozen, Main, Edit];
+    agent_skill_save(AgentSkillSaveArgs) -> AgentSkill [Agents, Frozen, Main, Never];
+    agent_skill_reset(AgentIdArgs) -> AgentSkill [Agents, Frozen, Main, Never];
     /// Newest first; the diff against built-in uses the newest `built_in` version.
     agent_skill_versions(AgentIdArgs) -> AgentSkillVersions [Agents, Frozen, Main, Read];
     agent_skill_version_get(AgentSkillVersionArgs) -> AgentSkillVersionBody [Agents, Frozen, Main, Read];
@@ -565,11 +565,11 @@ commands! {
     /// closing the panel is `cancelled`.
     agent_skill_import(AgentIdArgs) -> AgentSkill [Agents, Frozen, Main, Never];
     /// The one-time notice was shown. Idempotent, not undoable; publishes the agent.
-    agent_switched_off_ack(AgentCallTypeArgs) -> AgentView [Agents, Frozen, Main, Edit];
+    agent_switched_off_ack(AgentCallTypeArgs) -> AgentView [Agents, Frozen, Main, Never];
     council_set_mode(CouncilModeArgs) -> AgentsView [Agents, Frozen, Main, Never];
     /// The thumbs on an agent's review (Call page, Agent Reviews): a toggle, `null` clears. It
     /// counts in the agent's useful share with its card ratings. Not undoable.
-    role_review_rate(RoleReviewRateArgs) -> RoleReview [Agents, Frozen, Main, Edit];
+    role_review_rate(RoleReviewRateArgs) -> RoleReview [Agents, Frozen, Main, Never];
 
     // ── Settings and credentials ──────────────────────────────────────────
     settings_get(NoArgs) -> Settings [SettingsAndCredentials, Frozen, Main | Settings | FirstRun, Read];
@@ -591,7 +591,7 @@ commands! {
     repo_upsert(RepoUpsertArgs) -> RepoList [SettingsAndCredentials, Frozen, Settings | Main, Never];
     /// Choose… in Add Mapping: the folder panel only; Add Mapping saves with `repo_upsert`.
     repo_folder_pick(RepoFolderPickArgs) -> RepoFolder [SettingsAndCredentials, Frozen, Settings | Main, Never];
-    repo_remove(RepoIdArgs) -> RepoList [SettingsAndCredentials, Frozen, Settings, Delete];
+    repo_remove(RepoIdArgs) -> RepoList [SettingsAndCredentials, Frozen, Settings, Never];
     glossary_list(NoArgs) -> GlossaryList [SettingsAndCredentials, Frozen, Settings | Main, Read];
     glossary_upsert(GlossaryUpsertArgs) -> GlossaryList [SettingsAndCredentials, Frozen, Settings | Main, Edit];
     glossary_remove(GlossaryIdArgs) -> GlossaryList [SettingsAndCredentials, Frozen, Settings, Delete];
