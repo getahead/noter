@@ -145,9 +145,11 @@ export async function reopen(bridge: Bridge, item: ItemView) {
   // @cpt-begin:cpt-noter-flow-ui-items-status:p1:inst-reopen
   // @cpt-begin:cpt-noter-state-ui-items-completion:p1:inst-reopen
   // @cpt-begin:cpt-noter-flow-ui-activity-undo-batch:p6:inst-reopen
+  // @cpt-begin:cpt-noter-flow-core-evidence-proposals-undo:p1:inst-undo-reopen
   const res = await bridge.act(`item:reopen:${it.id}`, "item_reopen", () => bridge.core.itemReopen({ item_id: it.id, rev: it.rev }), { entity: "item" });
   // @cpt-end:cpt-noter-state-ui-items-completion:p1:inst-reopen
   // @cpt-end:cpt-noter-flow-ui-activity-undo-batch:p6:inst-reopen
+  // @cpt-end:cpt-noter-flow-core-evidence-proposals-undo:p1:inst-undo-reopen
   // @cpt-begin:cpt-noter-flow-ui-activity-undo-batch:p6:inst-return
   if (res.status !== "ok") return void (await failed(bridge, it.id, res.error.code));
   patchLocal(it.id, { error: undefined, outcome: { text: t("items.outcome.reopened"), target: changeOf(res.data), ms: OUTCOME_MS } });
