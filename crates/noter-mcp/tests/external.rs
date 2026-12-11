@@ -249,3 +249,79 @@ async fn a_core_restart_between_two_calls_is_not_seen_by_the_next_call() {
     let next = bridge.call("list_commands", json!({})).await;
     assert!(next["error"].is_null(), "{next}");
 }
+
+/// A core that authenticates a connection, then cuts it on the first real request without
+/// answering, as a core does when the grant is revoked while the request is in flight. With
+/// `revokes` the token is refused afterwards; without it the cut is a transient failure.
+struct CuttingCore {
+    socket: PathBuf,
+    requests: Arc<std::sync::atomic::AtomicUsize>,
+    _dir: tempfile::TempDir,
+}
+
+async fn cutting_core(revokes: bool) -> CuttingCore {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("core.sock");
+    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let revoked = Arc::new(AtomicBool::new(false));
+    let requests = Arc::new(AtomicUsize::new(0));
+    let counted = requests.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((stream, _)) = listener.accept().await else {
+                return;
+            };
+            let (revoked, counted) = (revoked.clone(), counted.clone());
+            tokio::spawn(async move {
+                let (read, mut write) = stream.into_split();
+                let mut lines = BufReader::new(read).lines();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    let request: Value = serde_json::from_str(&line).unwrap();
+                    if request["method"] != "external_authenticate" {
+                        counted.fetch_add(1, Ordering::SeqCst);
+                        revoked.store(revokes, Ordering::SeqCst);
+                        return;
+                    }
+                    let answer = if revoked.load(Ordering::SeqCst) {
+                        json!({"jsonrpc": "2.0", "id": request["id"],
+                               "error": {"code": -32001, "message": "unauthenticated"}})
+                    } else {
+                        json!({"jsonrpc": "2.0", "id": request["id"], "result": {}})
+                    };
+                    write
+                        .write_all(format!("{answer}\n").as_bytes())
+                        .await
+                        .unwrap();
+                }
+            });
+        }
+    });
+    CuttingCore {
+        socket,
+        requests,
+        _dir: dir,
+    }
+}
+
+// @cpt-flow:cpt-noter-flow-core-external-mcp-revoke:p1
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_request_cut_by_a_revocation_is_refused_as_unauthenticated_and_not_replayed() {
+    let core = cutting_core(true).await;
+    let mut bridge = Bridge::start(&core.socket, "token").await;
+    let reply = bridge.call("list_commands", json!({})).await;
+    // The connection died with the request in flight; the token is refused now, so the client
+    // is told its credentials stopped working, not that the core is not ready.
+    assert_eq!(reply["error"]["code"], -32001, "{reply}");
+    assert_eq!(core.requests.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_request_cut_without_a_revocation_is_not_ready_and_not_replayed() {
+    let core = cutting_core(false).await;
+    let mut bridge = Bridge::start(&core.socket, "token").await;
+    let reply = bridge.call("list_commands", json!({})).await;
+    assert_eq!(reply["error"]["code"], -32002, "{reply}");
+    assert_eq!(reply["error"]["message"], "not_ready");
+    assert_eq!(core.requests.load(std::sync::atomic::Ordering::SeqCst), 1);
+}

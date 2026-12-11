@@ -365,33 +365,51 @@ impl External {
 
     /// One request on the authenticated connection, opening it first when there is none or the
     /// core closed it. `None` is "not ready": the core is not there, or the connection broke
-    /// after the request was written (not replayed).
+    /// after the request was written (not replayed). A refusal of the token is the core's own
+    /// answer and is returned as it is.
     async fn forward(&mut self, method: &str, params: Value) -> Option<CoreSocketResponse> {
         if self.connection.as_ref().is_some_and(closed) {
             self.connection = None;
         }
         if self.connection.is_none() {
-            // @cpt-begin:cpt-noter-flow-core-external-mcp-authenticate:p1:inst-authenticate-connect
-            let (read, write) = UnixStream::connect(&self.socket).await.ok()?.into_split();
-            let mut connection = (BufReader::new(read), write);
-            let token = json!({ "token": self.token });
-            let answer = self
-                .exchange(&mut connection, "external_authenticate", token)
-                .await?;
-            // A refused token (revoked, unknown) is the client's to see; keep nothing open.
-            if answer.error.is_some() {
-                return Some(answer);
+            if let Err(refusal) = self.open().await {
+                return refusal;
             }
-            self.connection = Some(connection);
-            // @cpt-end:cpt-noter-flow-core-external-mcp-authenticate:p1:inst-authenticate-connect
         }
         let mut connection = self.connection.take()?;
         let answer = self.exchange(&mut connection, method, params).await;
-        // A request after the core's last answer failed to round-trip: drop the connection.
         if answer.is_some() {
             self.connection = Some(connection);
+            return answer;
         }
-        answer
+        // The connection broke after the request was written, which the core also does when the
+        // grant is revoked while a request is in flight. Authenticating again has no effect and
+        // tells the two apart: a token the core refuses now was revoked, which the client must
+        // see as that, not as "not ready". The request itself is never sent again.
+        match self.open().await {
+            Err(Some(refusal)) => Some(refusal),
+            _ => None,
+        }
+    }
+
+    /// Connects and authenticates. `Err(Some(answer))` is the core's refusal of the token (revoked
+    /// or unknown): the client's to see, with nothing kept open. `Err(None)` is "not ready".
+    async fn open(&mut self) -> Result<(), Option<CoreSocketResponse>> {
+        // @cpt-begin:cpt-noter-flow-core-external-mcp-authenticate:p1:inst-authenticate-connect
+        let stream = UnixStream::connect(&self.socket).await.map_err(|_| None)?;
+        let (read, write) = stream.into_split();
+        let mut connection = (BufReader::new(read), write);
+        let token = json!({ "token": self.token });
+        let answer = self
+            .exchange(&mut connection, "external_authenticate", token)
+            .await
+            .ok_or(None)?;
+        if answer.error.is_some() {
+            return Err(Some(answer));
+        }
+        self.connection = Some(connection);
+        Ok(())
+        // @cpt-end:cpt-noter-flow-core-external-mcp-authenticate:p1:inst-authenticate-connect
     }
 
     async fn exchange(
