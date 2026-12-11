@@ -103,3 +103,16 @@ async fn a_step_too_far_away_never_runs_and_never_ends_the_engine() {
     assert!(engine.inject(levels()), "still alive");
     assert_eq!(engine.launches(), 1, "never crashed and restarted");
 }
+
+// #1492: after `kill_current` the dying engine takes no more events: an injected fact reports
+// `false` until the next engine runs, so a test that kills three times in a row (the capture-first
+// restart giving up) never counts a fact sent to a dead engine as a running one to kill again.
+#[tokio::test]
+async fn an_event_injected_after_a_kill_is_not_taken_by_the_dying_engine() {
+    let engine = ScriptedEngine::new();
+    let c = EngineClient::new(engine.clone(), Config::default());
+    c.ensure_ready().await.unwrap();
+    assert!(engine.inject(levels()), "a running engine takes it");
+    engine.kill_current();
+    assert!(!engine.inject(levels()), "the killed engine does not");
+}

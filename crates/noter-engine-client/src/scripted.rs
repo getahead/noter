@@ -276,7 +276,10 @@ impl ScriptedEngine {
 
     /// The current engine dies: its stdout closes.
     pub fn kill_current(&self) {
-        if let Some(kill) = self.lock().kill.take() {
+        let mut state = self.lock();
+        if let Some(kill) = state.kill.take() {
+            // The dying engine takes no more events: `inject` is false until the next one runs.
+            state.inject = None;
             let _ = kill.send(());
         }
     }
