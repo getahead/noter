@@ -1315,6 +1315,11 @@ impl Harness {
             .call(WindowLabel::Settings, "jobs_list", json!({}))
             .await?;
         w["jobs"]["evidence_tools"] = jobs["evidence_tools"].clone();
+        // What the local model was shown: the packets of its `reconcile` runs, in order.
+        w["speech"] = json!({ "packets": self.llm.received().iter()
+            .filter(|r| r.skill == "reconcile")
+            .map(|r| serde_json::from_slice::<Value>(&r.bytes).unwrap_or(Value::Null))
+            .collect::<Vec<_>>() });
         w["app"] = self
             .call(WindowLabel::Main, "app_snapshot", json!({}))
             .await?;
@@ -2197,6 +2202,80 @@ impl Controls for Harness {
                     let skill = skill.ok_or_else(|| usage("no skill".into()))?;
                     line["on"] = skill;
                     self.llm.answer_next(line).map_err(usage)?;
+                    Ok(json!({}))
+                }
+                // The local-model double for speech evidence: it answers the `reconcile` skill.
+                // `{ verdicts: [{ judgement: yes|no|unsure, confidence?, reason?,
+                // evidence_segment_ids }] }`: the next runs of `reconcile`, one verdict each.
+                "speech_verdicts" => {
+                    let usage = |e: String| {
+                        CoreError::new(
+                            ErrorCode::InvalidInput,
+                            format!("harness.speech_verdicts needs {{ verdicts: [{{ judgement, confidence?, reason?, evidence_segment_ids }}] }}: {e}"),
+                        )
+                    };
+                    let verdicts = args["verdicts"]
+                        .as_array()
+                        .filter(|v| !v.is_empty())
+                        .ok_or_else(|| usage("no verdicts".into()))?;
+                    let mut lines = vec![];
+                    for v in verdicts {
+                        let out = noter_protocol::skills::ReconcileJudgementOutput {
+                            judgement: serde_json::from_value(v["judgement"].clone())
+                                .map_err(|e| usage(e.to_string()))?,
+                            confidence: v["confidence"].as_f64().unwrap_or(0.5) as f32,
+                            reason: v["reason"].as_str().unwrap_or("Scripted verdict.").into(),
+                            // The gate's validator rejects an answer that cites no packet id.
+                            evidence_segment_ids: serde_json::from_value(
+                                v["evidence_segment_ids"].clone(),
+                            )
+                            .ok()
+                            .filter(|ids: &Vec<_>| !ids.is_empty())
+                            .ok_or_else(|| usage("a verdict cites at least one segment".into()))?,
+                        };
+                        lines.push(json!({ "on": "reconcile", "output": out }));
+                    }
+                    for line in lines {
+                        self.llm.answer_next(line).map_err(usage)?;
+                    }
+                    Ok(json!({}))
+                }
+                // `{ segment_ids, reason?, confidence? }`: the next `reconcile` run says yes and
+                // cites these segments (the span the owner's words are in).
+                "speech_spans" => {
+                    let ids = args["segment_ids"]
+                        .as_array()
+                        .filter(|i| !i.is_empty() && i.iter().all(Value::is_string))
+                        .ok_or_else(|| {
+                            CoreError::new(
+                                ErrorCode::InvalidInput,
+                                "harness.speech_spans needs { segment_ids: [string], reason?, confidence? }",
+                            )
+                        })?;
+                    let out = json!({
+                        "judgement": "yes",
+                        "confidence": args["confidence"].as_f64().unwrap_or(0.6),
+                        "reason": args["reason"].as_str().unwrap_or("Scripted span."),
+                        "evidence_segment_ids": ids,
+                    });
+                    let line = json!({ "on": "reconcile", "output": out });
+                    self.llm.answer_next(line).map_err(|e| {
+                        CoreError::new(
+                            ErrorCode::InvalidInput,
+                            format!("harness.speech_spans: {e}"),
+                        )
+                    })?;
+                    Ok(json!({}))
+                }
+                // `{}`: the next `reconcile` run is refused (the local model is unavailable).
+                "speech_refuse" => {
+                    let line = json!({ "on": "reconcile", "fail": "refused" });
+                    self.llm.answer_next(line).map_err(|e| {
+                        CoreError::new(
+                            ErrorCode::InvalidInput,
+                            format!("harness.speech_refuse: {e}"),
+                        )
+                    })?;
                     Ok(json!({}))
                 }
                 // `{}`: the live call's copilot starts an unsolicited tick now, as a signal in a

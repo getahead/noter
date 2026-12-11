@@ -4543,3 +4543,64 @@ async fn the_activity_failed_rollup_scenario_has_measured_calls_and_a_retry_that
     assert!(after["calls_measured"].as_u64().unwrap() > 0, "{after}");
     r.finish().await;
 }
+
+// X-4: the local-model double for speech evidence. It answers the `reconcile` skill (the local
+// judgement of low-confidence cases), once each, in order, through `llm_next`; `speech.packets` in
+// the world lists what the model was shown.
+#[tokio::test]
+async fn the_speech_double_answers_verdicts_a_cited_span_and_a_refusal_in_order() {
+    let mut r = start().await;
+    let run =
+        json!({ "skill": "reconcile", "items": [{ "id": "seg_9", "text": "We shipped it." }] });
+    r.ok(
+        "main",
+        "harness.speech_verdicts",
+        json!({ "verdicts": [
+            { "judgement": "no", "confidence": 0.4, "reason": "Not about the importer.", "evidence_segment_ids": ["seg_9"] },
+            { "judgement": "unsure", "evidence_segment_ids": ["seg_9"] },
+        ] }),
+    )
+    .await;
+    r.ok(
+        "main",
+        "harness.speech_spans",
+        json!({ "segment_ids": ["seg_9"], "reason": "Ann says it shipped." }),
+    )
+    .await;
+    r.ok("main", "harness.speech_refuse", json!({})).await;
+    let first = r.ok("main", "harness.llm_run", run.clone()).await;
+    assert_eq!(first["output"]["judgement"], "no", "{first}");
+    assert_eq!(first["output"]["reason"], "Not about the importer.");
+    let second = r.ok("main", "harness.llm_run", run.clone()).await;
+    assert_eq!(second["output"]["judgement"], "unsure", "{second}");
+    assert_eq!(second["output"]["evidence_segment_ids"], json!(["seg_9"]));
+    let third = r.ok("main", "harness.llm_run", run.clone()).await;
+    assert_eq!(third["output"]["judgement"], "yes", "{third}");
+    assert_eq!(third["output"]["evidence_segment_ids"], json!(["seg_9"]));
+    let refused = r.call("main", "harness.llm_run", run).await;
+    assert_ne!(refused.0["error"], Value::Null, "{:?}", refused.0);
+    let world = r.ok("main", "harness.world_get", json!({})).await;
+    let packets = world["speech"]["packets"].as_array().unwrap();
+    assert_eq!(packets.len(), 4, "{world}");
+    assert_eq!(packets[0]["items"][0]["id"], "seg_9");
+}
+
+#[tokio::test]
+async fn the_speech_double_refuses_a_bad_verdict() {
+    let mut r = start().await;
+    for bad in [
+        (
+            "harness.speech_verdicts",
+            json!({ "verdicts": [{ "judgement": "maybe" }] }),
+        ),
+        ("harness.speech_verdicts", json!({})),
+        // The gate's validator rejects an answer that cites nothing.
+        (
+            "harness.speech_verdicts",
+            json!({ "verdicts": [{ "judgement": "yes" }] }),
+        ),
+        ("harness.speech_spans", json!({ "segment_ids": [] })),
+    ] {
+        assert_eq!(r.code("main", bad.0, bad.1).await, "invalid_input");
+    }
+}
