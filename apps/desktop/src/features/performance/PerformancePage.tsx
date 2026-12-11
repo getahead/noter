@@ -68,7 +68,7 @@ export function PerformancePage() {
             return (
               <li key={tile.metric} className={`e-tile e-tile--${word}`} data-component="cpt-noter-component-ui-metric-tile" data-state={word} data-selected={s.metric === tile.metric || undefined} onClick={() => pickMetric(tile.metric)}>
                 {/* @cpt-begin:cpt-noter-flow-ui-performance-bottleneck:p6:inst-tile */}
-                <span className="e-tile__status">{t(STATE[word])}</span>
+                <span className="e-tile__status">{t(STATE[word])}</span>{" "}
                 <button type="button" className="e-tile__name" aria-pressed={s.metric === tile.metric} aria-label={t("perf.filter_metric", { metric: tile.label })}>{tile.label}</button>{" "}
                 <strong className="e-tile__value">{value === null ? "–" : t("perf.value", { value: displayNumber(value, tile.unit), unit: tile.unit })}</strong>{" "}
                 {tile.target !== null && <span className="e-tile__target">{t(tile.higher_is_better ? "perf.target_atleast" : "perf.target", { target: displayNumber(tile.target, tile.unit), unit: tile.unit })}</span>}{" "}

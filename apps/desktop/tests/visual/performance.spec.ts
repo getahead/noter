@@ -83,7 +83,7 @@ test.describe("cpt-noter-component-screen-performance Call performance", () => {
   test("a call's ticks, from a bottleneck example", async ({ page }) => {
     await performance(page, "bottleneck", WIDTHS.wide);
     await page.locator('[data-component="cpt-noter-component-ui-bottleneck-row"]').first().getByRole("link").first().click();
-    await expect(page.getByRole("heading", { name: "Call performance" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Open Call" })).toBeVisible();
     await expect(page.getByRole("table")).toBeVisible();
     await shot(page, "call-performance-wide");
   });

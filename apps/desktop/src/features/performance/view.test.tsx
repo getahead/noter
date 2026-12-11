@@ -35,6 +35,9 @@ describe("Performance page (cpt-noter-component-screen-performance)", () => {
     expect(html).toContain("Not enough data");
     expect(html).not.toContain("0 s");
   });
+  it("a tile's state word is separated from its name, so assistive text reads 'Over Answer card'", () => {
+    expect(render(ov())).toMatch(/Over<\/span> <button/);
+  });
   it("an empty scope replaces the blocks with the first-call message", () => {
     const html = render(ov({ calls_measured: 0 }));
     expect(html).toContain("Performance appears after your first call.");
