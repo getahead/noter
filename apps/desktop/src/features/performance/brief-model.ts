@@ -10,12 +10,18 @@ export const briefArgs = (s: BriefScope, action: BriefAction): BriefArgs => ({ p
 
 /** Where a failed step leaves the sheet; the preview and the scope are kept in every case. */
 // @cpt-begin:cpt-noter-flow-ui-performance-brief:p6:inst-map-error
+// @cpt-begin:cpt-noter-state-ui-performance-brief:p6:inst-failed
 export function briefFailure(step: BriefStep, code: ErrorCode): { phase: BriefPhase; failed: BriefStep | null } {
+  // @cpt-begin:cpt-noter-state-ui-performance-brief:p6:inst-no-map
   if (step === "open" && (code === "repo_not_mapped" || code === "repo_path_missing")) return { phase: "NO_MAPPING", failed: null };
+  // @cpt-end:cpt-noter-state-ui-performance-brief:p6:inst-no-map
   // @cpt-end:cpt-noter-flow-ui-performance-brief:p6:inst-map-error
   if (code === "cancelled") return { phase: "READY", failed: null };
+  // @cpt-begin:cpt-noter-flow-ui-performance-brief:p6:inst-launch-error
   return { phase: "FAILED", failed: step };
+  // @cpt-end:cpt-noter-flow-ui-performance-brief:p6:inst-launch-error
 }
+// @cpt-end:cpt-noter-state-ui-performance-brief:p6:inst-failed
 
 const same = (a: BriefScope, b: BriefScope) => a.period === b.period && a.callType === b.callType;
 const BUSY: BriefPhase[] = ["PREPARING", "SAVING", "OPENING"];

@@ -32,16 +32,22 @@ export function scopeStatus(overview: PerfOverview | null, read: ReadStatus, sta
   // @cpt-begin:cpt-noter-state-ui-performance-scope:p6:inst-filter-empty
   if (visibleBottlenecks(overview.bottlenecks, stage, metric).length === 0 && overview.bottlenecks.length > 0) return "FILTER_EMPTY";
   // @cpt-end:cpt-noter-state-ui-performance-scope:p6:inst-filter-empty
+  // @cpt-begin:cpt-noter-state-ui-performance-scope:p6:inst-ready
   return "READY";
+  // @cpt-end:cpt-noter-state-ui-performance-scope:p6:inst-ready
 }
 
 // @cpt-algo:cpt-noter-algo-ui-performance-filter-bottlenecks:p6
 /** The core's ranked rows, narrowed to one stage; ranking and counts stay as returned. A selected metric keeps the rows whose `metrics` hold it. */
 export function visibleBottlenecks(rows: Bottleneck[], stage: string | null, metric: string | null = null): Bottleneck[] {
   // @cpt-begin:cpt-noter-algo-ui-performance-filter-bottlenecks:p6:inst-stage
+  // @cpt-begin:cpt-noter-algo-ui-performance-filter-bottlenecks:p6:inst-start
   const byStage = stage === null ? rows : rows.filter((b) => b.stage === stage);
+  // @cpt-end:cpt-noter-algo-ui-performance-filter-bottlenecks:p6:inst-start
   // @cpt-end:cpt-noter-algo-ui-performance-filter-bottlenecks:p6:inst-stage
+  // @cpt-begin:cpt-noter-algo-ui-performance-filter-bottlenecks:p6:inst-metric
   return metric === null ? byStage : byStage.filter((b) => b.metrics?.includes(metric));
+  // @cpt-end:cpt-noter-algo-ui-performance-filter-bottlenecks:p6:inst-metric
 }
 
 /** A repeated stage click clears the stage. */
@@ -75,7 +81,9 @@ export const barFill = (s: { p95_ms: number | null; budget_ms: number }): number
   s.p95_ms === null || s.budget_ms <= 0 ? null : Math.min(100, Math.round((s.p95_ms / s.budget_ms) * 100));
 
 /** One decimal everywhere; a `%` unit's value is a 0..1 fraction and reads as a percent. */
+// @cpt-begin:cpt-noter-algo-ui-performance-metric-presentation:p6:inst-values
 export const displayNumber = (v: number, unit: string): number => Math.round((unit === "%" ? v * 100 : v) * 10) / 10;
+// @cpt-end:cpt-noter-algo-ui-performance-metric-presentation:p6:inst-values
 
 const STAGE_ORDER = ["confirmed_text", "signals", "retrieval", "first_token", "full_card", "merge"];
 /** Where a stage runs in the pipeline; a stage this build does not know comes last. */

@@ -41,15 +41,24 @@ export function PerformancePage() {
   const status = scopeStatus(s.overview, s.read, s.stage, s.metric);
   const view = s.overview;
 
+  // @cpt-begin:cpt-noter-state-ui-performance-scope:p6:inst-retry
   if (status === "READ_ERROR")
     return <InlineBanner banner={{ id: "pf-read", severity: "error", text: t("perf.read_error"), actions: [{ label: t("action.try_again"), onAction: () => void loadOverview(bridge) }] }} />;
+  // @cpt-end:cpt-noter-state-ui-performance-scope:p6:inst-retry
   if (!view || status === "LOADING") return <div data-component="cpt-noter-component-screen-performance" data-state="loading" aria-busy="true" />;
+  // @cpt-begin:cpt-noter-flow-ui-performance-bottleneck:p6:inst-if-empty
+  // @cpt-begin:cpt-noter-flow-ui-performance-bottleneck:p6:inst-empty
+  // @cpt-begin:cpt-noter-flow-ui-performance-bottleneck:p6:inst-return-empty
   if (status === "EMPTY")
     return (
       <div data-component="cpt-noter-component-screen-performance" data-state="empty">
         <EmptyState variant="large" heading icon="gauge" title={t("perf.empty_title")} body={t("perf.empty_body")} />
       </div>
     );
+  // @cpt-end:cpt-noter-flow-ui-performance-bottleneck:p6:inst-return-empty
+  // @cpt-end:cpt-noter-flow-ui-performance-bottleneck:p6:inst-empty
+  // @cpt-end:cpt-noter-flow-ui-performance-bottleneck:p6:inst-if-empty
+  // @cpt-begin:cpt-noter-flow-ui-performance-bottleneck:p6:inst-render
   const rows = visibleBottlenecks(view.bottlenecks, s.stage, s.metric);
   const money = view.cost_usd != null ? new Intl.NumberFormat(locale(), { style: "currency", currency: "USD" }).format(view.cost_usd) : null;
   const machine = view.machine;
@@ -59,7 +68,9 @@ export function PerformancePage() {
         <h2 className="np-section-h">{t("perf.targets")}</h2>
         <ul className="pf-tiles" aria-label={t("perf.targets")}>
           {view.tiles.map((tile) => {
+            // @cpt-begin:cpt-noter-algo-ui-performance-metric-presentation:p6:inst-each-tile
             const { word, value, p50, trend, needed } = tileStatus(tile, s.period);
+            // @cpt-end:cpt-noter-algo-ui-performance-metric-presentation:p6:inst-each-tile
             return (
               <li key={tile.metric} className={`e-tile e-tile--${word}`} data-component="cpt-noter-component-ui-metric-tile" data-state={word} data-selected={s.metric === tile.metric || undefined} onClick={() => pickMetric(tile.metric)}>
                 {/* @cpt-begin:cpt-noter-flow-ui-performance-bottleneck:p6:inst-tile */}
@@ -70,7 +81,9 @@ export function PerformancePage() {
                 {p50 !== null && <span className="e-tile__target">{t("perf.median", { value: displayNumber(p50, tile.unit), unit: tile.unit })}</span>}{" "}
                 {trend && <span className="e-tile__trend">{t(TREND[trend])}</span>}{" "}
                 {needed > 0 && <span className="e-tile__need">{t("perf.calls_needed", { count: needed })}</span>}{" "}
+                {/* @cpt-begin:cpt-noter-algo-ui-performance-metric-presentation:p6:inst-blocker */}
                 {tile.blocker && <span className="e-tile__blocker">{t("perf.blocker")}</span>}
+                {/* @cpt-end:cpt-noter-algo-ui-performance-metric-presentation:p6:inst-blocker */}
                 {/* @cpt-end:cpt-noter-flow-ui-performance-bottleneck:p6:inst-tile */}
               </li>
             );
@@ -93,7 +106,11 @@ export function PerformancePage() {
         )}
           {s.stage && <PushButton label={t("perf.show_all")} size="small" onAction={clearStage} />}
           {rows.length === 0 ? (
-            <p className="pf-line">{t("perf.no_bottleneck")}</p>
+            <p className="pf-line">
+              {/* @cpt-begin:cpt-noter-algo-ui-performance-filter-bottlenecks:p6:inst-empty */}
+              {t("perf.no_bottleneck")}
+              {/* @cpt-end:cpt-noter-algo-ui-performance-filter-bottlenecks:p6:inst-empty */}
+            </p>
           ) : (
             <ul className="e-list">
               {rows.map((b) => (
@@ -148,4 +165,5 @@ export function PerformancePage() {
       </div>
     </div>
   );
+  // @cpt-end:cpt-noter-flow-ui-performance-bottleneck:p6:inst-render
 }
