@@ -17,5 +17,7 @@ export function CallPerformanceToolbar({ base, bridge }: PageToolbarProps) {
   // @cpt-begin:cpt-noter-flow-ui-performance-call:p6:inst-open-call
   const open = () => perf && void bridge.act("window:navigate", "window_navigate", () => bridge.core.windowNavigate({ target: { type: "call_page", call_id: perf.call.id, tab: "summary" } }));
   // @cpt-end:cpt-noter-flow-ui-performance-call:p6:inst-open-call
+  // @cpt-begin:cpt-noter-flow-ui-performance-call:p6:inst-head
   return <MainToolbar {...base} region="PCP-R1" title={perf?.call.title ?? t("perf.call.title")} subtitle={perf ? callSubtitle(perf) : undefined} hasSearch={false} trailing={<PushButton label={t("perf.call.open")} disabled={!perf} onAction={open} />} />;
+  // @cpt-end:cpt-noter-flow-ui-performance-call:p6:inst-head
 }
