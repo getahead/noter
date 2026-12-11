@@ -223,7 +223,6 @@ fn linked_of(core: &Core, id: &'static str) -> Option<String> {
         .unwrap()
 }
 
-// @cpt-algo:cpt-noter-algo-core-maintenance-reconcile:p1
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn items_that_name_a_known_jira_key_without_a_link_come_back_as_one_proposal_per_key() {
     let dir = tempfile::tempdir().unwrap();
@@ -325,7 +324,6 @@ async fn accepting_a_term_proposal_applies_it_and_bumps_the_rev_and_it_undoes_as
     assert_eq!(text_of(&core, "itm_1"), "the o-store plan");
 }
 
-// @cpt-algo:cpt-noter-algo-core-maintenance-reconcile:p1
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn re_derive_rebuilds_the_chunks_of_every_call_from_its_transcript() {
     let dir = tempfile::tempdir().unwrap();
