@@ -391,7 +391,7 @@
       "transcription_language": null,
       "version": 1
     },
-    "contract_version": "2.48",
+    "contract_version": "2.49",
     "copilot": {
       "agents": [
         {
@@ -1426,7 +1426,8 @@
       "redoable": false,
       "status": "applied",
       "summary": "Closed “Rotate the staging Jira token”",
-      "undoable": true
+      "undoable": true,
+      "undone_at": null
     },
     {
       "actor": {
@@ -1452,7 +1453,8 @@
       "redoable": false,
       "status": "applied",
       "summary": "Applied term “shaman” to 37 segments",
-      "undoable": true
+      "undoable": true,
+      "undone_at": null
     },
     {
       "actor": {
@@ -1478,7 +1480,8 @@
       "redoable": true,
       "status": "undone",
       "summary": "Named Speaker 3 as Lena K. in 4 calls",
-      "undoable": false
+      "undoable": false,
+      "undone_at": 1792058400000
     }
   ],
   "copilot": {

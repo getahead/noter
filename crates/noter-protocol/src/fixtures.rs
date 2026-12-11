@@ -1522,6 +1522,7 @@ pub fn world() -> FakeWorld {
             status: ChangeStatus::Applied,
             undoable: true,
             redoable: false,
+            undone_at: None,
         },
         ChangeRow {
             id: ChangeId(s("chg_2")),
@@ -1547,6 +1548,7 @@ pub fn world() -> FakeWorld {
             status: ChangeStatus::Applied,
             undoable: true,
             redoable: false,
+            undone_at: None,
         },
         // Undone yesterday and not edited since: History offers **Redo**.
         ChangeRow {
@@ -1573,6 +1575,7 @@ pub fn world() -> FakeWorld {
             status: ChangeStatus::Undone,
             undoable: false,
             redoable: true,
+            undone_at: Some(ts(NOW - DAY + 2 * 3_600_000)),
         },
     ];
 

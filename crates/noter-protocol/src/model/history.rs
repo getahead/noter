@@ -84,6 +84,11 @@ pub struct ChangeRow {
     pub undoable: bool,
     /// Undone and not edited later since, so **Redo** is offered (any time, `change_redo`).
     pub redoable: bool,
+    /// When the change was undone ("Undone by you at 10:53"), while `status` is `undone`;
+    /// absent otherwise and in older payloads (#1588).
+    #[serde(default)]
+    #[specta(optional)]
+    pub undone_at: Option<TimestampMs>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]

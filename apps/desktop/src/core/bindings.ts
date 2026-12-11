@@ -1171,6 +1171,11 @@ export type ChangeRow = {
 	undoable: boolean,
 	/**  Undone and not edited later since, so **Redo** is offered (any time, `change_redo`). */
 	redoable: boolean,
+	/**
+	 *  When the change was undone ("Undone by you at 10:53"), while `status` is `undone`;
+	 *  absent otherwise and in older payloads (#1588).
+	 */
+	undone_at?: TimestampMs | null,
 };
 
 /**
@@ -4180,7 +4185,7 @@ export type WriterInfo = {
 // ───────────────────────── contract surface ─────────────────────────
 
 // @cpt-interface:cpt-noter-interface-ui-core-ipc:p1
-export const CONTRACT_VERSION = "2.48";
+export const CONTRACT_VERSION = "2.49";
 
 export type Result<T, E = CoreError> = { status: "ok"; data: T } | { status: "error"; error: E };
 

@@ -3175,6 +3175,7 @@ Items of the DESIGN checklist that do not apply, with the reason; everything els
 
 ## Change Log
 
+- 2026-12-11: Contract 2.49. `ChangeRow.undone_at` (#1588): when an undone change was undone, so Activity and History can say "Undone by you at 10:53"; optional on the wire, present only while `status` is `undone`.
 - 2026-12-11. Design 0.6 adds the M6 external MCP bridge, grant-scoped command dispatch and a shared gate session for external tool results (ADR-0005).
 - 2026-12-10: Contract 2.47. `AgentView.reasons` (#1424, owner-delegated decision): every current reason an agent is not running (Disabled, each switched-off call type, Paused for an unavailable runtime), optional on the wire; `status` stays and is the first of them, or `ok` when the list is empty.
 - 2026-12-10: Contract 2.46. `ProposalKind` gains `correction` (#1441, owner-delegated decision): noter-mcp's `propose_correction` stages one, and Activity and Today list it for the user to decide. The bump also covers the additive M5 asks that shipped without one (C-1..C-11 and C-14 in #1453, `HistoryListArgs.proposal_decisions` in #1470).
