@@ -38,7 +38,9 @@ fn every_command_exports_its_access_level() {
         ("transcript_fix_term", ExternalAccess::Edit),
         ("calls_delete", ExternalAccess::Delete),
         ("archive_rerun", ExternalAccess::Delete),
-        ("people_merge", ExternalAccess::Delete),
+        ("people_merge", ExternalAccess::Never),
+        ("agent_update", ExternalAccess::Never),
+        ("council_set_mode", ExternalAccess::Never),
         ("topics_merge", ExternalAccess::Delete),
     ] {
         assert_eq!(command(name).unwrap().external_access, level, "{name}");
@@ -160,6 +162,9 @@ fn fixed_exclusions_are_never_exposed() {
         external_grant_create
         external_grant_set_level
         external_grant_revoke
+        agent_update
+        council_set_mode
+        people_merge
     ";
     let mut expected = exclusions.split_whitespace().collect::<Vec<_>>();
     expected.sort_unstable();

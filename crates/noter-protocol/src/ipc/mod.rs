@@ -537,7 +537,7 @@ commands! {
     person_get(PersonIdArgs) -> PersonPage [People, Frozen, Main, Read];
     person_create(PersonCreateArgs) -> PersonMutation [People, Frozen, Main | CallScreen, Edit];
     person_update(PersonUpdateArgs) -> PersonMutation [People, Frozen, Main, Edit];
-    people_merge(PeopleMergeArgs) -> PersonMutation [People, Frozen, Main, Delete];
+    people_merge(PeopleMergeArgs) -> PersonMutation [People, Frozen, Main, Never];
     /// Unnames their speakers everywhere and deletes the voice profile.
     person_delete(PersonIdArgs) -> DeleteResult [People, Frozen, Main, Delete];
     voice_profile_create(VoiceProfileArgs) -> VoiceProfileView [People, Frozen, Main, Never];
@@ -548,7 +548,7 @@ commands! {
     agents_get(NoArgs) -> AgentsView [Agents, Frozen, Main | Settings | FirstRun, Read];
     agent_create(AgentCreateArgs) -> AgentMutation [Agents, Frozen, Main, Edit];
     /// Edit an agent, including its runtime choice (PM-58). Takes effect at the next tick.
-    agent_update(AgentUpdateArgs) -> AgentMutation [Agents, Frozen, Main, Edit];
+    agent_update(AgentUpdateArgs) -> AgentMutation [Agents, Frozen, Main, Never];
     agents_reorder(AgentsReorderArgs) -> AgentsView [Agents, Frozen, Main, Edit];
     /// Saves several agents' budget shares, all or nothing: the total after the whole set must
     /// stay within 100 %, so lowering one share can make room for raising another.
@@ -566,7 +566,7 @@ commands! {
     agent_skill_import(AgentIdArgs) -> AgentSkill [Agents, Frozen, Main, Never];
     /// The one-time notice was shown. Idempotent, not undoable; publishes the agent.
     agent_switched_off_ack(AgentCallTypeArgs) -> AgentView [Agents, Frozen, Main, Edit];
-    council_set_mode(CouncilModeArgs) -> AgentsView [Agents, Frozen, Main, Edit];
+    council_set_mode(CouncilModeArgs) -> AgentsView [Agents, Frozen, Main, Never];
     /// The thumbs on an agent's review (Call page, Agent Reviews): a toggle, `null` clears. It
     /// counts in the agent's useful share with its card ratings. Not undoable.
     role_review_rate(RoleReviewRateArgs) -> RoleReview [Agents, Frozen, Main, Edit];
