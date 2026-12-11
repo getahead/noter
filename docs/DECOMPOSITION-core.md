@@ -1594,7 +1594,7 @@ This decomposition breaks `docs/DESIGN-core.md` (v0.4) into backend features: th
 
 ### 2.29 Maintenance jobs, retention and recovery - LOW
 
-- [ ] `p6` - **ID**: `cpt-noter-feature-core-maintenance`
+- [x] `p6` - **ID**: `cpt-noter-feature-core-maintenance`
 
 - **Milestone**: M5 · **Lane**: core · **Status**: NOT_STARTED. FEATURE spec: [features/core/core-maintenance.md](features/core/core-maintenance.md)
 
@@ -1617,7 +1617,7 @@ This decomposition breaks `docs/DESIGN-core.md` (v0.4) into backend features: th
 
 - **Design Principles Covered**:
 
-  - [ ] `p6` - `cpt-noter-principle-core-single-writer`
+  - [x] `p6` - `cpt-noter-principle-core-single-writer`
 
 - **Design Constraints Covered**:
 
@@ -1628,8 +1628,8 @@ This decomposition breaks `docs/DESIGN-core.md` (v0.4) into backend features: th
 
 - **Design Components**:
 
-  - [ ] `p6` - `cpt-noter-component-core-jobs`
-  - [ ] `p6` - `cpt-noter-component-core-storage`
+  - [x] `p6` - `cpt-noter-component-core-jobs`
+  - [x] `p6` - `cpt-noter-component-core-storage`
 
 - **API**:
   - Commands (frozen unless noted in DESIGN-core 3.3): `jobs_list`, `job_run_now`, `job_cancel`, `job_update`
@@ -1678,7 +1678,7 @@ This decomposition breaks `docs/DESIGN-core.md` (v0.4) into backend features: th
 
 - **Design Components**:
 
-  - [ ] `p6` - `cpt-noter-component-core-jobs`
+  - [x] `p6` - `cpt-noter-component-core-jobs`
   - [ ] `p6` - `cpt-noter-component-core-changelog`
 
 - **API**:

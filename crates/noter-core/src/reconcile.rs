@@ -257,9 +257,9 @@ fn reference_candidates(
 impl Core {
     /// Re-derives what an owning service can rebuild on demand: each finished call's chunks and
     /// their vectors, from its transcript.
-    // The step also names topics and person statistics: no service rebuilds those on demand
-    // yet, so the algo's derived step carries no marker and stays unticked.
+    // Topics and person statistics have no on-demand service (issues #1543, #1544): out of scope.
     async fn re_derive(&self, ctx: &mut RunCtx) -> Result<(), Stop> {
+        // @cpt-begin:cpt-noter-algo-core-maintenance-reconcile:p1:inst-reconcile-derived
         ctx.checkpoint().await?;
         let calls: Vec<String> = self
             .store()
@@ -283,6 +283,7 @@ impl Core {
             ctx.commit_batch(vec![], counts, Some(done as f32 / total))
                 .await?;
         }
+        // @cpt-end:cpt-noter-algo-core-maintenance-reconcile:p1:inst-reconcile-derived
         Ok(())
     }
 

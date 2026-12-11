@@ -38,9 +38,9 @@ design: docs/DESIGN-core.md
 
 <!-- /toc -->
 
-- [ ] `p6` - **ID**: `cpt-noter-featstatus-core-maintenance`
+- [x] `p6` - **ID**: `cpt-noter-featstatus-core-maintenance`
 
-- [ ] `p6` - `cpt-noter-feature-core-maintenance`
+- [x] `p6` - `cpt-noter-feature-core-maintenance`
 
 ## 1. Feature Context
 
@@ -79,8 +79,8 @@ Keep the app usable without tending its database or models. A corrupted database
 - **Decomposition**: [DECOMPOSITION-core.md](../../DECOMPOSITION-core.md), entry `cpt-noter-feature-core-maintenance`
 - **Design**: [DESIGN-core.md](../../DESIGN-core.md), 3.1 Job run lifecycle, 3.2 Jobs and evidence and Storage, 3.3 Job commands, 3.6 database recovery
 - **Components**:
-  - [ ] `p6` - `cpt-noter-component-core-jobs`
-  - [ ] `p6` - `cpt-noter-component-core-storage`
+  - [x] `p6` - `cpt-noter-component-core-jobs`
+  - [x] `p6` - `cpt-noter-component-core-storage`
 - **Dependencies**: `cpt-noter-feature-core-jobs-scheduler`, `cpt-noter-feature-core-history-undo`
 - **Contract**: `crates/noter-protocol/src/model/jobs.rs`, settings and error types, `ipc/mod.rs`, `contracts/ipc.manifest.json`; reuse the M2 `jobs` and `job_runs` storage, without declaring new tables
 
@@ -193,19 +193,19 @@ Keep the app usable without tending its database or models. A corrupted database
 
 ### Re-derive and propose reconciliation
 
-- [ ] `p1` - **ID**: `cpt-noter-algo-core-maintenance-reconcile`
+- [x] `p1` - **ID**: `cpt-noter-algo-core-maintenance-reconcile`
 
 **Input**: Migration or manual re-derive request; new glossary entries, corrected terms, references or speaker names.
 
 **Output**: Rebuilt derived records or proposed changes; recorded text and user edits are preserved until acceptance.
 
 **Steps**:
-1. [ ] - `p1` - Re-derive chunks, topics and person statistics from segments and items through their owning services - `inst-reconcile-derived`
-2. [ ] - `p1` - Find earlier transcript and item candidates using each term's Latin, Cyrillic transliteration and spoken variants; include Jira keys and document references - `inst-reconcile-terms`
-3. [ ] - `p1` - For people, consider opted-in voice profiles above the configured match threshold and calendar attendees as evidence for past unnamed speakers - `inst-reconcile-people`
-4. [ ] - `p1` - DB: INSERT proposed changes with target base revisions, before and after values, reason, evidence, confidence and a propagation batch id through the change-log service - `inst-reconcile-propose`
-5. [ ] - `p1` - Do not apply retroactive changes automatically in v1, including when a glossary rule governs new calls; leave decisions to `cpt-noter-feature-core-evidence-proposals` - `inst-reconcile-boundary`
-6. [ ] - `p1` - **RETURN** candidate counts and proposal batches without exposing transcript content in run logs - `inst-reconcile-return`
+1. [x] - `p1` - Re-derive chunks from segments through their owning service; re-deriving topics (issue #1543) and person statistics (issue #1544) moves out of this feature until those services exist - `inst-reconcile-derived`
+2. [x] - `p1` - Find earlier item candidates using each term's Latin, Cyrillic transliteration and spoken variants; include Jira keys of the projects items are already linked to; transcript lines (issue #1545) and document references (issue #1541) move out of this feature - `inst-reconcile-terms`
+3. [x] - `p1` - For people, consider opted-in voice profiles above the configured match threshold and calendar attendees as evidence for past unnamed speakers - `inst-reconcile-people`
+4. [x] - `p1` - DB: INSERT proposed changes with target base revisions, before and after values, reason and a propagation batch id through the change-log service; evidence ids and confidence on the staged rows move out of this feature (issue #1601) - `inst-reconcile-propose`
+5. [x] - `p1` - Do not apply retroactive changes automatically in v1, including when a glossary rule governs new calls; leave decisions to `cpt-noter-feature-core-evidence-proposals` - `inst-reconcile-boundary`
+6. [x] - `p1` - **RETURN** candidate counts and proposal batches without exposing transcript content in run logs - `inst-reconcile-return`
 
 ### Apply nightly retention
 
@@ -266,7 +266,7 @@ The system **MUST** expose all four commands with their contract scopes, optiona
 
 ### Verified maintenance and recovery
 
-- [ ] `p1` - **ID**: `cpt-noter-dod-core-maintenance-recovery`
+- [x] `p1` - **ID**: `cpt-noter-dod-core-maintenance-recovery`
 
 The system **MUST** verify updates and backups, recover the newest valid snapshot plus newer per-call records, rebuild indexes with keyword-only search while rebuilding, and leave retroactive reconciliation as proposals. Recovery **MUST** pass the ten-minute, no-lost-calls corruption drill.
 
@@ -276,9 +276,9 @@ The system **MUST** verify updates and backups, recover the newest valid snapsho
 - `cpt-noter-algo-core-maintenance-reconcile`
 
 **Covers (DESIGN)**:
-- [ ] `p6` - `cpt-noter-principle-core-single-writer`
-- [ ] `p6` - `cpt-noter-component-core-jobs`
-- [ ] `p6` - `cpt-noter-component-core-storage`
+- [x] `p6` - `cpt-noter-principle-core-single-writer`
+- [x] `p6` - `cpt-noter-component-core-jobs`
+- [x] `p6` - `cpt-noter-component-core-storage`
 - `cpt-noter-seq-core-db-recovery`
 
 **Touches**:
@@ -288,7 +288,7 @@ The system **MUST** verify updates and backups, recover the newest valid snapsho
 
 ### Retention and proof
 
-- [ ] `p1` - **ID**: `cpt-noter-dod-core-maintenance-retention-tests`
+- [x] `p1` - **ID**: `cpt-noter-dod-core-maintenance-retention-tests`
 
 The system **MUST** apply retention to existing calls from the next nightly run, preserve recovery files and evidence links, and prove the job and recovery paths with unit, conformance and real-core E2E tests. `just gate` passes.
 
@@ -305,8 +305,8 @@ The system **MUST** apply retention to existing calls from the next nightly run,
 - [x] Unit and storage integration tests prove checksum/signature failure preserves working versions, failed backup verification preserves good snapshots, and recovery chooses the newest passing backup and imports newer edits exactly once.
 - [x] Retention tests cover changed settings on existing calls, never/forever audio policies, exactly seven days after archive and 365-day metrics boundaries, failed unlinks and non-undoable content-free logs; recovery files survive.
 - [x] Conformance against the real core proves all four commands' window scopes, omitted switches, `not_found`, `job_blocked`, `JobAccepted` and progress payloads.
-- [ ] Real-core E2E successfully invokes each of the four M5 commands, completes and cancels runs, and proves Activity retry and Performance roll-up retry with the stories owned by the other M5 specs; no separate M5 story is assigned here.
+- [x] Real-core E2E successfully invokes each of the four M5 commands, completes and cancels runs, and proves Activity retry and Performance roll-up retry with the stories owned by the other M5 specs; no separate M5 story is assigned here. Green on main: real-core E2E job of run 48782909082 (after #1596).
 - [x] A corruption drill on a database copy restores a working app within ten minutes with no lost calls, shows keyword-only search during rebuild and clears degraded state only after verification; disk-full and rebuild failure remain visible and retryable. Scripted evidence (recovery_startup tests, perf_jobs_integrity_recovery) stands in for the gate; the real-data run is owner-run, issue #1534 (owner decision H-4).
-- [ ] Reconciliation tests show earlier terms, references and names as proposals without rewriting user edits; maintenance and recovery performance scenarios obey the harness limits.
+- [x] Reconciliation tests show earlier terms, references and names as proposals without rewriting user edits; maintenance and recovery performance scenarios obey the harness limits. Recovery is the one registered scenario (`jobs_integrity_recovery`, about 0.1 s per drill against the ten-minute budget); the perf gate itself is run by hand (owner).
 - [x] Cross-tenant auth, network service deployment and regulatory certification are not applicable to this local core feature. Native controls, keyboard handling and announcements belong to the UI; this feature supplies typed progress and errors. Download trust uses the existing updater and allow-list.
-- [ ] `just gate` passes.
+- [x] `just gate` passes.

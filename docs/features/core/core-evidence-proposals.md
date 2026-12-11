@@ -81,7 +81,7 @@ Let the user review the night's changes in one list and reverse a wrong correcti
 - **Decomposition**: [DECOMPOSITION-core.md](../../DECOMPOSITION-core.md), entry `cpt-noter-feature-core-evidence-proposals`
 - **Design**: [DESIGN-core.md](../../DESIGN-core.md), 3.1 Item status × review, 3.2 Jobs and Change log, 3.3 History commands, 3.5 Evidence tools, 3.6 Close an item on evidence; [DESIGN.md](../../DESIGN.md), Activity and its two stories
 - **Components**:
-  - [ ] `p6` - `cpt-noter-component-core-jobs`
+  - [x] `p6` - `cpt-noter-component-core-jobs`
   - [ ] `p6` - `cpt-noter-component-core-changelog`
 - **Data**: `cpt-noter-dbtable-evidence`; proposals reuse `changes` and job runs rather than a new proposals table
 - **Dependencies**: `cpt-noter-feature-core-maintenance`, `cpt-noter-feature-core-items-today`, `cpt-noter-feature-core-llm-gate`
@@ -257,7 +257,7 @@ A stale acceptance stays proposed and returns conflict. Rejection decisions are 
 
 ### Evidence closure and proposals
 
-- [ ] `p1` - **ID**: `cpt-noter-dod-core-evidence-proposals-evidence`
+- [x] `p1` - **ID**: `cpt-noter-dod-core-evidence-proposals-evidence`
 
 The system **MUST** use audited tool lookups and local speech judgements, apply only the linked completion rule to accepted work, and keep every weaker match as a proposal. Every automatic closure has an evidence row with `closed_item` set and an undoable applied change.
 
@@ -266,7 +266,7 @@ The system **MUST** use audited tool lookups and local speech judgements, apply 
 - `cpt-noter-algo-core-evidence-proposals-close`
 
 **Covers (DESIGN)**:
-- [ ] `p6` - `cpt-noter-component-core-jobs`
+- [x] `p6` - `cpt-noter-component-core-jobs`
 - `cpt-noter-seq-core-evidence-close`
 - `cpt-noter-dbtable-evidence`
 

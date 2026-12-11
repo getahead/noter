@@ -16,6 +16,7 @@ const DAY_MS: i64 = 86_400_000;
 /// The live copy of a transcript stays this long after its archive pass succeeded.
 const LIVE_COPY_DAYS: i64 = 7;
 
+// @cpt-dod:cpt-noter-dod-core-maintenance-retention-tests:p1
 struct RetentionJob(Weak<Core>);
 
 #[derive(Default)]
