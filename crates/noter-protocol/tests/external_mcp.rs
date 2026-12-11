@@ -32,12 +32,16 @@ fn every_command_exports_its_access_level() {
         ("proposals_list", ExternalAccess::Read),
         ("transcript_span", ExternalAccess::Read),
         ("item_edit", ExternalAccess::Edit),
+        ("role_review_rate", ExternalAccess::Edit),
+        ("agent_switched_off_ack", ExternalAccess::Edit),
+        ("agent_skill_reset", ExternalAccess::Edit),
+        ("agent_skill_save", ExternalAccess::Edit),
         ("transcript_rename_speaker", ExternalAccess::Edit),
         ("transcript_name_speakers", ExternalAccess::Edit),
         ("transcript_split_segment", ExternalAccess::Edit),
         ("transcript_fix_term", ExternalAccess::Edit),
         ("calls_delete", ExternalAccess::Delete),
-        ("archive_rerun", ExternalAccess::Delete),
+        ("archive_rerun", ExternalAccess::Never),
         ("people_merge", ExternalAccess::Never),
         ("agent_update", ExternalAccess::Never),
         ("council_set_mode", ExternalAccess::Never),
@@ -165,14 +169,11 @@ fn fixed_exclusions_are_never_exposed() {
         agent_update
         council_set_mode
         people_merge
+        archive_rerun
         agent_create
         agents_reorder
         agents_set_shares
         agent_remove
-        agent_skill_save
-        agent_skill_reset
-        agent_switched_off_ack
-        role_review_rate
         call_update
         person_delete
         repo_remove

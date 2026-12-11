@@ -465,7 +465,7 @@ commands! {
     // ── Outputs and sharing ───────────────────────────────────────────────
     outputs_get(CallIdArgs) -> CallOutputs [OutputsAndSharing, Frozen, Main, Read];
     /// Replace an installed archive after reprocessing retained audio and reconciling edits.
-    archive_rerun(ArchiveRerunArgs) -> JobAccepted [OutputsAndSharing, Frozen, Main, Delete];
+    archive_rerun(ArchiveRerunArgs) -> JobAccepted [OutputsAndSharing, Frozen, Main, Never];
     output_edit(OutputEditArgs) -> OutputMutation [OutputsAndSharing, Frozen, Main, Edit];
     /// Regenerate sections with another runtime, model or skill; edits are kept and diffed.
     outputs_regenerate(RegenerateArgs) -> JobAccepted [OutputsAndSharing, Frozen, Main, Never];
@@ -556,8 +556,8 @@ commands! {
     /// Only added agents; built-in ones can be disabled, not removed.
     agent_remove(AgentIdArgs) -> DeleteResult [Agents, Frozen, Main, Never];
     agent_skill_get(AgentIdArgs) -> AgentSkill [Agents, Frozen, Main, Read];
-    agent_skill_save(AgentSkillSaveArgs) -> AgentSkill [Agents, Frozen, Main, Never];
-    agent_skill_reset(AgentIdArgs) -> AgentSkill [Agents, Frozen, Main, Never];
+    agent_skill_save(AgentSkillSaveArgs) -> AgentSkill [Agents, Frozen, Main, Edit];
+    agent_skill_reset(AgentIdArgs) -> AgentSkill [Agents, Frozen, Main, Edit];
     /// Newest first; the diff against built-in uses the newest `built_in` version.
     agent_skill_versions(AgentIdArgs) -> AgentSkillVersions [Agents, Frozen, Main, Read];
     agent_skill_version_get(AgentSkillVersionArgs) -> AgentSkillVersionBody [Agents, Frozen, Main, Read];
@@ -565,11 +565,11 @@ commands! {
     /// closing the panel is `cancelled`.
     agent_skill_import(AgentIdArgs) -> AgentSkill [Agents, Frozen, Main, Never];
     /// The one-time notice was shown. Idempotent, not undoable; publishes the agent.
-    agent_switched_off_ack(AgentCallTypeArgs) -> AgentView [Agents, Frozen, Main, Never];
+    agent_switched_off_ack(AgentCallTypeArgs) -> AgentView [Agents, Frozen, Main, Edit];
     council_set_mode(CouncilModeArgs) -> AgentsView [Agents, Frozen, Main, Never];
     /// The thumbs on an agent's review (Call page, Agent Reviews): a toggle, `null` clears. It
     /// counts in the agent's useful share with its card ratings. Not undoable.
-    role_review_rate(RoleReviewRateArgs) -> RoleReview [Agents, Frozen, Main, Never];
+    role_review_rate(RoleReviewRateArgs) -> RoleReview [Agents, Frozen, Main, Edit];
 
     // ── Settings and credentials ──────────────────────────────────────────
     settings_get(NoArgs) -> Settings [SettingsAndCredentials, Frozen, Main | Settings | FirstRun, Read];
