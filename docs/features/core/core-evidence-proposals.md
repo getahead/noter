@@ -317,9 +317,9 @@ The system **MUST** expose proposal and evidence batches through existing histor
 
 ## 6. Acceptance Criteria
 
-- [ ] Unit tests cover linked Jira Done and default-branch merged PRs strictly newer than item creation; older, equal-time, unlinked, commit-only, keyword and speech matches never auto-close. Suggested items remain suggested and rejected items never return. Open: speech matches wait on #1587.
+- [x] Unit tests cover linked Jira Done and default-branch merged PRs strictly newer than item creation; older, equal-time, unlinked, commit-only, keyword and speech matches never auto-close. Suggested items remain suggested and rejected items never return.
 - [x] Storage integration tests prove evidence, item closure and applied change commit together, retries do not duplicate closures/proposals, and a target edited during collection is not overwritten.
-- [ ] Egress tests prove lookup audit rows precede subprocess requests, missing or signed-out tools do not guess, tracker failure records `tracker_unreachable`, and later-call judgement stays local with a resolvable span. Open: the later-call judgement waits on #1587.
+- [x] Egress tests prove lookup audit rows precede subprocess requests, missing or signed-out tools do not guess, tracker failure records `tracker_unreachable`, and later-call judgement stays local with a resolvable span (also E2E, `m5-evidence-speech.spec.ts`).
 - [x] Unit tests cover all-or-nothing propagation, stale `rev`, missing targets, Reject/Dismiss, term-only validation, atomic rule-plus-acceptance and future propose-only reconciliation.
 - [ ] Conformance against the real core covers all four commands' main-only scopes, paging, kind and actor filters, typed errors, result payloads and increasing `proposals:counts.version` consistent with app snapshots.
 - [x] E2E against the real core, story `cpt-noter-seq-activity-review-proposals`: expand and accept a term batch, reject a proposal, save Always for This Term, handle stale acceptance, show empty Waiting, and retry a failed evidence run until its warning clears.

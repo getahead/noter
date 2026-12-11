@@ -72,6 +72,12 @@ export const HARNESS_CONTROLS = {
   cardKey: "harness.card_key",
   /** `{ skill, output, after_ms?, cost_usd? }` → the scripted runtime's answer to the next run of that skill. */
   llmNext: "harness.llm_next",
+  /** `{ verdicts: [{ judgement, confidence?, reason?, evidence_segment_ids }] }` → the next runs of the local model's `reconcile` answer these, one each (every verdict cites a packet id). */
+  speechVerdicts: "harness.speech_verdicts",
+  /** `{ segment_ids, reason?, confidence? }` → the next local `reconcile` run says yes and cites these segments. */
+  speechSpans: "harness.speech_spans",
+  /** `{}` → the next local `reconcile` run is refused (the model is unavailable). */
+  speechRefuse: "harness.speech_refuse",
   /** `{ ms }` → the core's clock moves on (timers such as card expiry and timed mutes fire). */
   advanceClock: "harness.advance_clock",
   /** `{}` → the copilot starts an unsolicited tick on the live call now. */
@@ -86,6 +92,12 @@ export interface EventLog<E extends EventName> {
   readonly all: EventPayloads[E][];
   latest(): EventPayloads[E] | undefined;
 }
+
+/** What the local model answers to its next run of the speech judgement (the double of `harness.speech_*`). */
+export type SpeechAnswer =
+  | { refuse: true }
+  | { segment_ids: string[]; reason?: string }
+  | { judgement: "yes" | "no" | "unsure"; confidence?: number; reason?: string; evidence_segment_ids: string[] };
 
 export interface Scenario {
   /** Apply a named database fixture on the real core. Fake scenarios use change() instead. */
@@ -131,6 +143,10 @@ export interface Scenario {
   copilotTick(): Promise<boolean>;
   /** The local model runtime is gone from this Mac (real core: the scripted ollama tool is uninstalled); false on the fake. */
   localModelGone(): Promise<boolean>;
+  /** The local model's next speech judgements answer `answers`, in order; false on the fake, which has no model. */
+  speechJudge(answers: SpeechAnswer[]): Promise<boolean>;
+  /** What the local model was shown in its speech judgements (the released packets, in order); null on the fake. */
+  speechPackets(): Promise<{ skill: string; items: { id: string; text: string }[] }[] | null>;
   dispose(): Promise<void>;
 }
 
@@ -188,6 +204,8 @@ abstract class BaseScenario implements Scenario {
   abstract advanceClock(ms: number): Promise<boolean>;
   abstract copilotTick(): Promise<boolean>;
   abstract localModelGone(): Promise<boolean>;
+  abstract speechJudge(answers: SpeechAnswer[]): Promise<boolean>;
+  abstract speechPackets(): Promise<{ skill: string; items: { id: string; text: string }[] }[] | null>;
   protected abstract close(): Promise<void>;
 
   core(window: WindowLabel): Core {
@@ -322,6 +340,14 @@ class FakeScenario extends BaseScenario {
     return false;
   }
 
+  async speechJudge(): Promise<boolean> {
+    return false;
+  }
+
+  async speechPackets(): Promise<null> {
+    return null;
+  }
+
   protected async close(): Promise<void> {
     this.all.forEach((f) => f.dispose());
   }
@@ -451,6 +477,22 @@ class StdioScenario extends BaseScenario {
     await this.ready;
     await this.control(HARNESS_CONTROLS.accountCli, { tool: "ollama", installed: false });
     return true;
+  }
+
+  async speechJudge(answers: SpeechAnswer[]): Promise<boolean> {
+    await this.ready;
+    for (const a of answers) {
+      if ("refuse" in a) await this.control(HARNESS_CONTROLS.speechRefuse, {});
+      else if ("segment_ids" in a) await this.control(HARNESS_CONTROLS.speechSpans, a);
+      else await this.control(HARNESS_CONTROLS.speechVerdicts, { verdicts: [a] });
+    }
+    return true;
+  }
+
+  async speechPackets(): Promise<{ skill: string; items: { id: string; text: string }[] }[]> {
+    await this.ready;
+    const world = (await this.control(HARNESS_CONTROLS.worldGet, {})) as { speech: { packets: { skill: string; items: { id: string; text: string }[] }[] } };
+    return world.speech.packets;
   }
 
   protected async close(): Promise<void> {
