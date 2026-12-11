@@ -10,10 +10,14 @@ use std::pin::Pin;
 use std::sync::{Arc, Weak};
 
 use noter_jobs::{BoxFuture, JobHandler, RunCtx, Stop};
+use noter_llm::{
+    Failure, Packet, PacketContext, PacketItem, RunRequest, Skill, SourceClass, TaskKind,
+};
 use noter_protocol::model::*;
+use noter_protocol::skills::{Judgement, ReconcileJudgementOutput};
 use noter_protocol::*;
 
-use crate::evidence::{CloseOutcome, Completion, Fact, RunMeta};
+use crate::evidence::{span_ref, CloseOutcome, Completion, Fact, RunMeta, Utterance};
 use crate::{lock, Core};
 
 pub type ToolFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -111,6 +115,108 @@ impl Core {
     }
 
     // @cpt-dod:cpt-noter-dod-core-evidence-proposals-evidence:p1
+    /// What the owner said about each open item in later calls on its topic, judged by the local
+    /// model: a yes that cites one of those lines becomes a fact, which can only be proposed.
+    /// Returns the proposals so far and the items the model could not judge.
+    // shortcut: an item that already has call evidence is not judged again, so a newer call on the
+    // topic is not heard until that evidence is decided; judge again when evidence can be superseded.
+    async fn collect_speech(
+        &self,
+        ctx: &mut RunCtx,
+        run: &RunMeta,
+        mut proposed: u32,
+    ) -> Result<(u32, u32), Stop> {
+        // @cpt-begin:cpt-noter-algo-core-evidence-proposals-collect:p1:inst-collect-speech
+        let items: Vec<(String, u32, String)> = self
+            .store()
+            .read(|c| {
+                c.prepare(
+                    "SELECT id, rev, text FROM items i
+                     WHERE status IN ('open', 'handed_off') AND review_state IN ('accepted', 'suggested')
+                       AND topic_id IS NOT NULL AND owner_person_id IS NOT NULL
+                       AND NOT EXISTS (SELECT 1 FROM evidence e WHERE e.item_id = i.id AND e.source = 'call')
+                     ORDER BY id",
+                )?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect()
+            })
+            .map_err(Stop::Failed)?;
+        let mut skipped = 0u32;
+        for (id, rev, text) in items {
+            ctx.checkpoint().await?;
+            let said = self.later_owner_speech(&id).map_err(Stop::Failed)?;
+            if said.is_empty() {
+                continue;
+            }
+            match self.judge_speech(&id, &text, &said).await {
+                Ok(Some(fact)) => match self.close_on_evidence(&id, Rev(rev), fact, run.clone()) {
+                    Ok(CloseOutcome::Proposed { .. }) => proposed += 1,
+                    Ok(_) => {}
+                    Err(e) => return Err(Stop::Failed(e)),
+                },
+                Ok(None) => {}
+                Err(Failure::Cancelled) => return Err(Stop::Cancelled),
+                // The local model is missing, refused or answered nothing usable: no evidence.
+                Err(_) => skipped += 1,
+            }
+        }
+        // @cpt-end:cpt-noter-algo-core-evidence-proposals-collect:p1:inst-collect-speech
+        Ok((proposed, skipped))
+    }
+
+    /// One local-model run on the item and the owner's lines (never a cloud runtime, even for a
+    /// call that is not sensitive): the fact of the first line the model cites, when it says yes.
+    async fn judge_speech(
+        &self,
+        item_id: &str,
+        text: &str,
+        said: &[Utterance],
+    ) -> Result<Option<Fact>, Failure> {
+        let mut calls: Vec<CallId> = said.iter().map(|u| u.call_id.clone()).collect();
+        calls.dedup();
+        let rx = self.run_privacy(calls.clone()).map_err(Failure::Storage)?;
+        let mut items = vec![PacketItem {
+            id: item_id.to_string(),
+            source: SourceClass::Normal,
+            text: format!("Action item: {text}"),
+        }];
+        items.extend(said.iter().map(|u| PacketItem {
+            id: u.segment_id.clone(),
+            source: SourceClass::Normal,
+            text: u.text.clone(),
+        }));
+        let packet = Packet {
+            what: AuditWhat::TranscriptDelta,
+            items,
+            people: vec![],
+            context: PacketContext::default(),
+        };
+        let mut req = RunRequest::new(Skill::Reconcile, "1", packet, TaskKind::PostCall, rx);
+        req.settings.configured = Some(RuntimeChoice::Local);
+        req.settings.local_only = true;
+        req.call_id = calls.first().cloned();
+        self.llm().refresh().await;
+        let done = self.llm().run_once(req).await?;
+        let out: ReconcileJudgementOutput = serde_json::from_value(done.output)
+            .map_err(|_| Failure::Invalid { reason: "schema" })?;
+        if out.judgement != Judgement::Yes {
+            return Ok(None);
+        }
+        let line = out
+            .evidence_segment_ids
+            .iter()
+            .find_map(|id| said.iter().find(|u| u.segment_id == id.as_str()));
+        Ok(line.map(|line| Fact {
+            source: EvidenceSource::Call,
+            reference: span_ref(line),
+            summary: format!("“{}”", line.text),
+            dated_at: line.at,
+            confidence: ConfidenceLevel::Low,
+            completion: Completion::Speech,
+            key: None,
+        }))
+    }
+
     // @cpt-algo:cpt-noter-algo-core-evidence-proposals-collect:p1
     async fn collect_evidence(&self, ctx: &mut RunCtx) -> Result<(), Stop> {
         // @cpt-begin:cpt-noter-algo-core-evidence-proposals-collect:p1:inst-collect-tools
@@ -224,6 +330,19 @@ impl Core {
             .await?;
         }
         // @cpt-end:cpt-noter-algo-core-evidence-proposals-collect:p1:inst-collect-loop
+        if settings.later_calls {
+            let (proposed, skipped) = self.collect_speech(ctx, &run, proposed).await?;
+            ctx.commit_batch(
+                vec![],
+                vec![
+                    count("closed", closed),
+                    count("proposed", proposed),
+                    count("speech_skipped", skipped),
+                ],
+                Some(1.0),
+            )
+            .await?;
+        }
         // @cpt-begin:cpt-noter-algo-core-evidence-proposals-collect:p1:inst-collect-return
         Ok(())
         // @cpt-end:cpt-noter-algo-core-evidence-proposals-collect:p1:inst-collect-return
