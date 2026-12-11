@@ -412,7 +412,21 @@ impl Store {
         entity_type: &'static str,
         table: &'static str,
         ids: Vec<String>,
+        meta: ChangeMeta,
+    ) -> Result<Vec<(String, ChangeId)>, CoreError> {
+        self.delete_checked(entity_type, table, ids, meta, |_, _| Ok(()), |_, _| Ok(()))
+    }
+
+    pub fn delete_checked(
+        &self,
+        entity_type: &'static str,
+        table: &'static str,
+        ids: Vec<String>,
         mut meta: ChangeMeta,
+        check: impl FnOnce(&Transaction<'_>, &[String]) -> Result<(), CoreError> + Send + 'static,
+        record: impl FnOnce(&Transaction<'_>, &[(String, ChangeId)]) -> Result<(), CoreError>
+            + Send
+            + 'static,
     ) -> Result<Vec<(String, ChangeId)>, CoreError> {
         if !ident(table) {
             return Err(internal(format!("invalid delete from {table:?}")));
@@ -424,6 +438,7 @@ impl Store {
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(internal)?;
             // @cpt-end:cpt-noter-algo-core-storage-delete:p1:inst-begin
+            check(&tx, &ids)?;
             let mut deleted = Vec::new();
             // @cpt-begin:cpt-noter-algo-core-storage-delete:p1:inst-for-id
             for id in ids {
@@ -449,6 +464,7 @@ impl Store {
                 // @cpt-end:cpt-noter-algo-core-storage-delete:p1:inst-if-deleted
             }
             // @cpt-end:cpt-noter-algo-core-storage-delete:p1:inst-for-id
+            record(&tx, &deleted)?;
             // @cpt-begin:cpt-noter-algo-core-storage-delete:p1:inst-commit
             tx.commit().map_err(internal)?;
             // @cpt-end:cpt-noter-algo-core-storage-delete:p1:inst-commit

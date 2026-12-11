@@ -64,6 +64,12 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "external MCP grants",
         sql: include_str!("../migrations/0007_external_mcp_grants.sql"),
     },
+    Migration {
+        owner: "noter-db",
+        version: 8,
+        name: "external release audit and delete evidence",
+        sql: include_str!("../migrations/0008_external_mcp_release.sql"),
+    },
 ];
 
 const HISTORY: &str = "CREATE TABLE IF NOT EXISTS schema_migrations (

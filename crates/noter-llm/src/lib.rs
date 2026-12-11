@@ -36,6 +36,7 @@ pub use account_cli::{
 pub use adapters::cli::{CliAccounts, CliConfig};
 pub use adapters::ollama::OllamaConfig;
 pub use adapters::scripted::{Received, Scripted};
+pub use gate::external::{ExternalAudit, ExternalGate, ExternalRedactor, RedactedSpan};
 pub use gate::{audit_lookup, Adapters};
 pub use mcp_client::{Audit, Call, Contents, McpClient, McpClientError, Resource, Resources};
 pub use runtime::{

@@ -20,6 +20,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 mod external;
+pub(crate) mod external_policy;
+mod external_views;
 #[path = "mcp_tools.rs"]
 mod tools;
 
@@ -213,6 +215,19 @@ fn new_token() -> Result<String, CoreError> {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(internal)?;
     Ok(noter_db::hex(&bytes))
+}
+
+trait ReleaseTarget<'a, Payload> {
+    type Output;
+    fn release(self, core: &'a Core, payload: Payload) -> Self::Output;
+}
+
+impl ReleaseTarget<'_, Value> for &Trusted {
+    type Output = Result<Value, Rpc>;
+
+    fn release(self, core: &Core, payload: Value) -> Self::Output {
+        core.release_run(self, payload)
+    }
 }
 
 impl Core {
@@ -550,8 +565,15 @@ impl Core {
         // @cpt-end:cpt-noter-flow-core-mcp-read:p1:inst-read-gate
     }
 
+    fn release<'a, Target, Payload>(&'a self, target: Target, payload: Payload) -> Target::Output
+    where
+        Target: ReleaseTarget<'a, Payload>,
+    {
+        target.release(self, payload)
+    }
+
     // @cpt-algo:cpt-noter-algo-core-mcp-release-result:p1
-    fn release(&self, t: &Trusted, value: Value) -> Result<Value, Rpc> {
+    fn release_run(&self, t: &Trusted, value: Value) -> Result<Value, Rpc> {
         // @cpt-begin:cpt-noter-algo-core-mcp-release-result:p1:inst-release-secrets
         // No tool assembles these, and none may: a field that names one is a bug, not a result.
         if holds_secret(&value) {
@@ -1429,7 +1451,8 @@ fn respond(id: u64, result: Result<Value, Rpc>) -> CoreSocketResponse {
 }
 
 async fn connection(core: Weak<Core>, stream: UnixStream) {
-    let (read, mut write) = stream.into_split();
+    let (read, write) = stream.into_split();
+    let mut write = Arc::new(write);
     let mut read = BufReader::new(read);
     let mut bound: Option<Trusted> = None;
     let mut external_bound: Option<external::ExternalSession> = None;
@@ -1453,6 +1476,7 @@ async fn connection(core: Weak<Core>, stream: UnixStream) {
             () = ended => return,
             n = got => if !matches!(n, Ok(n) if n > 0 && n as u64 <= MAX_FRAME) { return },
         }
+        let received = std::time::Instant::now();
         let Some(core) = core.upgrade() else { return };
         let route = external::SocketRoute::parse(&line);
         let external_method = route.as_ref().is_some_and(external::SocketRoute::external);
@@ -1474,7 +1498,14 @@ async fn connection(core: Weak<Core>, stream: UnixStream) {
             } else if mixed {
                 respond(id, Err(external::AUTH_FAILED))
             } else {
-                core.answer_external(&line, id, &mut external_bound).await
+                match core
+                    .answer_external(&line, id, &mut external_bound, write.clone(), received)
+                    .await
+                {
+                    external::Delivery::Reply(reply) => reply,
+                    external::Delivery::Sent => continue,
+                    external::Delivery::Close => return,
+                }
             }
         } else {
             core.answer(&line, &mut bound).await
@@ -1483,13 +1514,31 @@ async fn connection(core: Weak<Core>, stream: UnixStream) {
         bytes.push(b'\n');
         let written = if let Some(session) = external_bound.as_mut() {
             // @cpt-begin:cpt-noter-flow-core-external-mcp-revoke:p1:inst-revoke-refuse
+            let deadline = received + std::time::Duration::from_secs(10);
+            if std::time::Instant::now() >= deadline {
+                // A queued release can still hold this socket Arc. It can no longer hand
+                // off payload bytes, and the deadline error is small enough to try once.
+                let _ = write.try_write(&bytes);
+                return;
+            }
+            let Some(write) = Arc::get_mut(&mut write) else {
+                return;
+            };
             tokio::select! {
                 biased;
                 _ = session.revoked.changed() => return,
-                result = write.write_all(&bytes) => result,
+                result = tokio::time::timeout_at(deadline.into(), write.write_all(&bytes)) => {
+                    match result {
+                        Ok(result) => result,
+                        Err(_) => return,
+                    }
+                },
             }
             // @cpt-end:cpt-noter-flow-core-external-mcp-revoke:p1:inst-revoke-refuse
         } else {
+            let Some(write) = Arc::get_mut(&mut write) else {
+                return;
+            };
             write.write_all(&bytes).await
         };
         if written.is_err() {

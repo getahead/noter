@@ -498,6 +498,12 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "evidence",
         sql: include_str!("../migrations/0023_evidence.sql"),
     },
+    Migration {
+        owner: "noter-core",
+        version: 24,
+        name: "segment revisions for external views",
+        sql: include_str!("../migrations/0024_external_segment_revision.sql"),
+    },
 ];
 
 impl Core {
@@ -959,8 +965,22 @@ impl Core {
             Caller::Native { surface } => Some(surface),
             Caller::Window { .. } | Caller::External { .. } => None,
         };
+        let actor = match &ctx.caller {
+            Caller::External { grant_id } => Actor::External {
+                grant_id: grant_id.clone(),
+                // Socket dispatch verified and loaded this identity before entering the service.
+                // History resolves the durable label from the grant even after revocation.
+                client_label: self
+                    .store()
+                    .active_external_grant(grant_id)
+                    .ok()
+                    .flatten()
+                    .map_or_else(String::new, |grant| grant.client_label),
+            },
+            _ => Actor::You,
+        };
         ChangeMeta {
-            actor: Actor::You,
+            actor,
             summary,
             reason: reason.into(),
             evidence_ids: vec![],

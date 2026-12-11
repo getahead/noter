@@ -162,7 +162,7 @@ Users can set or withdraw access for each client in Settings. The core applies t
 
 ### Read a whole transcript
 
-- [ ] `p7` - **ID**: `cpt-noter-flow-core-external-mcp-read`
+- [x] `p7` - **ID**: `cpt-noter-flow-core-external-mcp-read`
 
 **Actor**: External client with at least Read access.
 
@@ -173,14 +173,14 @@ Users can set or withdraw access for each client in Settings. The core applies t
 - Invalid arguments or a missing call get the existing typed errors. Local-only or sensitive call data stays in the core. Unverifiable policy withholds the result.
 
 **Steps**:
-1. [ ] - `p1` - Client invokes `transcript_snapshot` with a call ID through the generic invocation tool - `inst-read-request`
-2. [ ] - `p1` - Run `cpt-noter-algo-core-external-mcp-authorize` before executing the read - `inst-read-authorize`
-3. [ ] - `p1` - Assemble the whole snapshot from the current transcript data without starting the engine or creating a Channel or subscription - `inst-read-snapshot`
-4. [ ] - `p1` - Run `cpt-noter-algo-core-external-mcp-release` and **RETURN** the permitted result or safe typed error - `inst-read-return`
+1. [x] - `p1` - Client invokes `transcript_snapshot` with a call ID through the generic invocation tool - `inst-read-request`
+2. [x] - `p1` - Run `cpt-noter-algo-core-external-mcp-authorize` before executing the read - `inst-read-authorize`
+3. [x] - `p1` - Assemble the whole snapshot from the current transcript data without starting the engine or creating a Channel or subscription - `inst-read-snapshot`
+4. [x] - `p1` - Run `cpt-noter-algo-core-external-mcp-release` and **RETURN** the permitted result or safe typed error - `inst-read-return`
 
 ### Edit an eligible record
 
-- [ ] `p7` - **ID**: `cpt-noter-flow-core-external-mcp-edit`
+- [x] `p7` - **ID**: `cpt-noter-flow-core-external-mcp-edit`
 
 **Actor**: External client with at least Read and Edit access.
 
@@ -191,19 +191,19 @@ Users can set or withdraw access for each client in Settings. The core applies t
 - Insufficient permissions, invalid arguments, unresolved name pseudonyms or stale revisions prevent the write. A failure after commit can leave an unknown outcome for the client.
 
 **Steps**:
-1. [ ] - `p1` - Client invokes a permitted edit such as `item_edit` with the record ID, changes and command's revision arguments - `inst-edit-request`
-2. [ ] - `p1` - Run `cpt-noter-algo-core-external-mcp-authorize` with the command and affected data - `inst-edit-authorize`
-3. [ ] - `p1` - Restore recognized name pseudonyms in eligible input fields using the connection map. Preserve record IDs and revisions - `inst-edit-restore`
-4. [ ] - `p1` - **IF** an eligible field needs restoration and its pseudonym is unknown **RETURN** a safe `invalid_input` through the gate before mutation - `inst-edit-unresolved`
-   - For `transcript_split_segment` and `transcript_fix_term`, map released offsets to stored offsets with the connection map named by the request's `release_token`. **IF** the mapping is unavailable or the selection overlaps a placeholder **RETURN** a safe `invalid_input` through the gate before mutation - `inst-edit-offsets`
-5. [ ] - `p1` - Apply the edit through the core writer under `Caller::External` with the command's `rev` check - `inst-edit-dispatch`
-6. [ ] - `p1` - **IF** the revision is stale **RETURN** the command's `conflict` with `current_rev` through the gate and commit no edit - `inst-edit-conflict`
-7. [ ] - `p1` - Commit the edit and its `Actor::External` change row together - `inst-edit-commit`
-8. [ ] - `p1` - Run `cpt-noter-algo-core-external-mcp-release` and **RETURN** the typed success with the existing `change_id` or batch handle when supported - `inst-edit-return`
+1. [x] - `p1` - Client invokes a permitted edit such as `item_edit` with the record ID, changes and command's revision arguments - `inst-edit-request`
+2. [x] - `p1` - Run `cpt-noter-algo-core-external-mcp-authorize` with the command and affected data - `inst-edit-authorize`
+3. [x] - `p1` - Restore recognized name pseudonyms in eligible input fields using the connection map. Preserve record IDs and revisions - `inst-edit-restore`
+4. [x] - `p1` - **IF** an eligible field needs restoration and its pseudonym is unknown **RETURN** a safe `invalid_input` through the gate before mutation - `inst-edit-unresolved`
+5. [x] - `p1` - For `transcript_split_segment` and `transcript_fix_term`, map released offsets to stored offsets with the connection map named by the request's `release_token`. **IF** the mapping is unavailable or the selection overlaps a placeholder **RETURN** a safe `invalid_input` through the gate before mutation - `inst-edit-offsets`
+6. [x] - `p1` - Apply the edit through the core writer under `Caller::External` with the command's `rev` check - `inst-edit-dispatch`
+7. [x] - `p1` - **IF** the revision is stale **RETURN** the command's `conflict` with `current_rev` through the gate and commit no edit - `inst-edit-conflict`
+8. [x] - `p1` - Commit the edit and its `Actor::External` change row together - `inst-edit-commit`
+9. [x] - `p1` - Run `cpt-noter-algo-core-external-mcp-release` and **RETURN** the typed success with the existing `change_id` or batch handle when supported - `inst-edit-return`
 
 ### Delete eligible records
 
-- [ ] `p7` - **ID**: `cpt-noter-flow-core-external-mcp-delete`
+- [x] `p7` - **ID**: `cpt-noter-flow-core-external-mcp-delete`
 
 **Actor**: External client with Read, Edit and Delete access.
 
@@ -214,11 +214,11 @@ Users can set or withdraw access for each client in Settings. The core applies t
 - A lower grant cannot delete. A stale revision yields `conflict` on commands that take `rev`. A failure after commit can leave an unknown outcome for the client.
 
 **Steps**:
-1. [ ] - `p1` - Client invokes an eligible delete such as `calls_delete` with the command's target arguments - `inst-delete-request`
-2. [ ] - `p1` - Run `cpt-noter-algo-core-external-mcp-authorize` for Delete access and affected calls or sources before execution - `inst-delete-authorize`
-3. [ ] - `p1` - Use the core writer and preserve any command-specific `rev` check. **RETURN** a stale-revision `conflict` through the gate before mutation where the command accepts `rev`. For `calls_delete`, check the current grant and every target call's policy inside the delete transaction before deleting any target. **RETURN** a safe refusal without deleting any calls if the grant or policy check fails - `inst-delete-dispatch`
-4. [ ] - `p1` - Log each deleted call with `Actor::External` in the same transaction. Omit deleted content from those change rows. For `calls_delete`, record internal evidence of the grant level, privacy mode and each target call's sensitivity and privacy class that authorized the deletion. Bind the evidence to the grant and the committed deletion - `inst-delete-commit`
-5. [ ] - `p1` - Run `cpt-noter-algo-core-external-mcp-release` and **RETURN** the existing delete reply. For `calls_delete`, return only `DeleteResult.deleted`. The reply carries no user text or undo handle - `inst-delete-return`
+1. [x] - `p1` - Client invokes an eligible delete such as `calls_delete` with the command's target arguments - `inst-delete-request`
+2. [x] - `p1` - Run `cpt-noter-algo-core-external-mcp-authorize` for Delete access and affected calls or sources before execution - `inst-delete-authorize`
+3. [x] - `p1` - Use the core writer and preserve any command-specific `rev` check. **RETURN** a stale-revision `conflict` through the gate before mutation where the command accepts `rev`. For `calls_delete`, check the current grant and every target call's policy inside the delete transaction before deleting any target. **RETURN** a safe refusal without deleting any calls if the grant or policy check fails - `inst-delete-dispatch`
+4. [x] - `p1` - Log each deleted call with `Actor::External` in the same transaction. Omit deleted content from those change rows. For `calls_delete`, record internal evidence of the grant level, privacy mode and each target call's sensitivity and privacy class that authorized the deletion. Bind the evidence to the grant and the committed deletion - `inst-delete-commit`
+5. [x] - `p1` - Run `cpt-noter-algo-core-external-mcp-release` and **RETURN** the existing delete reply. For `calls_delete`, return only `DeleteResult.deleted`. The reply carries no user text or undo handle - `inst-delete-return`
 
 ### Revoke access
 
@@ -243,41 +243,41 @@ Users can set or withdraw access for each client in Settings. The core applies t
 
 ### Authorize discovery and invocation
 
-- [ ] `p7` - **ID**: `cpt-noter-algo-core-external-mcp-authorize`
+- [x] `p7` - **ID**: `cpt-noter-algo-core-external-mcp-authorize`
 
 **Input**: Verified connection identity, tool name and any exact command name and JSON arguments.
 
 **Output**: Permitted discovery entries, authorized typed dispatch or a refusal.
 
 **Steps**:
-1. [ ] - `p1` - Load the current grant by the verified ID and refuse an inactive grant - `inst-authorize-current-grant`
-2. [ ] - `p1` - Read command levels from `CommandSpec`. Treat any unclassified command as `never` - `inst-authorize-registry`
-3. [ ] - `p1` - Apply the fixed exclusions at every level before dispatch or any side effect, including job creation. Apply them to direct invocation by exact name - `inst-authorize-fixed-exclusions`
-4. [ ] - `p1` - Apply the grant matrix. Read allows `read`, Read and Edit adds `edit`, and Read, Edit and Delete adds `delete`. `never` always denies - `inst-authorize-matrix`
-5. [ ] - `p1` - **IF** the tool is Discovery **RETURN** only the registry entries allowed by the same matrix used for invocation - `inst-authorize-discovery`
-6. [ ] - `p1` - **IF** the command name is unknown **RETURN** `invalid_input` - `inst-authorize-unknown`
-7. [ ] - `p1` - **IF** the command is excluded or exceeds the current level **RETURN** `permission_denied` - `inst-authorize-insufficient`
-8. [ ] - `p1` - Build `CommandCtx` with `Caller::External` from the verified grant. Use typed argument validation at dispatch entry and **RETURN** `invalid_input` for malformed command arguments - `inst-authorize-typed-dispatch`
-9. [ ] - `p1` - Resolve affected calls and sources from validated arguments before executing the command. Apply current privacy policy and fail closed if policy cannot be verified - `inst-authorize-privacy`
-10. [ ] - `p1` - Enforce current access when dispatching the authorized command and again at the mutation boundary so a completed revocation or downgrade cannot authorize a later mutation - `inst-authorize-enforce`
+1. [x] - `p1` - Load the current grant by the verified ID and refuse an inactive grant - `inst-authorize-current-grant`
+2. [x] - `p1` - Read command levels from `CommandSpec`. Treat any unclassified command as `never` - `inst-authorize-registry`
+3. [x] - `p1` - Apply the fixed exclusions at every level before dispatch or any side effect, including job creation. Apply them to direct invocation by exact name - `inst-authorize-fixed-exclusions`
+4. [x] - `p1` - Apply the grant matrix. Read allows `read`, Read and Edit adds `edit`, and Read, Edit and Delete adds `delete`. `never` always denies - `inst-authorize-matrix`
+5. [x] - `p1` - **IF** the tool is Discovery **RETURN** only the registry entries allowed by the same matrix used for invocation - `inst-authorize-discovery`
+6. [x] - `p1` - **IF** the command name is unknown **RETURN** `invalid_input` - `inst-authorize-unknown`
+7. [x] - `p1` - **IF** the command is excluded or exceeds the current level **RETURN** `permission_denied` - `inst-authorize-insufficient`
+8. [x] - `p1` - Build `CommandCtx` with `Caller::External` from the verified grant. Use typed argument validation at dispatch entry and **RETURN** `invalid_input` for malformed command arguments - `inst-authorize-typed-dispatch`
+9. [x] - `p1` - Resolve affected calls and sources from validated arguments before executing the command. Apply current privacy policy and fail closed if policy cannot be verified - `inst-authorize-privacy`
+10. [x] - `p1` - Enforce current access when dispatching the authorized command and again at the mutation boundary so a completed revocation or downgrade cannot authorize a later mutation - `inst-authorize-enforce`
 
 ### Release an external tool result
 
-- [ ] `p7` - **ID**: `cpt-noter-algo-core-external-mcp-release`
+- [x] `p7` - **ID**: `cpt-noter-algo-core-external-mcp-release`
 
 **Input**: Grant-bound gate session, tool or command name, data provenance and an assembled result or typed refusal. A whole-call deletion acknowledgement includes internal policy evidence from the committed delete transaction.
 
 **Output**: One audited result or a sanitized transport error without a tool payload.
 
 **Steps**:
-1. [ ] - `p1` - Enter the release ordering boundary shared by grant revocation, grant level changes and privacy changes. Recheck current grant liveness and level. Refuse revoked access and withhold results outside the current level - `inst-release-grant`
-2. [ ] - `p1` - Re-read privacy mode within that boundary. Re-read each affected or returned call's sensitivity and privacy class and each affected or returned source's privacy and scope. Evaluate current source scope against the call, call types or people that the core resolves for the result. Withhold source-derived data if the scope does not permit that context or the core cannot establish the applicable scope. Resolve provenance for derived results even when the response has no call ID. For the count-only `calls_delete` acknowledgement, verify the recorded policy evidence for the grant and the committed deletion in place of reading the deleted rows. Withhold the protected result if a restrictive change committed before release - `inst-release-policy`
-3. [ ] - `p1` - Project results for eligible reads that require it. Apply full cloud policy to results, discovery metadata and typed errors. Keep audio, voice profiles and secrets outside the release path - `inst-release-protected-data`
-4. [ ] - `p1` - Substitute a safe typed refusal where policy permits one. Local only blocks external data and all cloud modes block sensitive data - `inst-release-refusal`
-5. [ ] - `p1` - Apply the connection's redaction map when policy requires redaction. Preserve record IDs, revisions and allowed change handles. Check the encoded response size before committing the audit row - `inst-release-redact`
-6. [ ] - `p1` - Commit exactly one `tool_result` row in `audit_log` for the final payload, including any safe typed refusal. Set `recipient_kind` to `external` and record the client label as destination, the stable grant ID and the command or tool name. Leave model-run and runtime fields empty - `inst-release-audit`
-7. [ ] - `p1` - **IF** policy verification, redaction or audit persistence fails **RETURN** socket error `-32603` without the tool payload. Missing or unverifiable provenance on a data-bearing result fails policy verification - `inst-release-fail-closed`
-8. [ ] - `p1` - **RETURN** the gated payload with its request ID after the audit commits and before leaving the ordering boundary. Apply the response deadline at handoff - `inst-release-return`
+1. [x] - `p1` - Enter the release ordering boundary shared by grant revocation, grant level changes and privacy changes. Recheck current grant liveness and level. Refuse revoked access and withhold results outside the current level - `inst-release-grant`
+2. [x] - `p1` - Re-read privacy mode within that boundary. Re-read each affected or returned call's sensitivity and privacy class and each affected or returned source's privacy and scope. Evaluate current source scope against the call, call types or people that the core resolves for the result. Withhold source-derived data if the scope does not permit that context or the core cannot establish the applicable scope. Resolve provenance for derived results even when the response has no call ID. For the count-only `calls_delete` acknowledgement, verify the recorded policy evidence for the grant and the committed deletion in place of reading the deleted rows. Withhold the protected result if a restrictive change committed before release - `inst-release-policy`
+3. [x] - `p1` - Project results for eligible reads that require it. Apply full cloud policy to results, discovery metadata and typed errors. Keep audio, voice profiles and secrets outside the release path - `inst-release-protected-data`
+4. [x] - `p1` - Substitute a safe typed refusal where policy permits one. Local only blocks external data and all cloud modes block sensitive data - `inst-release-refusal`
+5. [x] - `p1` - Apply the connection's redaction map when policy requires redaction. Preserve record IDs, revisions and allowed change handles. Check the encoded response size before committing the audit row - `inst-release-redact`
+6. [x] - `p1` - Commit exactly one `tool_result` row in `audit_log` for the final payload, including any safe typed refusal. Set `recipient_kind` to `external` and record the client label as destination, the stable grant ID and the command or tool name. Leave model-run and runtime fields empty - `inst-release-audit`
+7. [x] - `p1` - **IF** policy verification, redaction or audit persistence fails **RETURN** socket error `-32603` without the tool payload. Missing or unverifiable provenance on a data-bearing result fails policy verification - `inst-release-fail-closed`
+8. [x] - `p1` - **RETURN** the gated payload with its request ID after the audit commits and before leaving the ordering boundary. Apply the response deadline at handoff - `inst-release-return`
 
 Grant revocation, level changes and restrictive policy writes cannot commit between the final check and the handoff of the complete frame to the authenticated connection. If preparation runs outside the ordering boundary, revalidate its policy inputs inside the boundary before handoff. Any queued payload stays inside the gate until handoff.
 
@@ -447,7 +447,7 @@ The core **MUST** serve `external_grant_list`, `external_grant_create`, `externa
 
 ### Whole-transcript request and response
 
-- [ ] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-transcript-snapshot`
+- [x] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-transcript-snapshot`
 
 The core **MUST** return the existing `TranscriptSnapshot` by call ID through the read-level `transcript_snapshot` command. It reuses snapshot assembly without engine startup or subscription state. The whole response passes through the gate. Use the existing snapshot read path to avoid per-segment lookups. The response is a single snapshot, so no subscription or pagination rules apply.
 
@@ -511,7 +511,7 @@ A frame larger than the limit yields a sanitized, request-correlated JSON-RPC er
 
 The core **MUST** check the grant and privacy before dispatch and invoke an eligible command through `dispatch_json` with no Channel. It uses the owning service's normal validation, writer and post-commit notifications. Authenticated command failures keep their typed error codes where safe. M6 exposes `transcript_rename_speaker`, `transcript_name_speakers`, `transcript_split_segment` and `transcript_fix_term` as edits. Free-text replacement of a segment is deferred. For an external client, character offsets and ranges in `transcript_split_segment` and `transcript_fix_term` refer to the released, redacted text of the segment at the given revision. The connection session keeps, per released segment and revision, the map from released offsets to stored offsets. The core maps the offsets before validation. **IF** the segment revision changed, the selection overlaps a redaction placeholder, or no map exists for that segment and revision, the core refuses with `invalid_input` through the gate before any mutation. Offsets outside every placeholder map one to one with the placeholder length differences applied. The contract adds an optional `release_token` field to `SegmentView`, `SplitSegmentArgs` and `FixTermArgs` (an additive minor change). The core sets it only on segments released to an external client. It names one released view of that segment on that connection. An external split or term fix **MUST** send the `release_token` of the view it selected from. The core finds the offset map by that token. It refuses a request with a missing, unknown or superseded token with `invalid_input` before mutation. For an external split, `expected_text` is compared with the released text of that view, not with stored text. Window and native callers never send the field and keep today's behaviour.
 
-The core **MUST** use the external result projection for `item_get`, `call_get`, `outputs_get` and `proposals_list` at Read access. Remove local-only fields before release at every nesting depth. Omit whole change-log records (`ChangeRow`) at every embedding point, such as `ItemDetail.history`. Omit before and after values from proposal span deltas. Omit job run records from `archive_rerun` and `processing_run`. Omit embeddings. Preserve all remaining fields and apply the full cloud gate to the projected result. Commands that can return local-only fields require an approved projection to be eligible.
+The core **MUST** use the external result projection for `item_get`, `call_get`, `outputs_get`, `proposals_list` and `today_get` at Read access. Remove local-only fields before release at every nesting depth. Omit whole change-log records (`ChangeRow`) at every embedding point, such as `ItemDetail.history`. Omit before and after values from proposal span deltas. Omit job run records from `archive_rerun` and `processing_run`. Omit embeddings. Preserve all remaining fields and apply the full cloud gate to the projected result. Commands that can return local-only fields require an approved projection to be eligible.
 
 **Implements**:
 - `cpt-noter-algo-core-external-mcp-authorize`
@@ -594,6 +594,7 @@ The delivered feature **MUST** pass the unit, conformance and real-core E2E crit
 - [ ] Real-core tests populate History with before and after values, job run records and embeddings under Cloud allowed. Use a Read, Edit and Delete grant. Verify discovery omits `history_list`, `history_export`, `activity_get`, `jobs_list`, `job_cancel`, `job_update`, `change_undo`, `change_redo` and `proposal_decide`. Verify exact-name invocation refuses each one without a protected payload. Verify eligible retrieval results contain no embeddings.
 - [ ] A real-core test uses a Read, Edit and Delete grant under Cloud allowed. Seed a call with an archive rerun, outputs with a processing run and an action item with History before and after values. Invoke `item_get`, `call_get` and `outputs_get` through external stdio. Assert all three succeed and their payloads preserve all other fields from their corresponding local replies. Assert that the replies omit local-only fields entirely, including nested before and after values, `archive_rerun`, `processing_run` and any embeddings. Verify a committed audit row for each reply. Assert `item_get` returns no `ChangeRow` record at any depth.
 - [ ] A real-core test invokes `proposals_list` with the same grant and mode. Seed proposal span deltas. Assert the read succeeds, preserves the other fields and omits the before and after values from every span delta.
+- [ ] A real-core test invokes `today_get` with the same grant and mode. Seed a proposal with span deltas. Assert the read succeeds and returns no before or after value and no other local-only field at any depth.
 - [ ] Gate tests exercise Local only, Cloud with redaction and Cloud allowed. They cover sensitive calls and sources, derived results without a call ID, nested content and safe typed refusals. Force policy and audit failures and verify that no tool payload is delivered. Every released result has exactly one preceding audit row with the external identity and command or tool name. Create two grants with the same label and release results at distinct times. Verify each grant reports its own last-use timestamp and that Privacy and its export label the rows as external.
 - [ ] Gate tests pause a result before release. In one case commit a change to Local only. In separate cases reclassify the affected call or source to block release. Resume delivery and assert that the client receives no protected result. Exercise call sensitivity, call privacy class and source privacy.
 - [ ] Gate tests pause an otherwise cloud-eligible source-derived result before release. Narrow its source scope so that it excludes the result's call context. Keep the source privacy class unchanged. Resume release and verify that no source-derived data reaches the client. Verify the gate also withholds the data when it cannot establish the applicable scope.

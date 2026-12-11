@@ -55,6 +55,28 @@ fn text<T: serde::Serialize>(v: &T) -> Value {
     Value::String(serde_json::to_string(v).unwrap_or_default())
 }
 
+pub(crate) fn term_mutation(
+    id: GlossaryTermId,
+    term: String,
+    args: &GlossaryUpsertArgs,
+) -> Mutation {
+    Mutation {
+        entity_type: "glossary",
+        table: "glossary",
+        id: id.0,
+        base_rev: args.id.as_ref().and(args.rev),
+        bump_rev: true,
+        values: vec![
+            ("term", Value::String(term)),
+            ("variants_latin", text(&args.variants_latin)),
+            ("variants_cyrillic", text(&args.variants_cyrillic)),
+            ("spoken_forms", text(&args.spoken_forms)),
+            ("lang", args.lang.as_ref().map_or(Value::Null, text)),
+            ("always_apply", Value::Bool(args.always_apply)),
+        ],
+    }
+}
+
 impl Core {
     pub(crate) fn glossary(&self) -> Result<GlossaryList, CoreError> {
         Ok(GlossaryList {
@@ -106,21 +128,7 @@ impl Core {
             .id
             .clone()
             .unwrap_or_else(|| GlossaryTermId::new(format!("gls_{}", ulid::Ulid::generate())));
-        let mutation = Mutation {
-            entity_type: "glossary",
-            table: "glossary",
-            id: id.0,
-            base_rev: args.id.as_ref().and(args.rev),
-            bump_rev: true,
-            values: vec![
-                ("term", Value::String(term.clone())),
-                ("variants_latin", text(&args.variants_latin)),
-                ("variants_cyrillic", text(&args.variants_cyrillic)),
-                ("spoken_forms", text(&args.spoken_forms)),
-                ("lang", args.lang.as_ref().map_or(Value::Null, text)),
-                ("always_apply", Value::Bool(args.always_apply)),
-            ],
-        };
+        let mutation = term_mutation(id, term.clone(), &args);
         let mut meta = self.change_meta(ctx, format!("Glossary term {term}"), "glossary_upsert");
         meta.batch_id = batch;
         // Another window may add the same term between the check above and this write.

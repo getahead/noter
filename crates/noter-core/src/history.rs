@@ -28,6 +28,7 @@ pub(crate) struct Raw {
     ts: i64,
     actor: String,
     job_name: Option<String>,
+    client_label: Option<String>,
     runtime: Option<String>,
     model: Option<String>,
     entity_type: String,
@@ -396,10 +397,11 @@ pub(crate) fn select_sql(filter: &str, tail: &str) -> String {
                                            WHEN 'per_participant' THEN 'Per participant' WHEN 'role_reviews' THEN 'Role reviews'
                                            WHEN 'risks' THEN 'Risks' ELSE 'Extras' END
                                          FROM summaries WHERE id = c.entity_id)
-                END
+                END, eg.client_label
          FROM changes c
          LEFT JOIN jobs j ON c.actor = 'job:' || j.id
          LEFT JOIN llm_runs lr ON c.actor = 'llm_run:' || lr.id
+         LEFT JOIN external_mcp_grants eg ON c.actor = 'external:' || eg.id
          LEFT JOIN calls cl ON c.entity_type = 'call' AND c.entity_id = cl.id
          LEFT JOIN glossary g ON c.entity_type = 'glossary' AND c.entity_id = g.id
          WHERE {filter} {tail}"
@@ -428,6 +430,7 @@ pub(crate) fn raw_rows(
                 ts: r.get(4)?,
                 actor: r.get(5)?,
                 job_name: r.get(18)?,
+                client_label: r.get(22)?,
                 runtime: r.get(19)?,
                 model: r.get(20)?,
                 field: r.get(8)?,
@@ -557,6 +560,12 @@ pub(crate) fn change_row(r: Raw) -> Result<ChangeRow, CoreError> {
                 .and_then(runtime_choice)
                 .unwrap_or(RuntimeChoice::Local),
             model: r.model.unwrap_or_else(|| id.to_string()),
+        },
+        Some(("external", id)) => Actor::External {
+            grant_id: ExternalGrantId::new(id),
+            client_label: r
+                .client_label
+                .ok_or_else(|| unreadable("missing external actor label"))?,
         },
         _ => return Err(unreadable(format!("unknown actor {:?}", r.actor))),
     };

@@ -598,7 +598,7 @@ impl Core {
 
     // @cpt-flow:cpt-noter-flow-core-retrieval-ask-threads:p1
     /// `ask_stop`: the turn and its runtime are cancelled, its partial answer kept as stopped.
-    pub(crate) fn stop_ask(&self, args: AskTurnArgs) -> Result<Ack, CoreError> {
+    pub(crate) fn stop_ask(&self, ctx: &CommandCtx, args: AskTurnArgs) -> Result<Ack, CoreError> {
         // @cpt-begin:cpt-noter-flow-core-retrieval-ask-threads:p1:inst-thread-stop
         let stopped = AskEvent::Failed {
             error: CoreError::new(ErrorCode::AnswerStopped, "the answer was stopped"),
@@ -644,7 +644,10 @@ impl Core {
         let now = self.deps.clock.now();
         let kept = noter_retrieval::finish_turn(
             self.store(),
-            ask_meta(),
+            ChangeMeta {
+                actor: self.change_meta(ctx, String::new(), "ask_stop").actor,
+                ..ask_meta()
+            },
             &active.thread,
             &partial,
             None,

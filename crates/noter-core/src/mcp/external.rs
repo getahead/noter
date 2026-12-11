@@ -1,3 +1,15 @@
+use std::future::Future;
+use std::io;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::time::{Duration, Instant};
+
+use noter_llm::{ExternalAudit, ExternalGate};
+use noter_protocol::{internal, ErrorDetail, PrivacyMode};
+use tokio::net::unix::OwnedWriteHalf;
+
+use super::external_policy::{denied, privacy, Provenance, DELETE_OPERATION};
+use super::external_views::{self, Views};
+
 use noter_protocol::error::{invalid, ValidationRule};
 use noter_protocol::ipc::{
     command, dispatch_json, Caller, CommandCtx, CommandSpec, CoreApi, ExternalAccess, COMMANDS,
@@ -7,10 +19,16 @@ use noter_protocol::{Ack, ExternalGrantId, Rev};
 use super::*;
 
 pub(super) const AUTH_FAILED: Rpc = (-32001, "external authentication failed");
+pub(super) const DEADLINE: Rpc = (-32004, "response_deadline_exceeded");
+const TOO_LARGE: Rpc = (-32003, "result_too_large");
+const ASSEMBLY_BYTES: i64 = MAX_FRAME as i64 * 4;
+const RESPONSE_BUDGET: Duration = Duration::from_secs(10);
 
 pub(super) struct ExternalSession {
     grant_id: ExternalGrantId,
     pub(super) revoked: watch::Receiver<()>,
+    gate: ExternalGate,
+    views: Views,
 }
 
 #[derive(serde::Deserialize)]
@@ -57,8 +75,7 @@ struct Authenticate {
 #[serde(deny_unknown_fields)]
 struct ListCommands {}
 
-/// Use the generated decoder with the contract's inert default methods until the gate can
-/// authorize command-specific data and release results. No handler on this target can mutate.
+/// The generated dispatcher validates arguments on this inert target before provenance lookup.
 struct ValidateArguments;
 impl CoreApi for ValidateArguments {}
 
@@ -191,7 +208,15 @@ impl Core {
             .entry(grant_id.clone())
             .or_insert_with(|| watch::channel(()).0)
             .subscribe();
-        Ok(ExternalSession { grant_id, revoked })
+        // @cpt-begin:cpt-noter-flow-core-external-mcp-authenticate:p1:inst-authenticate-enter-gate
+        let gate = self.llm.external_gate(grant_id.clone());
+        // @cpt-end:cpt-noter-flow-core-external-mcp-authenticate:p1:inst-authenticate-enter-gate
+        Ok(ExternalSession {
+            grant_id,
+            revoked,
+            gate,
+            views: Views::default(),
+        })
         // @cpt-end:cpt-noter-flow-core-external-mcp-authenticate:p1:inst-authenticate-bind
     }
 
@@ -200,20 +225,22 @@ impl Core {
         line: &str,
         response_id: u64,
         bound: &mut Option<ExternalSession>,
-    ) -> CoreSocketResponse {
+        write: Arc<OwnedWriteHalf>,
+        received: Instant,
+    ) -> Delivery {
         // @cpt-begin:cpt-noter-flow-core-external-mcp-authenticate:p1:inst-authenticate-parse
         let Ok(request) = serde_json::from_str::<ExternalRequest>(line) else {
-            return respond(response_id, Err(PARAMS));
+            return Delivery::reply(response_id, Err(PARAMS));
         };
         if request.jsonrpc != "2.0" {
-            return respond(request.id, Err(PARAMS));
+            return Delivery::reply(request.id, Err(PARAMS));
         }
         // @cpt-end:cpt-noter-flow-core-external-mcp-authenticate:p1:inst-authenticate-parse
         if request.method == "external_authenticate" {
             if bound.is_some() {
-                return respond(request.id, Err(AUTH_FAILED));
+                return Delivery::reply(request.id, Err(AUTH_FAILED));
             }
-            return respond(
+            return Delivery::reply(
                 request.id,
                 self.authenticate_external(request.params).map(|session| {
                     // @cpt-begin:cpt-noter-flow-core-external-mcp-authenticate:p1:inst-authenticate-ready
@@ -223,22 +250,32 @@ impl Core {
                 }),
             );
         }
-        let Some(session) = bound.as_ref() else {
-            return respond(request.id, Err(AUTH_FAILED));
+        let Some(session) = bound.as_mut() else {
+            return Delivery::reply(request.id, Err(AUTH_FAILED));
         };
-        respond(
-            request.id,
-            self.external_request(session, request.method.as_str(), request.params)
-                .await,
+        let id = request.id;
+        let deadline = received + RESPONSE_BUDGET;
+        let prepared = tokio::time::timeout_at(
+            deadline.into(),
+            self.external_request(session, request, deadline),
         )
+        .await;
+        let prepared = match prepared {
+            Ok(Ok(prepared)) => prepared,
+            Ok(Err(rpc)) => return Delivery::reply(id, Err(rpc)),
+            Err(_) => return Delivery::reply(id, Err(DEADLINE)),
+        };
+        #[cfg(test)]
+        tests::pause_at(self, tests::Checkpoint::BeforeRelease);
+        self.release((session, write, deadline), prepared).await
     }
 
     async fn external_request(
         &self,
         session: &ExternalSession,
-        method: &str,
-        params: Value,
-    ) -> Result<Value, Rpc> {
+        request: ExternalRequest,
+        deadline: Instant,
+    ) -> Result<Prepared, Rpc> {
         #[cfg(test)]
         tests::pause_at(self, tests::Checkpoint::BeforeGrantLookup);
         // @cpt-begin:cpt-noter-algo-core-external-mcp-authorize:p1:inst-authorize-current-grant
@@ -248,59 +285,500 @@ impl Core {
             .map_err(|_| INTERNAL)?
             .ok_or(AUTH_FAILED)?;
         // @cpt-end:cpt-noter-algo-core-external-mcp-authorize:p1:inst-authorize-current-grant
-        if !params.is_object() {
+        if !request.params.is_object() {
             return Err(PARAMS);
         }
-        let result = match method {
+        let mut prepared = Prepared {
+            id: request.id,
+            command: None,
+            result: Ok(Value::Null),
+            provenance: Arc::new(Provenance::default()),
+            delete_operation: None,
+        };
+        match request.method.as_str() {
             "list_commands" => {
                 // @cpt-begin:cpt-noter-flow-core-external-mcp-discover:p1:inst-discover-request
-                serde_json::from_value::<ListCommands>(params).map_err(|_| PARAMS)?;
+                serde_json::from_value::<ListCommands>(request.params).map_err(|_| PARAMS)?;
                 // @cpt-end:cpt-noter-flow-core-external-mcp-discover:p1:inst-discover-request
-                Ok(to_json(&external_command_list(grant.access_level)))
             }
             "invoke_command" => {
                 let input: InvokeCommandInput =
-                    serde_json::from_value(params).map_err(|_| PARAMS)?;
-                self.validate_external_invocation(&grant, input).await
+                    serde_json::from_value(request.params).map_err(|_| PARAMS)?;
+                prepared.command = command(&input.command);
+                prepared.result = self
+                    .invoke_external(
+                        session,
+                        &grant,
+                        input,
+                        &mut prepared.provenance,
+                        &mut prepared.delete_operation,
+                        deadline,
+                    )
+                    .await;
+                if prepared
+                    .result
+                    .as_ref()
+                    .is_err_and(|e| e.message == "external snapshot exceeds assembly budget")
+                {
+                    return Err(TOO_LARGE);
+                }
             }
             _ => return Err(PARAMS),
-        };
-        // Discovery metadata and command results require the shared gate. Interim replies
-        // contain only canned status errors, with no assembled payload or user data.
-        let code = match result {
-            Ok(_) => ErrorCode::NotImplemented,
-            Err(error) => error.code,
-        };
-        let message = match code {
-            ErrorCode::PermissionDenied => "command is outside the grant",
-            ErrorCode::InvalidInput => "unknown command or invalid arguments",
-            ErrorCode::NotImplemented => "external result release is not implemented",
-            _ => return Err(INTERNAL),
-        };
-        Ok(json!({ "error": CoreError::new(code, message) }))
+        }
+        Ok(prepared)
     }
 
-    async fn validate_external_invocation(
+    async fn invoke_external(
         &self,
+        session: &ExternalSession,
         grant: &ExternalGrant,
         input: InvokeCommandInput,
+        provenance: &mut Arc<Provenance>,
+        delete_operation: &mut Option<String>,
+        deadline: Instant,
     ) -> Result<Value, CoreError> {
+        // @cpt-begin:cpt-noter-flow-core-external-mcp-read:p1:inst-read-request
+        // @cpt-begin:cpt-noter-flow-core-external-mcp-edit:p1:inst-edit-request
+        // @cpt-begin:cpt-noter-flow-core-external-mcp-delete:p1:inst-delete-request
+        let mut args = to_json(&input.args);
+        // @cpt-end:cpt-noter-flow-core-external-mcp-delete:p1:inst-delete-request
+        // @cpt-end:cpt-noter-flow-core-external-mcp-edit:p1:inst-edit-request
+        // @cpt-end:cpt-noter-flow-core-external-mcp-read:p1:inst-read-request
+        // @cpt-begin:cpt-noter-flow-core-external-mcp-read:p1:inst-read-authorize
+        // @cpt-begin:cpt-noter-flow-core-external-mcp-edit:p1:inst-edit-authorize
+        // @cpt-begin:cpt-noter-flow-core-external-mcp-delete:p1:inst-delete-authorize
         let spec = authorize_invocation(grant.access_level, &input.command)?;
+        // @cpt-end:cpt-noter-flow-core-external-mcp-delete:p1:inst-delete-authorize
+        // @cpt-end:cpt-noter-flow-core-external-mcp-edit:p1:inst-edit-authorize
+        // @cpt-end:cpt-noter-flow-core-external-mcp-read:p1:inst-read-authorize
         // @cpt-begin:cpt-noter-algo-core-external-mcp-authorize:p1:inst-authorize-typed-dispatch
         let ctx = CommandCtx {
             caller: Caller::External {
                 grant_id: grant.id.clone(),
             },
         };
-        dispatch_json(
-            &ValidateArguments,
-            &ctx,
-            spec.name,
-            to_json(&input.args),
-            None,
-        )
-        .await
+        match dispatch_json(&ValidateArguments, &ctx, spec.name, args.clone(), None).await {
+            Err(error) if error.code == ErrorCode::NotImplemented => {}
+            Err(error) => return Err(error),
+            Ok(_) => return Err(internal("inert external dispatch returned a value")),
+        }
         // @cpt-end:cpt-noter-algo-core-external-mcp-authorize:p1:inst-authorize-typed-dispatch
+        // @cpt-begin:cpt-noter-algo-core-external-mcp-authorize:p1:inst-authorize-privacy
+        let affected = self.store().read(|conn| {
+            Ok(Provenance::from_args(
+                conn,
+                spec.name,
+                &args,
+                self.deps.clock.now().0,
+            ))
+        })??;
+        *provenance = Arc::new(affected);
+        let view = if spec.external_access != ExternalAccess::Read {
+            external_views::restore(&session.gate, &session.views, spec.name, &mut args)?
+        } else {
+            None
+        };
+        let affected = provenance.clone();
+        let grant_id = grant.id.clone();
+        let check: noter_db::WriterCheck = Arc::new(move |conn| {
+            if Instant::now() >= deadline {
+                return Err(internal("external deadline elapsed"));
+            }
+            let grant = noter_db::active_grant(conn, &grant_id)
+                .map_err(internal)?
+                .ok_or_else(denied)?;
+            authorize_invocation(grant.access_level, spec.name)?;
+            if privacy(conn)?.0 == PrivacyMode::LocalOnly {
+                return Err(denied());
+            }
+            affected.verify(conn, false)?;
+            if let Some(view) = &view {
+                view.verify(conn)?;
+            }
+            Ok(())
+        });
+        self.store().read(|conn| Ok(check(conn)))??;
+        if spec.name == "transcript_snapshot" {
+            let call = args["call_id"].as_str().ok_or_else(denied)?;
+            let over: bool = self.store().read(|conn| {
+                conn.query_row(
+                    "SELECT coalesce(sum(bytes + 200), 0) > ?2 FROM (
+                   SELECT length(CAST(text AS BLOB)) + length(CAST(corrections AS BLOB)) AS bytes
+                   FROM segments WHERE call_id = ?1 AND pass = (CASE WHEN EXISTS
+                        (SELECT 1 FROM segments WHERE call_id = ?1 AND pass = 'archive')
+                        THEN 'archive' ELSE 'live' END) LIMIT 24000
+                 )",
+                    noter_db::rusqlite::params![call, ASSEMBLY_BYTES],
+                    |row| row.get(0),
+                )
+            })?;
+            if over {
+                return Err(internal("external snapshot exceeds assembly budget"));
+            }
+        }
+        // @cpt-end:cpt-noter-algo-core-external-mcp-authorize:p1:inst-authorize-privacy
+        #[cfg(test)]
+        tests::pause_at(self, tests::Checkpoint::BeforeDispatch);
+        // @cpt-begin:cpt-noter-algo-core-external-mcp-authorize:p1:inst-authorize-enforce
+        // @cpt-begin:cpt-noter-flow-core-external-mcp-edit:p1:inst-edit-dispatch
+        let mut dispatch = std::pin::pin!(dispatch_json(self, &ctx, spec.name, args, None));
+        let guarded = std::future::poll_fn(|poll| {
+            noter_db::with_writer_check(check.clone(), || dispatch.as_mut().poll(poll))
+        });
+        let result = if spec.name == "calls_delete" {
+            let operation = new_token().map_err(|_| internal("delete evidence id unavailable"))?;
+            *delete_operation = Some(operation.clone());
+            DELETE_OPERATION.scope(operation, guarded).await
+        } else {
+            guarded.await
+        };
+        // @cpt-end:cpt-noter-flow-core-external-mcp-edit:p1:inst-edit-dispatch
+        // @cpt-end:cpt-noter-algo-core-external-mcp-authorize:p1:inst-authorize-enforce
+        // @cpt-begin:cpt-noter-flow-core-external-mcp-edit:p1:inst-edit-commit
+        // The owning service returns only after its logged write commits.
+        let mut value = result?;
+        // @cpt-end:cpt-noter-flow-core-external-mcp-edit:p1:inst-edit-commit
+        external_views::project(spec.name, &mut value);
+        Ok(value)
+    }
+
+    // @cpt-algo:cpt-noter-algo-core-external-mcp-release:p1
+    async fn release_external(
+        &self,
+        session: &mut ExternalSession,
+        prepared: Prepared,
+        socket: Arc<OwnedWriteHalf>,
+        deadline: Instant,
+    ) -> Delivery {
+        let id = prepared.id;
+        let grant = session.grant_id.clone();
+        let mut gate = session.gate.clone();
+        let mut views = session.views.clone();
+        let store = self.store.clone();
+        let clock = self.deps.clock.clone();
+        let handle = tokio::runtime::Handle::current();
+        // Idle, handing off, sent, cancelled. A deadline races only the idle-to-handoff
+        // transition, so a concurrent timeout cannot inject an error into a written frame.
+        let progress = Arc::new(AtomicU8::new(0));
+        let progress_on_writer = progress.clone();
+        let mut task = tokio::task::spawn_blocking(move || {
+            // @cpt-begin:cpt-noter-algo-core-external-mcp-release:p1:inst-release-grant
+            store.on_writer(move |conn| {
+                if Instant::now() >= deadline {
+                    return Ok(Err(DEADLINE));
+                }
+                let live = noter_db::active_grant(conn, &grant).map_err(internal)?;
+                let Some(live) = live else {
+                    return Ok(Err(AUTH_FAILED));
+                };
+                // @cpt-end:cpt-noter-algo-core-external-mcp-release:p1:inst-release-grant
+                let (payload, command, call) = prepared.payload(conn, &live)?;
+                if Instant::now() >= deadline {
+                    return Ok(Err(DEADLINE));
+                }
+                let (mode, pseudonyms) = privacy(conn)?;
+                let mut payload = payload;
+                // @cpt-begin:cpt-noter-algo-core-external-mcp-release:p1:inst-release-redact
+                let redacted = if let Some(data) = payload.get_mut("result") {
+                    if pseudonyms {
+                        gate.remember_names(people_in(data));
+                    }
+                    let segments = external_views::segment_rows(conn, data)?;
+                    let mut redactor = gate.redactor(mode, pseudonyms);
+                    let redacted = external_views::redact(
+                        &mut redactor,
+                        &segments,
+                        data,
+                        &mut views,
+                        deadline,
+                    )?;
+                    external_views::translate_split_times(data, &views);
+                    redacted
+                } else {
+                    false
+                };
+                let bytes = match response_frame(id, payload, deadline) {
+                    Ok(bytes) => bytes,
+                    Err(rpc) => return Ok(Err(rpc)),
+                };
+                // @cpt-end:cpt-noter-algo-core-external-mcp-release:p1:inst-release-redact
+                // @cpt-begin:cpt-noter-algo-core-external-mcp-release:p1:inst-release-audit
+                if Instant::now() >= deadline {
+                    return Ok(Err(DEADLINE));
+                }
+                gate.audit(
+                    conn,
+                    ExternalAudit {
+                        destination: &live.client_label,
+                        command,
+                        call: call.as_deref(),
+                        payload: &bytes,
+                        redacted,
+                        at: clock.now(),
+                    },
+                )?;
+                // @cpt-end:cpt-noter-algo-core-external-mcp-release:p1:inst-release-audit
+                // @cpt-begin:cpt-noter-algo-core-external-mcp-release:p1:inst-release-return
+                if progress_on_writer
+                    .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
+                    .is_err()
+                {
+                    return Ok(Err(DEADLINE));
+                }
+                let handoff = handle.block_on(write_frame(&socket, &bytes, deadline));
+                progress_on_writer.store(2, Ordering::Release);
+                Ok(Ok((handoff, gate, views)))
+                // @cpt-end:cpt-noter-algo-core-external-mcp-release:p1:inst-release-return
+            })
+        });
+        let released = match tokio::time::timeout_at(deadline.into(), &mut task).await {
+            Ok(result) => result,
+            Err(_) => {
+                if progress
+                    .compare_exchange(0, 3, Ordering::AcqRel, Ordering::Acquire)
+                    .is_ok()
+                {
+                    return Delivery::reply(id, Err(DEADLINE));
+                }
+                // A handoff already started. Its own deadline closes a partial frame or
+                // reports that a complete frame reached the connection.
+                task.await
+            }
+        };
+        // @cpt-begin:cpt-noter-algo-core-external-mcp-release:p1:inst-release-fail-closed
+        match released {
+            Ok(Ok(Ok((Handoff::Sent, gate, views)))) => {
+                session.gate = gate;
+                session.views = views;
+                Delivery::Sent
+            }
+            Ok(Ok(Ok((Handoff::Expired, _, _)))) => Delivery::reply(id, Err(DEADLINE)),
+            Ok(Ok(Ok((Handoff::Closed, _, _)))) => Delivery::Close,
+            Ok(Ok(Err(rpc))) => Delivery::reply(id, Err(rpc)),
+            _ if Instant::now() >= deadline => Delivery::reply(id, Err(DEADLINE)),
+            _ => Delivery::reply(id, Err(INTERNAL)),
+        }
+        // @cpt-end:cpt-noter-algo-core-external-mcp-release:p1:inst-release-fail-closed
+    }
+}
+
+impl<'a> ReleaseTarget<'a, Prepared> for (&'a mut ExternalSession, Arc<OwnedWriteHalf>, Instant) {
+    type Output = std::pin::Pin<Box<dyn Future<Output = Delivery> + Send + 'a>>;
+
+    fn release(self, core: &'a Core, prepared: Prepared) -> Self::Output {
+        let (session, socket, deadline) = self;
+        Box::pin(core.release_external(session, prepared, socket, deadline))
+    }
+}
+
+struct Prepared {
+    id: u64,
+    command: Option<&'static CommandSpec>,
+    result: Result<Value, CoreError>,
+    provenance: Arc<Provenance>,
+    delete_operation: Option<String>,
+}
+
+impl Prepared {
+    fn payload(
+        self,
+        conn: &Connection,
+        live: &ExternalGrant,
+    ) -> Result<(Value, &'static str, Option<String>), CoreError> {
+        let mode = privacy(conn)?.0;
+        if self.command.is_none() && self.result.is_ok() {
+            // @cpt-begin:cpt-noter-flow-core-external-mcp-discover:p1:inst-discover-return
+            let payload = if mode == PrivacyMode::LocalOnly {
+                safe_error(denied())?
+            } else {
+                to_json(&external_command_list(live.access_level))
+            };
+            return Ok((payload, "list_commands", None));
+            // @cpt-end:cpt-noter-flow-core-external-mcp-discover:p1:inst-discover-return
+        }
+        let name = self.command.map_or("invoke_command", |spec| spec.name);
+        // @cpt-begin:cpt-noter-algo-core-external-mcp-release:p1:inst-release-protected-data
+        let result = match self.result {
+            Ok(mut value) => {
+                if external_views::contains_protected_data(&value) {
+                    return Err(internal("external result contains protected data"));
+                }
+                // @cpt-begin:cpt-noter-algo-core-external-mcp-release:p1:inst-release-policy
+                let mut provenance = Arc::unwrap_or_clone(self.provenance);
+                let check = authorize_invocation(live.access_level, name).and_then(|_| {
+                    if mode == PrivacyMode::LocalOnly {
+                        return Err(denied());
+                    }
+                    if name == "calls_delete" {
+                        // @cpt-begin:cpt-noter-flow-core-external-mcp-delete:p1:inst-delete-return
+                        let operation = self
+                            .delete_operation
+                            .ok_or_else(|| internal("missing delete evidence"))?;
+                        let count: u32 = conn
+                            .query_row(
+                                "SELECT count(*) FROM external_mcp_delete_evidence
+                             WHERE operation_id = ?1 AND grant_id = ?2 AND access_level = 'delete'
+                               AND privacy_class = 'normal' AND sensitive = 0",
+                                noter_db::rusqlite::params![operation, live.id.as_str()],
+                                |row| row.get(0),
+                            )
+                            .map_err(internal)?;
+                        if value["deleted"].as_u64() != Some(u64::from(count))
+                            || count as usize != provenance.calls.len()
+                        {
+                            return Err(internal("unverified deletion acknowledgement"));
+                        }
+                        value = json!({"deleted": count});
+                        provenance.calls.clear();
+                        // @cpt-end:cpt-noter-flow-core-external-mcp-delete:p1:inst-delete-return
+                    } else {
+                        provenance.inspect(&value);
+                        provenance.verify(conn, true)?;
+                    }
+                    Ok(())
+                });
+                // @cpt-end:cpt-noter-algo-core-external-mcp-release:p1:inst-release-policy
+                match check {
+                    // @cpt-begin:cpt-noter-flow-core-external-mcp-read:p1:inst-read-return
+                    // @cpt-begin:cpt-noter-flow-core-external-mcp-edit:p1:inst-edit-return
+                    Ok(()) => {
+                        return Ok((
+                            json!({"result": value}),
+                            name,
+                            provenance.calls.into_iter().next(),
+                        ))
+                    }
+                    // @cpt-end:cpt-noter-flow-core-external-mcp-edit:p1:inst-edit-return
+                    // @cpt-end:cpt-noter-flow-core-external-mcp-read:p1:inst-read-return
+                    Err(error) => error,
+                }
+            }
+            Err(error) => {
+                if let Some(spec) = self.command {
+                    if !permitted(live.access_level, spec.external_access)
+                        || mode == PrivacyMode::LocalOnly
+                    {
+                        denied()
+                    } else if error.code == ErrorCode::Conflict {
+                        match self.provenance.verify(conn, true) {
+                            Ok(()) => error,
+                            Err(refused) => refused,
+                        }
+                    } else {
+                        error
+                    }
+                } else {
+                    error
+                }
+            }
+        };
+        // @cpt-end:cpt-noter-algo-core-external-mcp-release:p1:inst-release-protected-data
+        // @cpt-begin:cpt-noter-algo-core-external-mcp-release:p1:inst-release-refusal
+        Ok((safe_error(result)?, name, None))
+        // @cpt-end:cpt-noter-algo-core-external-mcp-release:p1:inst-release-refusal
+    }
+}
+
+fn safe_error(error: CoreError) -> Result<Value, CoreError> {
+    if matches!(
+        error.code,
+        ErrorCode::Internal | ErrorCode::ChangeLogUnreadable
+    ) {
+        return Err(internal("could not verify external result"));
+    }
+    let message = match error.code {
+        ErrorCode::PermissionDenied => "external access refused",
+        ErrorCode::InvalidInput => "unknown command or invalid arguments",
+        ErrorCode::NotFound => "record not found",
+        ErrorCode::Conflict => "record changed",
+        _ => "command failed",
+    };
+    let mut safe = CoreError::new(error.code, message);
+    safe.retryable = error.retryable;
+    // @cpt-begin:cpt-noter-flow-core-external-mcp-edit:p1:inst-edit-conflict
+    safe.detail = error
+        .detail
+        .filter(|detail| matches!(detail, ErrorDetail::Conflict { .. }));
+    // @cpt-end:cpt-noter-flow-core-external-mcp-edit:p1:inst-edit-conflict
+    Ok(json!({ "error": safe }))
+}
+
+pub(super) enum Delivery {
+    Reply(CoreSocketResponse),
+    Sent,
+    Close,
+}
+
+impl Delivery {
+    fn reply(id: u64, result: Result<Value, Rpc>) -> Self {
+        Self::Reply(respond(id, result))
+    }
+}
+
+enum Handoff {
+    Sent,
+    Expired,
+    Closed,
+}
+
+async fn write_frame(socket: &OwnedWriteHalf, mut bytes: &[u8], deadline: Instant) -> Handoff {
+    let len = bytes.len();
+    while !bytes.is_empty() {
+        let writable = tokio::time::timeout_at(deadline.into(), socket.writable()).await;
+        match writable {
+            Err(_) => {
+                return if bytes.len() == len {
+                    Handoff::Expired
+                } else {
+                    Handoff::Closed
+                }
+            }
+            Ok(Err(_)) => return Handoff::Closed,
+            Ok(Ok(())) => {}
+        }
+        if Instant::now() >= deadline {
+            return if bytes.len() == len {
+                Handoff::Expired
+            } else {
+                Handoff::Closed
+            };
+        }
+        match socket.try_write(bytes) {
+            Ok(n) if n > 0 => bytes = &bytes[n..],
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+            _ => return Handoff::Closed,
+        }
+    }
+    Handoff::Sent
+}
+
+fn response_frame(id: u64, payload: Value, deadline: Instant) -> Result<Vec<u8>, Rpc> {
+    struct Frame(Vec<u8>, Instant);
+    impl io::Write for Frame {
+        fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+            if Instant::now() >= self.1 {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            if self.0.len().saturating_add(data.len()) > MAX_FRAME as usize {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            self.0.extend_from_slice(data);
+            Ok(data.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut frame = Frame(Vec::new(), deadline);
+    let status = serde_json::to_writer(&mut frame, &respond(id, Ok(payload)))
+        .map_err(|err| err.io_error_kind())
+        .and_then(|()| frame.write_all(b"\n").map_err(|err| Some(err.kind())));
+    match status {
+        Ok(()) => Ok(frame.0),
+        Err(Some(io::ErrorKind::TimedOut)) => Err(DEADLINE),
+        Err(Some(io::ErrorKind::InvalidData)) => Err(TOO_LARGE),
+        _ => Err(INTERNAL),
     }
 }
 
@@ -360,6 +838,7 @@ fn external_command_list(level: ExternalGrantLevel) -> ListCommandsOutput {
                     "call_get" => "ExternalCallDetail",
                     "outputs_get" => "ExternalCallOutputs",
                     "proposals_list" => "Page<ExternalProposalRow>",
+                    "today_get" => "ExternalTodayView",
                     _ => spec.result,
                 }
                 .into(),
@@ -384,6 +863,8 @@ pub(super) mod tests {
     pub(in crate::mcp) enum Checkpoint {
         VerifiedToken,
         BeforeGrantLookup,
+        BeforeDispatch,
+        BeforeRelease,
     }
 
     pub(in crate::mcp) struct Pause {
@@ -575,6 +1056,253 @@ pub(super) mod tests {
             reply(&mut socket).await.unwrap()["result"]["error"]["code"],
             "permission_denied"
         );
+    }
+
+    fn seed_calls(core: &Core, ids: &[&str]) {
+        let calls = ids
+            .iter()
+            .map(|id| noter_db::Insert {
+                table: "calls",
+                values: vec![
+                    ("id", json!(id)),
+                    ("rev", json!(1)),
+                    ("title", json!("Project update")),
+                    ("started_at", json!(1)),
+                    ("ended_at", json!(2)),
+                    ("call_type", json!("planning")),
+                    ("status", json!("ready")),
+                    ("mode_used", json!("cloud_redacted")),
+                ],
+            })
+            .collect();
+        core.store().insert_batch(calls).unwrap();
+    }
+
+    fn count(core: &Core, sql: &str) -> i64 {
+        core.store()
+            .read(|conn| conn.query_row(sql, [], |row| row.get(0)))
+            .unwrap()
+    }
+
+    fn enable_delete(core: &Core, grant: &ExternalGrantCreated) -> ExternalGrant {
+        core.set_external_grant_level(
+            &settings(),
+            ExternalGrantSetLevelArgs {
+                grant_id: grant.grant.id.clone(),
+                access_level: ExternalGrantLevel::Delete,
+                rev: grant.grant.rev,
+            },
+        )
+        .unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn external_delete_rechecks_every_target_before_any_mutation() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, created) = core_and_grant(dir.path());
+        let _grant = enable_delete(&core, &created);
+        seed_calls(&core, &["call_first", "call_second"]);
+        let mut socket = connect(&core).await;
+        send(
+            &mut socket,
+            "external_authenticate",
+            json!({"token": created.token}),
+        )
+        .await;
+        assert_eq!(reply(&mut socket).await.unwrap()["result"], json!({}));
+
+        let (authorized, resume) = pause_next(&core, Checkpoint::BeforeDispatch);
+        send(
+            &mut socket,
+            "invoke_command",
+            json!({
+                "command": "calls_delete", "args": {"call_ids": ["call_first", "call_second"]}
+            }),
+        )
+        .await;
+        within(authorized).await.unwrap();
+        core.store()
+            .on_writer(|conn| {
+                conn.execute(
+                    "UPDATE calls SET privacy_class = 'sensitive' WHERE id = 'call_second'",
+                    [],
+                )
+                .map_err(internal)?;
+                Ok(())
+            })
+            .unwrap();
+        resume.send(()).unwrap();
+        let refused = reply(&mut socket).await.unwrap();
+        assert_eq!(
+            refused["result"]["error"]["code"], "permission_denied",
+            "{refused}"
+        );
+        assert_eq!(count(&core, "SELECT count(*) FROM calls"), 2);
+        assert_eq!(
+            count(&core, "SELECT count(*) FROM external_mcp_delete_evidence"),
+            0
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn external_committed_delete_loses_ack_after_revocation_or_downgrade() {
+        for revoke in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let (core, created) = core_and_grant(dir.path());
+            let grant = enable_delete(&core, &created);
+            seed_calls(&core, &["call_deleted"]);
+            let mut socket = connect(&core).await;
+            send(
+                &mut socket,
+                "external_authenticate",
+                json!({"token": created.token}),
+            )
+            .await;
+            assert_eq!(reply(&mut socket).await.unwrap()["result"], json!({}));
+            let (committed, resume) = pause_next(&core, Checkpoint::BeforeRelease);
+            send(
+                &mut socket,
+                "invoke_command",
+                json!({
+                    "command": "calls_delete", "args": {"call_ids": ["call_deleted"]}
+                }),
+            )
+            .await;
+            within(committed).await.unwrap();
+            assert_eq!(count(&core, "SELECT count(*) FROM calls"), 0);
+            assert_eq!(
+                count(&core, "SELECT count(*) FROM external_mcp_delete_evidence"),
+                1
+            );
+            assert_eq!(count(&core, "SELECT count(*) FROM audit_log"), 0);
+            if revoke {
+                core.revoke_external_grant(&settings(), ExternalGrantIdArgs { grant_id: grant.id })
+                    .unwrap();
+            } else {
+                core.set_external_grant_level(
+                    &settings(),
+                    ExternalGrantSetLevelArgs {
+                        grant_id: grant.id,
+                        access_level: ExternalGrantLevel::Read,
+                        rev: grant.rev,
+                    },
+                )
+                .unwrap();
+            }
+            resume.send(()).unwrap();
+            let response = reply(&mut socket).await;
+            if revoke {
+                assert!(response.is_none(), "{response:?}");
+                assert_eq!(count(&core, "SELECT count(*) FROM audit_log"), 0);
+            } else {
+                let response = response.unwrap();
+                assert_eq!(response["result"]["error"]["code"], "permission_denied");
+                assert!(response["result"].get("result").is_none());
+                assert_eq!(count(&core, "SELECT count(*) FROM audit_log"), 1);
+            }
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn external_release_rechecks_call_policy_and_global_mode_after_dispatch() {
+        for change in [
+            "UPDATE calls SET privacy_class = 'sensitive' WHERE id = 'call_visible'",
+            "UPDATE calls SET mode_used = 'local_only' WHERE id = 'call_visible'",
+            r#"INSERT OR REPLACE INTO settings (key, value) VALUES ('privacy', '{"mode":"local_only"}')"#,
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let (core, created) = core_and_grant(dir.path());
+            seed_calls(&core, &["call_visible"]);
+            let mut socket = connect(&core).await;
+            send(
+                &mut socket,
+                "external_authenticate",
+                json!({"token": created.token}),
+            )
+            .await;
+            assert_eq!(reply(&mut socket).await.unwrap()["result"], json!({}));
+            let (pending, resume) = pause_next(&core, Checkpoint::BeforeRelease);
+            send(
+                &mut socket,
+                "invoke_command",
+                json!({
+                    "command": "call_get", "args": {"call_id": "call_visible"}
+                }),
+            )
+            .await;
+            within(pending).await.unwrap();
+            core.store()
+                .on_writer(move |conn| {
+                    conn.execute(change, []).map_err(internal)?;
+                    Ok(())
+                })
+                .unwrap();
+            resume.send(()).unwrap();
+            let response = reply(&mut socket).await.unwrap();
+            assert_eq!(
+                response["result"]["error"]["code"], "permission_denied",
+                "{response}"
+            );
+            assert!(response["result"].get("result").is_none());
+            assert_eq!(count(&core, "SELECT count(*) FROM audit_log"), 1);
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn external_source_hit_rechecks_privacy_and_scope_after_search() {
+        for restriction in [
+            "UPDATE sources SET privacy_class = 'sensitive' WHERE id = 'src_notes'",
+            r#"UPDATE sources SET scope = '{"type":"limited","call_types":["interview"],"people":[]}' WHERE id = 'src_notes'"#,
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let (core, created) = core_and_grant(dir.path());
+            core.store().on_writer(|conn| {
+                conn.execute_batch(r#"
+                    INSERT INTO sources (id, rev, kind, name, location, mode, privacy_class, scope, status)
+                    VALUES ('src_notes', 1, 'folder', 'Notes', '/notes', 'indexed', 'normal',
+                            '{"type":"all_calls"}', '{"type":"idle"}');
+                    INSERT INTO documents (id, source_id, uri, title, mime, content_hash, indexed_at)
+                    VALUES ('doc_notes', 'src_notes', 'notes.md', 'Release notes', 'text/markdown', 'hash', 1);
+                    INSERT INTO doc_chunks (id, document_id, heading_path, text, text_norm, token_count)
+                    VALUES ('chk_notes', 'doc_notes', '[]', 'Protected lantern plan', 'protected lantern plan', 3);
+                "#).map_err(internal)?;
+                Ok(())
+            }).unwrap();
+            let mut socket = connect(&core).await;
+            send(
+                &mut socket,
+                "external_authenticate",
+                json!({"token": created.token}),
+            )
+            .await;
+            assert_eq!(reply(&mut socket).await.unwrap()["result"], json!({}));
+            let search = json!({
+                "command": "search", "args": {"query": "lantern", "filter": {"call_types": ["planning"]}}
+            });
+            send(&mut socket, "invoke_command", search.clone()).await;
+            let response = reply(&mut socket).await.unwrap();
+            assert!(
+                response["result"]["result"]["documents"][0]["snippet"].is_string(),
+                "{response}"
+            );
+
+            let (pending, resume) = pause_next(&core, Checkpoint::BeforeRelease);
+            send(&mut socket, "invoke_command", search).await;
+            within(pending).await.unwrap();
+            core.store()
+                .on_writer(move |conn| {
+                    conn.execute(restriction, []).map_err(internal)?;
+                    Ok(())
+                })
+                .unwrap();
+            resume.send(()).unwrap();
+            let response = reply(&mut socket).await.unwrap();
+            assert_eq!(
+                response["result"]["error"]["code"], "permission_denied",
+                "{response}"
+            );
+            assert!(response["result"].get("result").is_none());
+        }
     }
 
     #[test]

@@ -148,6 +148,14 @@ impl CoreApi for Core {
         Ok(handle)
     }
 
+    async fn transcript_snapshot(
+        &self,
+        _ctx: &CommandCtx,
+        args: CallIdArgs,
+    ) -> Result<TranscriptSnapshot, CoreError> {
+        self.read_transcript_snapshot(&args.call_id)
+    }
+
     async fn transcript_span(
         &self,
         _ctx: &CommandCtx,
@@ -291,8 +299,8 @@ impl CoreApi for Core {
         self.start_ask(ctx, args, channel)
     }
 
-    async fn ask_stop(&self, _ctx: &CommandCtx, args: AskTurnArgs) -> Result<Ack, CoreError> {
-        self.stop_ask(args)
+    async fn ask_stop(&self, ctx: &CommandCtx, args: AskTurnArgs) -> Result<Ack, CoreError> {
+        self.stop_ask(ctx, args)
     }
 
     async fn copilot_catch_up(
@@ -1531,10 +1539,10 @@ impl CoreApi for Core {
 
     async fn card_rate(
         &self,
-        _ctx: &CommandCtx,
+        ctx: &CommandCtx,
         args: CardRateArgs,
     ) -> Result<CardMutation, CoreError> {
-        self.rate_card(args)
+        self.rate_card(ctx, args)
     }
 
     async fn perf_overview(

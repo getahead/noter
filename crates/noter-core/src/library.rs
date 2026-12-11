@@ -908,12 +908,12 @@ impl Core {
         // @cpt-begin:cpt-noter-flow-core-library-calls-delete:p1:inst-delete-run
         // @cpt-begin:cpt-noter-algo-core-library-calls-delete:p1:inst-del-for
         // @cpt-begin:cpt-noter-algo-core-library-calls-delete:p1:inst-del-tx
-        let deleted = self.store().delete(
-            "call",
-            "calls",
-            ids,
-            self.change_meta(ctx, "Deleted a call".into(), "calls_delete"),
-        )?;
+        let meta = self.change_meta(ctx, "Deleted a call".into(), "calls_delete");
+        let deleted = if let noter_protocol::ipc::Caller::External { grant_id } = &ctx.caller {
+            crate::mcp::external_policy::delete_calls(self.store(), grant_id, ids, meta)?
+        } else {
+            self.store().delete("call", "calls", ids, meta)?
+        };
         if self.store().incremental_vacuum().is_err() {
             self.log(object(json!({
                 "level": "warn",

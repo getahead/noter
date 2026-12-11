@@ -202,7 +202,7 @@ async fn external_socket_rejects_positional_request_envelopes() {
     let response = send(&mut socket, request("list_commands", json!({})))
         .await
         .unwrap();
-    assert_eq!(response["result"]["error"]["code"], "not_implemented");
+    assert!(response["result"]["commands"].is_array(), "{response}");
 }
 
 #[tokio::test]
@@ -229,7 +229,7 @@ async fn external_socket_rejects_positional_tool_parameters() {
         json!({"call_id": "call_unknown"}),
     )
     .await;
-    assert_eq!(response["result"]["error"]["code"], "not_implemented");
+    assert_eq!(response["result"]["error"]["code"], "not_found");
 }
 
 #[tokio::test]
@@ -528,8 +528,23 @@ async fn external_invocation_checks_exact_names_and_current_grant_before_dispatc
         let discovery = send(&mut socket, request("list_commands", json!({})))
             .await
             .unwrap();
-        assert_eq!(discovery["result"]["error"]["code"], "not_implemented");
-        assert!(discovery["result"].get("commands").is_none());
+        let visible = discovery["result"]["commands"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{discovery}"));
+        for spec in COMMANDS {
+            let expected = match spec.external_access {
+                ExternalAccess::Read => true,
+                ExternalAccess::Edit => may_edit,
+                ExternalAccess::Delete => may_delete,
+                ExternalAccess::Never => false,
+            };
+            assert_eq!(
+                visible.iter().any(|entry| entry["name"] == spec.name),
+                expected,
+                "{}",
+                spec.name
+            );
+        }
         for (command, args, allowed) in [
             (
                 "transcript_snapshot",
@@ -548,7 +563,7 @@ async fn external_invocation_checks_exact_names_and_current_grant_before_dispatc
             ),
         ] {
             let code = if allowed {
-                "not_implemented"
+                "not_found"
             } else {
                 "permission_denied"
             };
@@ -604,7 +619,11 @@ async fn external_invocation_checks_exact_names_and_current_grant_before_dispatc
     );
     assert_eq!(
         common::count(dir.path(), "SELECT COUNT(*) FROM audit_log"),
-        0
+        3 * (COMMANDS
+            .iter()
+            .filter(|spec| spec.external_access == ExternalAccess::Never)
+            .count() as i64
+            + 9)
     );
 }
 
@@ -684,7 +703,7 @@ async fn excluded_external_commands_leave_policy_and_native_actions_untouched() 
     )
     .unwrap();
 
-    let counts = ["changes", "job_runs", "audit_log"]
+    let counts = ["changes", "job_runs"]
         .map(|table| common::count(dir.path(), &format!("SELECT COUNT(*) FROM {table}")));
     let _ = std::mem::take(&mut *actions.0.lock().unwrap());
     let commands = [
@@ -747,11 +766,14 @@ async fn excluded_external_commands_leave_policy_and_native_actions_untouched() 
         ),
     ];
 
-    for level in [
+    for (index, level) in [
         ExternalGrantLevel::Read,
         ExternalGrantLevel::Edit,
         ExternalGrantLevel::Delete,
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let created = create(&core, level).await;
         let mut socket = connect(&core).await;
         assert_eq!(auth(&mut socket, &created.token).await["result"], json!({}));
@@ -783,9 +805,16 @@ async fn excluded_external_commands_leave_policy_and_native_actions_untouched() 
         assert_eq!(source.rev, Rev(1));
         assert!(destination.path().read_dir().unwrap().next().is_none());
         assert_eq!(
-            ["changes", "job_runs", "audit_log"]
+            ["changes", "job_runs"]
                 .map(|table| common::count(dir.path(), &format!("SELECT COUNT(*) FROM {table}"))),
             counts
+        );
+        assert_eq!(
+            common::count(
+                dir.path(),
+                "SELECT COUNT(*) FROM audit_log WHERE recipient_kind = 'external'"
+            ),
+            ((index + 1) * commands.len()) as i64
         );
         let recorded = actions.0.lock().unwrap();
         assert!(recorded.is_empty(), "{level:?} triggered {recorded:?}");
@@ -936,4 +965,650 @@ async fn external_field_rules_refuse_item_policy_fields_and_new_speaker_people()
         common::text(dir.path(), "SELECT text FROM items WHERE id = 'itm_a'").as_deref(),
         Some("Allowed edit"),
     );
+}
+
+async fn set_mode(core: &Core, mode: PrivacyMode) {
+    let settings = window(WindowLabel::Settings);
+    let current = core.settings_get(&settings, NoArgs {}).await.unwrap();
+    core.settings_update(
+        &settings,
+        SettingsUpdateArgs {
+            rev: current.rev,
+            section: SettingsSection::Privacy(PrivacySettings {
+                mode,
+                pseudonymise_names: mode == PrivacyMode::CloudRedacted,
+                ..current.privacy
+            }),
+        },
+    )
+    .await
+    .unwrap();
+}
+
+fn transcript_fixture(core: &Core) {
+    core.store()
+        .insert_batch(vec![
+            common::call("call_visible", 1),
+            common::call("call_private", 2),
+            common::person("per_alex", "Alexandria Example"),
+            common::speaker(
+                "spk_alex",
+                "call_visible",
+                "Alexandria Example",
+                Some("per_alex"),
+                Some(1),
+            ),
+            common::speaker("spk_unknown", "call_visible", "Speaker 2", None, Some(2)),
+            common::item("itm_a", "call_visible", "action_item", None),
+            common::row(
+                "segments",
+                &[
+                    ("id", json!("seg_a")),
+                    ("call_id", json!("call_visible")),
+                    ("speaker_id", json!("spk_alex")),
+                    ("channel", json!("sys")),
+                    ("pass", json!("live")),
+                    ("t0_ms", json!(1)),
+                    ("t1_ms", json!(1000)),
+                    (
+                        "text",
+                        json!("Alexandria Example emailed alex@example.org about teh plan"),
+                    ),
+                    (
+                        "text_norm",
+                        json!("alexandria example emailed alex@example.org about teh plan"),
+                    ),
+                ],
+            ),
+        ])
+        .unwrap();
+}
+
+#[tokio::test]
+async fn external_snapshot_withholds_sensitive_calls_and_audits_redaction() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    transcript_fixture(&core);
+    set_mode(&core, PrivacyMode::CloudRedacted).await;
+    core.capture_set_sensitive(
+        &window(WindowLabel::Main),
+        SensitiveArgs {
+            call_id: CallId::new("call_private"),
+            sensitive: true,
+        },
+    )
+    .await
+    .unwrap();
+    let grant = create(&core, ExternalGrantLevel::Read).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &grant.token).await;
+    let withheld = invoke(
+        &mut socket,
+        "transcript_snapshot",
+        json!({"call_id": "call_private"}),
+    )
+    .await;
+    assert_eq!(
+        withheld["result"]["error"]["code"], "permission_denied",
+        "{withheld}"
+    );
+    let reply = invoke(
+        &mut socket,
+        "transcript_snapshot",
+        json!({"call_id": "call_visible"}),
+    )
+    .await;
+    let segment = &reply["result"]["result"]["segments"][0];
+    assert_eq!(segment["id"], "seg_a", "{reply}");
+    let text = segment["text"].as_str().unwrap();
+    assert!(!text.contains("alex@example.org"), "{text}");
+    assert_eq!(common::count(dir.path(),
+        "SELECT COUNT(*) FROM audit_log WHERE kind = 'tool_result' AND recipient_kind = 'external'
+         AND command_or_tool_name = 'transcript_snapshot' AND destination = 'Client'
+         AND llm_run_id IS NULL AND runtime_choice IS NULL"), 2);
+    assert_eq!(
+        core.external_grant_list(&window(WindowLabel::Settings), NoArgs {})
+            .await
+            .unwrap()
+            .grants[0]
+            .last_used_at,
+        Some(TimestampMs(1234)),
+    );
+}
+
+#[tokio::test]
+async fn external_edit_and_delete_round_trip_history_after_revocation() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    transcript_fixture(&core);
+    set_mode(&core, PrivacyMode::CloudAllowed).await;
+    let main = window(WindowLabel::Main);
+    let local = core
+        .item_edit(
+            &main,
+            serde_json::from_value(json!({
+                "item_id": "itm_a", "rev": 1, "patch": {"text": "Local edit"}
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let grant = create(&core, ExternalGrantLevel::Delete).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &grant.token).await;
+    let edit = invoke(
+        &mut socket,
+        "item_edit",
+        json!({
+            "item_id": "itm_a", "rev": local.item.rev, "patch": {"text": "External edit"}
+        }),
+    )
+    .await;
+    assert!(edit["result"]["result"]["change_id"].is_string(), "{edit}");
+    let deleted = invoke(
+        &mut socket,
+        "calls_delete",
+        json!({"call_ids": ["call_private"]}),
+    )
+    .await;
+    assert_eq!(
+        deleted["result"],
+        json!({"result":{"deleted": 1}}),
+        "{deleted}"
+    );
+    assert_eq!(
+        common::count(
+            dir.path(),
+            "SELECT COUNT(*) FROM calls WHERE id = 'call_private'"
+        ),
+        0
+    );
+    assert_eq!(common::count(dir.path(),
+        "SELECT COUNT(*) FROM audit_log WHERE recipient_kind = 'external' AND command_or_tool_name = 'calls_delete'"), 1);
+    core.external_grant_revoke(
+        &window(WindowLabel::Settings),
+        ExternalGrantIdArgs {
+            grant_id: grant.grant.id.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    let undone = dispatch_json(
+        &*core,
+        &main,
+        "change_undo",
+        json!({
+            "target": {"type": "change", "change_id": edit["result"]["result"]["change_id"]}
+        }),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(undone["undone"], 1);
+    assert_eq!(
+        common::text(dir.path(), "SELECT text FROM items WHERE id = 'itm_a'").as_deref(),
+        Some("Local edit")
+    );
+    assert_eq!(
+        common::count(
+            dir.path(),
+            "SELECT count(*) FROM changes WHERE entity_id = 'call_private' AND undoable = 0
+         AND before IS NULL AND after IS NULL AND delta IS NULL AND surface IS NULL"
+        ),
+        1
+    );
+    let history = dispatch_json(
+        &*core,
+        &main,
+        "history_list",
+        json!({
+            "target": {"type": "all"}, "actor": "all", "page": {"limit": 50}
+        }),
+        None,
+    )
+    .await
+    .unwrap();
+    let rows = history["rows"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{history}"));
+    let actor = serde_json::to_value(Actor::External {
+        grant_id: grant.grant.id,
+        client_label: "Client".into(),
+    })
+    .unwrap();
+    assert_eq!(
+        rows.iter().filter(|row| row["actor"] == actor).count(),
+        2,
+        "{history}"
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row["actor"] == json!({"type": "you"})),
+        "{history}"
+    );
+}
+
+#[tokio::test]
+async fn external_projection_omits_local_fields_from_eligible_replies() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    transcript_fixture(&core);
+    set_mode(&core, PrivacyMode::CloudAllowed).await;
+    let main = window(WindowLabel::Main);
+    core.item_edit(
+        &main,
+        serde_json::from_value(json!({
+            "item_id": "itm_a", "rev": 1, "patch": {"text": "Local edit"}
+        }))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    common::exec(dir.path(),
+        "INSERT OR IGNORE INTO jobs (id, kind, trigger) VALUES
+           ('job_archive_pass', 'archive_pass', 'after_call'), ('job_post_call', 'post_call', 'after_call');
+         INSERT INTO job_runs (id, job_id, subject, started_at, finished_at, status, archive_rerun_rev)
+         SELECT 'run_archive', id, 'call_visible', 1, 2, 'succeeded', 1 FROM jobs WHERE kind = 'archive_pass';
+         INSERT INTO job_runs (id, job_id, subject, started_at, finished_at, status)
+         SELECT 'run_output', id, 'call_visible', 1, 2, 'succeeded' FROM jobs WHERE kind = 'post_call';"
+    ).unwrap();
+    let grant = create(&core, ExternalGrantLevel::Read).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &grant.token).await;
+    for (command, args, local_only) in [
+        ("item_get", json!({"item_id": "itm_a"}), "history"),
+        (
+            "call_get",
+            json!({"call_id": "call_visible"}),
+            "archive_rerun",
+        ),
+        (
+            "outputs_get",
+            json!({"call_id": "call_visible"}),
+            "processing_run",
+        ),
+    ] {
+        let local = dispatch_json(&*core, &main, command, args.clone(), None)
+            .await
+            .unwrap();
+        let reply = invoke(&mut socket, command, args).await;
+        let mut expected = local;
+        let embedded = expected
+            .as_object_mut()
+            .unwrap()
+            .remove(local_only)
+            .unwrap();
+        assert!(
+            !embedded.is_null(),
+            "{command} must exercise removal of a populated field"
+        );
+        assert_eq!(reply["result"]["result"], expected, "{reply}");
+    }
+}
+
+#[tokio::test]
+async fn external_release_tokens_translate_offsets_and_reject_other_views() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    transcript_fixture(&core);
+    set_mode(&core, PrivacyMode::CloudRedacted).await;
+    let grant = create(&core, ExternalGrantLevel::Edit).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &grant.token).await;
+    let args = json!({"call_id": "call_visible"});
+    let first = invoke(&mut socket, "transcript_snapshot", args.clone()).await;
+    let second = invoke(&mut socket, "transcript_snapshot", args).await;
+    let older = &first["result"]["result"]["segments"][0];
+    let segment = &second["result"]["result"]["segments"][0];
+    let released = segment["text"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{second}"));
+    let term = released.find("teh").unwrap();
+    let start = released[..term].encode_utf16().count();
+    let range = json!({"start": start, "end": start + 3});
+    assert_eq!(segment["text"], older["text"]);
+    assert_ne!(segment["release_token"], older["release_token"]);
+    let mut fix = json!({
+        "call_id": "call_visible", "segment_id": "seg_a", "range": range,
+        "replacement": "the", "add_to_glossary": true,
+    });
+    for token in [
+        Value::Null,
+        older["release_token"].clone(),
+        json!("unrecognized"),
+    ] {
+        fix["release_token"] = token;
+        let refused = invoke(&mut socket, "transcript_fix_term", fix.clone()).await;
+        assert_eq!(
+            refused["result"]["error"]["code"], "invalid_input",
+            "{refused}"
+        );
+    }
+    let mut overlap = fix.clone();
+    overlap["release_token"] = segment["release_token"].clone();
+    overlap["range"] = json!({"start": 1, "end": 4});
+    let refused = invoke(&mut socket, "transcript_fix_term", overlap).await;
+    assert_eq!(
+        refused["result"]["error"]["code"], "invalid_input",
+        "{refused}"
+    );
+    fix["release_token"] = segment["release_token"].clone();
+    let mut stale = fix.clone();
+    let result = invoke(&mut socket, "transcript_fix_term", fix).await;
+    stale["replacement"] = json!("BAD");
+    let refused = invoke(&mut socket, "transcript_fix_term", stale).await;
+    assert_eq!(
+        refused["result"]["error"]["code"], "invalid_input",
+        "{refused}"
+    );
+    assert!(
+        result["result"]["result"]["segment"]["text"]
+            .as_str()
+            .unwrap_or("")
+            .ends_with("the plan"),
+        "{result}"
+    );
+    assert!(
+        common::text(dir.path(), "SELECT text FROM segments WHERE id = 'seg_a'")
+            .unwrap()
+            .ends_with("the plan")
+    );
+    assert!(
+        result["result"]["result"]["glossary_term_id"].is_string(),
+        "{result}"
+    );
+    let updated = &result["result"]["result"]["segment"];
+    let released = updated["text"].as_str().unwrap();
+    let at = released[..released.find("the plan").unwrap()]
+        .encode_utf16()
+        .count();
+    let split = invoke(
+        &mut socket,
+        "transcript_split_segment",
+        json!({
+            "call_id": "call_visible",
+            "segment_id": "seg_a",
+            "at": at,
+            "speaker": {"type": "existing", "speaker_id": "spk_alex"},
+            "expected_text": released,
+            "release_token": updated["release_token"],
+        }),
+    )
+    .await;
+    assert_eq!(
+        split["result"]["result"]["segments"][1]["text"], "the plan",
+        "{split}"
+    );
+    assert!(split["result"]["result"]["change_id"].is_string());
+}
+
+#[tokio::test]
+async fn external_today_and_proposals_project_nested_span_deltas() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    transcript_fixture(&core);
+    set_mode(&core, PrivacyMode::CloudAllowed).await;
+    core.store()
+        .insert_batch(vec![common::row(
+            "changes",
+            &[
+                ("id", json!("chg_proposal")),
+                ("ts", json!(1)),
+                ("actor", json!("job:job_reconcile_terms")),
+                ("entity_type", json!("segment")),
+                ("entity_id", json!("seg_a")),
+                ("field", json!("text")),
+                ("before", json!("private before")),
+                ("after", json!("private after")),
+                ("summary", json!("Apply term")),
+                ("reason", json!("Suggested fix")),
+                ("status", json!("proposed")),
+                ("batch_id", json!("bat_term")),
+                ("proposal_kind", json!("apply_term")),
+            ],
+        )])
+        .unwrap();
+    let grant = create(&core, ExternalGrantLevel::Read).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &grant.token).await;
+    for (command, args, collection) in [
+        ("today_get", json!({}), "proposals"),
+        ("proposals_list", json!({"kinds": [], "page": {}}), "rows"),
+    ] {
+        let mut local = dispatch_json(
+            &*core,
+            &window(WindowLabel::Main),
+            command,
+            args.clone(),
+            None,
+        )
+        .await
+        .unwrap();
+        let reply = invoke(&mut socket, command, args).await;
+        let span = local[collection][0]["spans"][0]
+            .as_object_mut()
+            .unwrap_or_else(|| panic!("missing local span in {command}"));
+        assert_eq!(span.remove("before"), Some(json!("private before")));
+        assert_eq!(span.remove("after"), Some(json!("private after")));
+        let result = &reply["result"]["result"];
+        assert_eq!(*result, local, "{reply}");
+        for key in [
+            "before",
+            "after",
+            "history",
+            "embedding",
+            "embeddings",
+            "archive_rerun",
+            "processing_run",
+        ] {
+            assert!(!has_key(result, key), "{key} in {reply}");
+        }
+    }
+}
+
+fn has_key(value: &Value, name: &str) -> bool {
+    match value {
+        Value::Object(object) => {
+            object.contains_key(name) || object.values().any(|value| has_key(value, name))
+        }
+        Value::Array(values) => values.iter().any(|value| has_key(value, name)),
+        _ => false,
+    }
+}
+
+#[tokio::test]
+async fn external_name_pseudonyms_are_stable_restore_on_edit_and_end_with_the_connection() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    transcript_fixture(&core);
+    set_mode(&core, PrivacyMode::CloudRedacted).await;
+    let grant = create(&core, ExternalGrantLevel::Edit).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &grant.token).await;
+    for _ in 0..2 {
+        let reply = invoke(
+            &mut socket,
+            "transcript_snapshot",
+            json!({"call_id": "call_visible"}),
+        )
+        .await;
+        let segment = &reply["result"]["result"]["segments"][0];
+        let text = segment["text"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{reply}"));
+        assert!(text.starts_with("Person 1 emailed"), "{text}");
+        assert_eq!(segment["speaker"]["label"]["person"]["id"], "per_alex");
+        assert_eq!(
+            segment["speaker"]["label"]["person"]["display_name"],
+            "Person 1"
+        );
+    }
+    let edit = invoke(
+        &mut socket,
+        "item_edit",
+        json!({
+            "item_id": "itm_a", "rev": 1, "patch": {"text": "Ask Person 1"}
+        }),
+    )
+    .await;
+    assert_eq!(edit["result"]["result"]["item"]["rev"], 2, "{edit}");
+    assert_eq!(
+        common::text(dir.path(), "SELECT text FROM items WHERE id = 'itm_a'").as_deref(),
+        Some("Ask Alexandria Example"),
+    );
+    let mut fresh = connect(&core).await;
+    auth(&mut fresh, &grant.token).await;
+    let refused = invoke(
+        &mut fresh,
+        "item_edit",
+        json!({
+            "item_id": "itm_a", "rev": 2, "patch": {"text": "Ask Person 1 again"}
+        }),
+    )
+    .await;
+    assert_eq!(
+        refused["result"]["error"]["code"], "invalid_input",
+        "{refused}"
+    );
+    assert_eq!(
+        common::count(dir.path(), "SELECT rev FROM items WHERE id = 'itm_a'"),
+        2
+    );
+}
+
+#[tokio::test]
+async fn external_large_snapshot_and_failed_audit_return_only_transport_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    transcript_fixture(&core);
+    set_mode(&core, PrivacyMode::CloudAllowed).await;
+    let grant = create(&core, ExternalGrantLevel::Read).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &grant.token).await;
+    common::exec(
+        dir.path(),
+        "UPDATE segments SET text = replace(hex(zeroblob(524288)), '0', 'x') WHERE id = 'seg_a'",
+    )
+    .unwrap();
+    let large = invoke(
+        &mut socket,
+        "transcript_snapshot",
+        json!({"call_id": "call_visible"}),
+    )
+    .await;
+    assert_eq!(large["error"]["code"], -32003, "{large}");
+    assert!(large["result"].is_null());
+    assert_eq!(
+        common::count(dir.path(), "SELECT count(*) FROM audit_log"),
+        0
+    );
+    common::exec(dir.path(),
+        "UPDATE segments SET text = 'small' WHERE id = 'seg_a';
+        CREATE TRIGGER reject_external_audit BEFORE INSERT ON audit_log WHEN NEW.recipient_kind = 'external'
+        BEGIN SELECT RAISE(ABORT, 'unable to write audit'); END;",
+    ).unwrap();
+    let failed = invoke(
+        &mut socket,
+        "transcript_snapshot",
+        json!({"call_id": "call_visible"}),
+    )
+    .await;
+    assert_eq!(failed["error"]["code"], -32603, "{failed}");
+    assert!(failed["result"].is_null());
+    assert_eq!(
+        common::count(dir.path(), "SELECT count(*) FROM audit_log"),
+        0
+    );
+}
+
+struct AuditDestination(PathBuf);
+
+impl NativeOps for AuditDestination {
+    fn save_panel<'a>(&'a self, _: &'a str, kind: SaveKind) -> BoxFuture<'a, Option<PathBuf>> {
+        let path = self.0.join(match kind {
+            SaveKind::Markdown => "audit.md",
+            _ => "audit.json",
+        });
+        Box::pin(async move { Some(path) })
+    }
+
+    fn open_panel(&self, _: SaveKind) -> BoxFuture<'_, Option<PathBuf>> {
+        Box::pin(async { None })
+    }
+
+    fn clipboard_write(&self, _: &noter_core::ClipboardText) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn launch(
+        &self,
+        _: LaunchPath,
+        _: &noter_core::LaunchRequest,
+    ) -> BoxFuture<'_, Result<(), ErrorCode>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+#[tokio::test]
+async fn external_audit_export_keeps_grant_and_command_with_duplicate_labels() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = Arc::new(
+        Core::open(
+            dir.path(),
+            CoreDeps {
+                native_ops: Arc::new(AuditDestination(dir.path().to_owned())),
+                ..deps()
+            },
+        )
+        .unwrap(),
+    );
+    transcript_fixture(&core);
+    let first = create(&core, ExternalGrantLevel::Read).await;
+    let second = create(&core, ExternalGrantLevel::Read).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &first.token).await;
+    let reply = invoke(&mut socket, "call_get", json!({"call_id": "call_visible"})).await;
+    assert!(reply["result"]["result"].is_object(), "{reply}");
+    let settings = window(WindowLabel::Settings);
+    let list = core
+        .external_grant_list(&settings, NoArgs {})
+        .await
+        .unwrap();
+    for grant in list.grants {
+        let expected = (grant.id == first.grant.id).then_some(TimestampMs(1234));
+        assert_eq!(grant.last_used_at, expected);
+        if expected.is_none() {
+            assert_eq!(grant.id, second.grant.id);
+        }
+    }
+    for format in [LogFormat::Json, LogFormat::Markdown] {
+        let export = core
+            .audit_export(
+                &settings,
+                AuditExportArgs {
+                    from: None,
+                    to: None,
+                    call_id: None,
+                    format,
+                },
+            )
+            .await
+            .unwrap();
+        let body = std::fs::read_to_string(export.path).unwrap();
+        if format == LogFormat::Json {
+            let exported: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(exported[0]["destination"], "Client");
+            assert_eq!(exported[0]["recipient_kind"], "external");
+            assert_eq!(exported[0]["grant_id"], json!(first.grant.id));
+            assert_eq!(exported[0]["command_or_tool_name"], "call_get");
+            assert!(exported[0]["llm_run_id"].is_null() && exported[0]["runtime"].is_null());
+        } else {
+            assert!(body.contains("External client: Client"), "{body}");
+            assert!(body.contains("call\\_get"), "{body}");
+            assert!(
+                body.contains(&first.grant.id.as_str().replace('_', "\\_")),
+                "{body}"
+            );
+        }
+    }
 }

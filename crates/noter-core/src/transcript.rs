@@ -573,6 +573,35 @@ impl Core {
         // @cpt-end:cpt-noter-flow-core-live-transcript-subscribe:p1:inst-return-snapshot
     }
 
+    // @cpt-flow:cpt-noter-flow-core-external-mcp-read:p1
+    // @cpt-dod:cpt-noter-dod-core-external-mcp-transcript-snapshot:p1
+    pub(crate) fn read_transcript_snapshot(
+        &self,
+        id: &CallId,
+    ) -> Result<TranscriptSnapshot, CoreError> {
+        // @cpt-begin:cpt-noter-flow-core-external-mcp-read:p1:inst-read-snapshot
+        let state = lock(&self.transcript.state);
+        let call = self
+            .store
+            .read(|conn| call_state(conn, id))?
+            .ok_or_else(|| CoreError::new(ErrorCode::NotFound, "no such call"))?;
+        let (heard, unpublished) = state.calls.get(id).filter(|_| call.live).map_or_else(
+            || (Heard::default(), HashSet::new()),
+            |live| {
+                (
+                    (
+                        live.hypotheses.clone(),
+                        live.hypothesis_lag,
+                        live.confirmed_lag,
+                    ),
+                    live.unpublished.clone(),
+                )
+            },
+        );
+        self.snapshot(id, &call, heard, &unpublished)
+        // @cpt-end:cpt-noter-flow-core-external-mcp-read:p1:inst-read-snapshot
+    }
+
     /// Everything committed and published for the call, read on the writer connection.
     fn snapshot(
         &self,
