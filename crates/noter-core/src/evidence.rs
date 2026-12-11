@@ -17,6 +17,11 @@ pub(crate) const EVIDENCE_COLUMNS: &str =
 
 /// A call's evidence cites the span it was said in, as `cal_x@83000-90000` (DESIGN-core: `ref` is a
 /// key, a pull request URL or a span).
+/// A call span as an evidence reference (`span_of` reads it back).
+pub(crate) fn span_ref(line: &Utterance) -> String {
+    format!("{}@{}-{}", line.call_id, line.t0_ms.0, line.t1_ms.0)
+}
+
 fn span_of(reference: &str) -> Option<TimeSpan> {
     let (call, range) = reference.split_once('@')?;
     let (t0, t1) = range.split_once('-')?;
@@ -31,9 +36,13 @@ fn span_of(reference: &str) -> Option<TimeSpan> {
 /// A line a person said in a call, and where.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Utterance {
+    /// The segment: what the model cites.
+    pub segment_id: String,
     pub call_id: CallId,
     pub t0_ms: OffsetMs,
     pub t1_ms: OffsetMs,
+    /// When it was said, epoch ms.
+    pub at: TimestampMs,
     pub text: String,
 }
 
@@ -48,7 +57,7 @@ impl Core {
         self.store()
             .read(move |c| {
                 c.prepare(
-                    "SELECT s.call_id, s.t0_ms, s.t1_ms, s.text
+                    "SELECT s.id, s.call_id, s.t0_ms, s.t1_ms, later.started_at + s.t0_ms, s.text
                      FROM items i
                      JOIN calls home ON home.id = i.call_id
                      JOIN items other ON other.topic_id = i.topic_id AND other.call_id <> i.call_id
@@ -63,10 +72,12 @@ impl Core {
                 )?
                 .query_map(params![id, SPEECH_LINES_MAX], |r| {
                     Ok(Utterance {
-                        call_id: CallId::new(r.get::<_, String>(0)?),
-                        t0_ms: OffsetMs(r.get(1)?),
-                        t1_ms: OffsetMs(r.get(2)?),
-                        text: r.get(3)?,
+                        segment_id: r.get(0)?,
+                        call_id: CallId::new(r.get::<_, String>(1)?),
+                        t0_ms: OffsetMs(r.get(2)?),
+                        t1_ms: OffsetMs(r.get(3)?),
+                        at: TimestampMs(r.get(4)?),
+                        text: r.get(5)?,
                     })
                 })?
                 .collect()

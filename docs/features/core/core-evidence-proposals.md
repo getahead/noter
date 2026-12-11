@@ -160,7 +160,7 @@ Let the user review the night's changes in one list and reverse a wrong correcti
 
 ### Collect and classify evidence
 
-- [ ] `p1` - **ID**: `cpt-noter-algo-core-evidence-proposals-collect`
+- [x] `p1` - **ID**: `cpt-noter-algo-core-evidence-proposals-collect`
 
 **Input**: Eligible evidence run, evidence settings, open items and later calls.
 
@@ -173,7 +173,7 @@ Let the user review the night's changes in one list and reverse a wrong correcti
 4. [x] - `p1` - **FOR EACH** candidate in batches of at most 200, yielding to capture between batches - `inst-collect-loop`
    1. [x] - `p1` - Route each enabled external lookup through the LLM egress gate, which writes `audit_log` with kind lookup before dispatch; pass keys as subprocess arguments, never shell commands - `inst-collect-egress`
    2. [x] - `p1` - Read Jira status category and transition date, and Bitbucket/GitHub merged pull requests whose title, branch or description carries the user-linked key; require the default target branch - `inst-collect-external`
-   3. [ ] - `p1` - Judge owner utterances about completion in later calls on the same topic with the local model and preserve the cited time span; sensitive call content stays local (no code yet: issue #1587) - `inst-collect-speech`
+   3. [x] - `p1` - Judge owner utterances about completion in later calls on the same topic with the local model and preserve the cited time span; sensitive call content stays local (no code yet: issue #1587) - `inst-collect-speech`
    4. [x] - `p1` - Run `cpt-noter-algo-core-evidence-proposals-close` for each collected fact - `inst-collect-classify`
 5. [x] - `p1` - **IF** a tracker cannot be reached, fail the run with `tracker_unreachable`; preserve earlier committed batches and their counts, and allow a fresh run through Run now - `inst-collect-unreachable`
 6. [x] - `p1` - **RETURN** counts and `jobs:progress`; a retry must not create a second closure or duplicate waiting proposal for the same target and evidence - `inst-collect-return`
