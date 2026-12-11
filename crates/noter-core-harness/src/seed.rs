@@ -747,7 +747,7 @@ pub(super) fn metric_rows(name: &str, now: i64) -> Vec<noter_db::Insert> {
         ("call_1on1_anna", vec![BUDGET; 4]),
     ];
     match name {
-        "performance-bottleneck" | "performance-failed-rollup" => {
+        "performance-bottleneck" | "performance-failed-rollup" | "activity-failed-rollup" => {
             calls.push(("call_standup_mon", vec![BUDGET; 4]));
         }
         "performance-two-calls" => {}
@@ -855,7 +855,7 @@ pub(super) fn metric_rows(name: &str, now: i64) -> Vec<noter_db::Insert> {
 /// append-only and a scenario may be applied again.
 pub(super) fn cloud_rows(name: &str, stamp: u128) -> Vec<noter_db::Insert> {
     let calls: &[&str] = match name {
-        "performance-bottleneck" | "performance-failed-rollup" => &[
+        "performance-bottleneck" | "performance-failed-rollup" | "activity-failed-rollup" => &[
             "call_release_planning",
             "call_1on1_anna",
             "call_standup_mon",

@@ -494,3 +494,47 @@ pub fn hold_backup_until_cancelled(core: &Core) {
         std::sync::Arc::new(Held),
     );
 }
+
+/// Makes the metrics roll-up show progress (the harness core): three steps a moment apart, then the
+/// real roll-up, so a page can show the run as running with a part-way fraction before it ends
+/// (the real one finishes in a few milliseconds).
+pub fn slow_roll_up(core: &std::sync::Arc<Core>) {
+    use noter_jobs::Stop;
+    struct Steps(std::sync::Weak<Core>);
+    impl noter_jobs::JobHandler for Steps {
+        fn run<'a>(
+            &'a self,
+            ctx: &'a mut noter_jobs::RunCtx,
+        ) -> noter_jobs::BoxFuture<'a, Result<(), Stop>> {
+            Box::pin(async move {
+                let Some(core) = self.0.upgrade() else {
+                    return Err(Stop::Cancelled);
+                };
+                for step in 1..=3u32 {
+                    ctx.checkpoint().await?;
+                    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                    ctx.commit_batch(vec![], vec![], Some(step as f32 / 4.0))
+                        .await?;
+                }
+                ctx.checkpoint().await?;
+                let groups = tokio::task::spawn_blocking(move || core.roll_up_metrics())
+                    .await
+                    .map_err(|_| Stop::Cancelled)?
+                    .map_err(Stop::Failed)?;
+                ctx.commit_batch(
+                    vec![],
+                    vec![noter_protocol::model::CountEntry {
+                        label: "groups rolled up".into(),
+                        n: groups,
+                    }],
+                    Some(0.9),
+                )
+                .await
+            })
+        }
+    }
+    core.scheduler().register(
+        noter_protocol::model::JobKind::MetricsRollUp,
+        std::sync::Arc::new(Steps(std::sync::Arc::downgrade(core))),
+    );
+}

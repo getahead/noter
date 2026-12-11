@@ -833,15 +833,19 @@ pub fn scenario(name: &str, now: TimestampMs, w: &mut FakeWorld) -> Result<(), S
             ),
             ErrorCode::TrackerUnreachable,
         )?,
-        "activity-failed-rollup" => failed_run(
-            w,
-            (
-                "job_metrics_roll_up",
-                JobKind::MetricsRollUp,
-                "Metrics roll-up",
-            ),
-            ErrorCode::Internal,
-        )?,
+        // The failed roll-up has measured calls behind it: the retry reads the seven days.
+        "activity-failed-rollup" => {
+            measured_calls(w, true)?;
+            failed_run(
+                w,
+                (
+                    "job_metrics_roll_up",
+                    JobKind::MetricsRollUp,
+                    "Metrics roll-up",
+                ),
+                ErrorCode::Internal,
+            )?;
+        }
         // X-4, Performance: seven days of measured ticks (`seed::metric_rows`), over three calls.
         "performance-bottleneck" => measured_calls(w, true)?,
         "performance-failed-rollup" => {
@@ -1035,6 +1039,7 @@ impl Harness {
         core.start_first_run();
         let evidence_tools = Arc::new(ScriptedEvidenceTools::new());
         core.set_evidence_tools(evidence_tools.clone());
+        noter_core::testing::slow_roll_up(&core);
         // The core reads the accounts once at launch on its own (issue 1139): the world is
         // seeded only after that read, so a CLI probe answering late never overwrites it.
         core.accounts_read_at_launch().await;
@@ -1432,7 +1437,7 @@ impl Harness {
             // The Backup job now works until it is cancelled (what a long backup does).
             noter_core::testing::hold_backup_until_cancelled(&self.core);
         }
-        if !name.starts_with("performance-") {
+        if !name.starts_with("performance-") && name != "activity-failed-rollup" {
             return Ok(());
         }
         // The calls were re-seeded by the world (their metrics went with them): a scenario's
