@@ -63,9 +63,9 @@ Noter-started model runs use a local MCP child with a per-run token and stage th
 
 ## Decision Outcome
 
-Use a separate external MCP path over stdio and the existing Unix socket. The client starts the binary, which forwards requests over `run/core.sock` (mode 0600) with a long-lived token. The user creates and revokes that token in Settings. The binary opens no TCP port and needs Noter running. This reuses the core's local transport and avoids a new listener on the local network stack.
+Use a separate external MCP path over stdio and the existing Unix socket. The client starts the bundled `noter-mcp` binary in external mode. The binary forwards requests over `run/core.sock` (mode 0600) with a long-lived token. The user creates and revokes that token in Settings. The binary opens no TCP port and needs Noter running. This reuses the core's local transport and avoids a new listener on the local network stack.
 
-Treat every external result as cloud-bound and apply the full cloud egress gate. The gate checks privacy mode and the per-call sensitive flag, applies the required redaction and commits one `audit_log` row per tool result before release. Noter cannot verify how an external client uses the result after release.
+Treat every external result as cloud-bound and apply the full cloud egress gate. The gate checks privacy mode, call sensitivity and privacy class, and source privacy. It applies the required redaction and commits one `audit_log` row per tool result before release. Noter cannot verify how an external client uses the result after release.
 
 Eligible clients read, edit and delete directly through the core as single writer. Settings grants offer read, read and edit, or read, edit and delete. The core records the external client as the actor for every write. Owner decision O2 applies to Noter-started runs, which keep their per-run tokens and staged writes. This ADR supersedes no earlier ADR.
 
@@ -75,17 +75,19 @@ Use generic MCP tools to discover available commands and invoke one by name with
 
 ### Access level per command
 
-Add an external access level to each `CommandSpec` in the command registry and export it in the contract manifest. The registry classifies nearly all CoreApi commands for external use as `read`, `edit` or `delete`. An unclassified command defaults to `never`. Classify by actual effects, including indirect deletion in merge commands. The core checks the current grant and the command's level before dispatch. A test covers every registry entry and verifies the default and fixed exclusions. Keeping this metadata in the registry prevents policy drift between discovery and enforcement.
+Add an external access level to each `CommandSpec` in the command registry and export it in the contract manifest. The registry classifies eligible CoreApi commands as `read`, `edit` or `delete`. An unclassified command defaults to `never`. Classify by actual effects, including indirect deletion in merge commands. The core checks the current grant and the command's level before dispatch. A test covers every registry entry and verifies the default and fixed exclusions. Keeping this metadata in the registry prevents policy drift between discovery and enforcement.
 
 ### Never list
 
-Always deny the five Channel commands (`transcript_subscribe`, `levels_subscribe`, `cards_subscribe`, `ask_start` and `self_test_run`) and commands that require a window or OS action. Deny every command that manages grants, credentials including API keys, account sign-in or privacy settings. This includes `settings_update`, because it can change privacy mode or disable controls. Deny these commands at every grant level, including when a client supplies their names directly. This prevents a client from raising its own permission, obtaining credentials or weakening the egress gate.
+Always deny the five Channel commands (`transcript_subscribe`, `levels_subscribe`, `cards_subscribe`, `ask_start` and `self_test_run`) and commands that require a window or OS action. Deny every command that manages grants, credentials including API keys, or account sign-in. In M6 every command that can change egress policy is `never`. This includes `settings_update`, `capture_set_sensitive`, `source_update` and any other command that can change privacy mode, a call's sensitivity or privacy class, or a source's privacy or scope.
+
+A command is eligible only if every argument variant and every deferred job it starts keep their effects inside the core's data folder and pass any release through the egress gate. Classify `storage_move` and every command that can write files outside the data folder, use the clipboard, open a URL or start a process as `never`. Deny excluded commands at every grant level before any side effect, even when a client invokes them by exact name.
 
 ### Gate entry and audit identity
 
 Use a grant-bound gate session for each authenticated socket connection. The core binds the gate session to the verified grant and reads current privacy and grant state throughout the connection. Today `release_tool_result` requires a registered model run and derives the destination from the selected runtime. Add an external entry to the same result gate so that the core can reuse its release checks and redaction without creating an artificial model run. Record the external MCP client as the destination and retain its stable grant ID and the command or tool name on the `tool_result` audit row. Leave model-run and runtime fields empty. This attributes the release to the known recipient even when its model provider is unknown.
 
-Check the privacy mode and affected call or source before dispatch and recheck them at release. Resolve sensitivity from the data the command touches or returns, including derived records. A response that lacks a call ID still requires a sensitivity check when it contains call data. Keep audio, voice profiles and secrets outside the release path. Every tool result, including a safe typed refusal, goes through the gate and has one committed audit row before delivery. The core withholds protected data and fails closed if it cannot verify policy or write the audit. It rechecks active grants before each invocation and at release so revocation applies to open connections.
+Check privacy and affected data before dispatch. At release, re-read privacy mode, each affected or returned call's sensitivity and privacy class, and each affected or returned source's privacy. Use the same ordering boundary as grant revocation and level changes. A restrictive change committed before release wins and the gate withholds the protected result. Resolve sensitivity from the data the command touches or returns, including derived records. A response that lacks a call ID still requires a sensitivity check when it contains call data. Keep audio, voice profiles and secrets outside the release path. Every tool result, including a safe typed refusal, goes through the gate and has one committed audit row before delivery. The core withholds protected data and fails closed if it cannot verify policy or write the audit. It rechecks active grants before each invocation and at release so revocation applies to open connections.
 
 ### Redaction and writes
 
@@ -94,6 +96,8 @@ Keep the redaction map in the grant-bound connection session. Apply the same map
 ### Token storage
 
 Generate a high-entropy random token and persist only its cryptographic hash with the grant. Compare digests in constant time. Reveal the token once at creation and require a replacement token if the user loses it. Keep the token out of logs and future Settings reads. A hash lets the grant survive a restart and prevents a copy of the grant database from supplying usable credentials.
+
+Settings copies the token once when the user chooses the client instructions and warns that other apps can read the clipboard. Claude Code and Codex keep the token in their own private MCP configuration and pass it in the stdio child's environment. The mode 0600 socket limits access to the logged-in user. Within that account the grant trusts any process holding the token, including one that reads the clipboard or client configuration. Noter-started runs use a separate credential that expires when the run ends.
 
 ### Caller, actor and undo
 
@@ -119,7 +123,7 @@ M6 exposes four existing edit commands from the contract: `transcript_rename_spe
 
 ### Confirmation
 
-Verify the access matrix against the real core in M6, including direct calls to forbidden commands and revocation on an open connection. Verify that every delivered result has exactly one audit row and that privacy, sensitivity and audit failures withhold protected output. Exercise large snapshots to check release cost. Check revision conflicts, actor attribution, user undo of replayable edits and irreversible deletion. Verify that Noter-started runs still stage writes and lose tool access when their run ends. Confirm compatibility with Claude Code and Codex over stdio.
+Verify the access matrix against the real core in M6, including direct calls to forbidden commands and revocation on an open connection. Verify that every delivered result has exactly one audit row and that privacy, sensitivity and audit failures withhold protected output. Exercise large snapshots to check release cost. Check revision conflicts, actor attribution, user undo of replayable edits and irreversible deletion. Verify that Noter-started runs still stage writes and lose tool access when their run ends. Confirm that the copied instructions connect Claude Code and Codex over stdio from an installed release.
 
 ## Pros and Cons of the Options
 

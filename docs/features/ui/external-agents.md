@@ -132,15 +132,15 @@ The core feature owns grant storage, command authorization, the result gate, aud
 - The row shows the new level once the core confirms it.
 
 **Error Scenarios**:
-- A refusal leaves the last confirmed level in place and shows the typed error beside the row.
+- A refusal leaves the last confirmed level in place while the pane reports the typed error. On a stale revision the pane reloads current grant metadata and requires a new user selection.
 
 **Steps**:
 1. [ ] - `p7` - User selects a different level on an active grant row - `inst-select-level`
-2. [ ] - `p7` - API: `external_grant_set_level` with the grant ID and selected level - `inst-api-set-level`
+2. [ ] - `p7` - API: `external_grant_set_level` with the grant ID, selected level and confirmed `rev` - `inst-api-set-level`
 3. [ ] - `p7` - Keep the confirmed level visible while the request runs and disable another change on that row - `inst-await-level`
 4. [ ] - `p7` - **IF** the core refuses the change - `inst-if-level-refused`
-   1. [ ] - `p7` - **RETURN** the active row at its confirmed level with the localized typed error - `inst-show-level-error`
-5. [ ] - `p7` - **RETURN** the active row at the confirmed new level - `inst-return-level`
+   1. [ ] - `p7` - **RETURN** the active row with the localized typed error. For `conflict` with `detail.current_rev`, reload grant metadata, store its revision and show the latest confirmed level before another selection. Never resubmit the rejected choice automatically - `inst-show-level-error`
+5. [ ] - `p7` - **RETURN** the active row with the confirmed level and new `rev` - `inst-return-level`
 
 ### Revoke a grant
 
@@ -181,7 +181,7 @@ The core feature owns grant storage, command authorization, the result gate, aud
 
 **Steps**:
 1. [ ] - `p7` - Read the current privacy mode from the Settings state backed by `settings_get` - `inst-read-privacy`
-2. [ ] - `p7` - API: `external_grant_list` for active grant metadata - `inst-api-list`
+2. [ ] - `p7` - API: `external_grant_list` for active grant metadata including `rev` - `inst-api-list`
 3. [ ] - `p7` - **IF** either read fails - `inst-if-load-failed`
    1. [ ] - `p7` - **RETURN** a localized load error with retry - `inst-return-load-error`
 4. [ ] - `p7` - **IF** the core returns no active grants - `inst-if-empty`
@@ -202,12 +202,12 @@ The core feature owns grant storage, command authorization, the result gate, aud
 
 **Steps**:
 1. [ ] - `p7` - Resolve the catalogue template for the selected client and substitute the token for this view - `inst-render-client-instructions`
-2. [ ] - `p7` - **TRY** copying that client's instructions to the clipboard - `inst-try-copy`
+2. [ ] - `p7` - **TRY** copying that client's instructions and token to the clipboard after warning that other apps can read the clipboard - `inst-try-copy`
 3. [ ] - `p7` - **CATCH** a clipboard failure - `inst-catch-copy`
    1. [ ] - `p7` - **RETURN** a text error beside the copy control and keep the instructions selectable for retry or manual copy - `inst-return-copy-error`
-4. [ ] - `p7` - **RETURN** a text confirmation that the selected instructions were copied - `inst-return-copied`
+4. [ ] - `p7` - **RETURN** a text confirmation that the selected instructions were copied. Disable both copy controls after the first successful clipboard write - `inst-return-copied`
 
-Both templates tell the user to keep Noter running. Claude Code and Codex connection instructions: verify against the client documentation in phase 11.
+Both templates tell the user to keep Noter running and use the installed path to the bundled `noter-mcp` binary in external mode. The templates pass the token in the child environment described in the [core FEATURE](../core/core-external-mcp.md). Claude Code keeps the token in its private MCP entry in `~/.claude.json`. Codex keeps it in its own MCP entry in `~/.codex/config.toml` by default. Tell the user to keep the token out of shared project files. Follow the published client configuration syntax. [Claude Code MCP docs](https://code.claude.com/docs/en/mcp), [Codex MCP docs](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
 
 ## 4. States (CDSL)
 
@@ -268,7 +268,7 @@ Both templates tell the user to keep Noter running. Claude Code and Codex connec
 
 - [ ] `p7` - **ID**: `cpt-noter-dod-ui-external-agents-pane`
 
-The pane **MUST** use the `external_agents` ID from the phase 8 `SettingsPane` contract. Settings search and deep links **MUST** open the pane. Every user-facing string **MUST** use a key in the one message catalogue, `apps/desktop/src/i18n/en.ts`. This includes search keywords, client instruction templates, status and error text, and native alert copy. The pane **MUST** support keyboard navigation, VoiceOver and wrapping for longer translations.
+The pane **MUST** use the `external_agents` ID from the `SettingsPane` contract in the [core FEATURE](../core/core-external-mcp.md). Settings search and deep links **MUST** open the pane. Every user-facing string **MUST** use a key in the one message catalogue, `apps/desktop/src/i18n/en.ts`. This includes search keywords, client instruction templates, status and error text, and native alert copy. The pane **MUST** support keyboard navigation, VoiceOver and wrapping for longer translations.
 
 **Implements**:
 - `cpt-noter-algo-ui-external-agents-load-pane`
@@ -284,7 +284,7 @@ The pane **MUST** use the `external_agents` ID from the phase 8 `SettingsPane` c
 
 - [ ] `p7` - **ID**: `cpt-noter-dod-ui-external-agents-token`
 
-The creation view **MUST** show the plaintext token once from the create response. The pane **MUST** clear the token and rendered instructions on dismissal. The pane **MUST** keep plaintext out of later reads, persisted UI state, logs and errors. The core persists only the token hash under ADR-0005. The user can keep a saved copy of the plaintext token in their macOS Keychain. Settings keeps plaintext only for the open creation view.
+The creation view **MUST** show the plaintext token once from the create response. It **MUST** warn about clipboard access before copying and allow one successful copy of token-bearing instructions per creation. The pane **MUST** clear the token and rendered instructions on dismissal. The pane **MUST** keep plaintext out of later reads, persisted UI state, logs and errors. The core persists only the token hash under ADR-0005. The user can keep a saved copy of the plaintext token in their macOS Keychain. Settings keeps plaintext only for the open creation view.
 
 **Implements**:
 - `cpt-noter-flow-ui-external-agents-create-and-connect`
@@ -299,7 +299,7 @@ The creation view **MUST** show the plaintext token once from the create respons
 
 - [ ] `p7` - **ID**: `cpt-noter-dod-ui-external-agents-manage-grant`
 
-The pane **MUST** show permission and revocation changes after core confirmation. The native alert **MUST** offer cancel and explain the consequences of revocation. A failed operation **MUST** preserve the confirmed row and report the error. Past audit and History entries continue to identify the external client after revocation.
+The pane **MUST** show permission and revocation changes after core confirmation. The native alert **MUST** offer cancel and explain the consequences of revocation. A failed operation **MUST** preserve confirmed data and report the error. A stale revision **MUST** trigger a refresh of the grant metadata and require a new user selection before retrying. Past audit and History entries continue to identify the external client after revocation.
 
 The row **MUST** accept one pending action at a time.
 
@@ -326,8 +326,9 @@ The row **MUST** accept one pending action at a time.
 
 | Evidence | Scenarios |
 |----------|-----------|
-| UI unit tests | Extend `search.test.ts` and `settings-window.test.tsx` for the pane count, order, search and deep links. Cover load and retry, current privacy mode, last-use formatting, default level, create refusal, successful and failed clipboard writes, and token disposal in the pane unit tests. |
+| UI unit tests | Extend `search.test.ts` and `settings-window.test.tsx` for the pane count, order, search and deep links. Cover load and retry, current privacy mode, last-use formatting, default level, create refusal and token disposal in the pane unit tests. Verify both client copy paths warn about clipboard access, allow retry after failure and stop after the first successful copy. |
 | UI conformance tests | Drive the two DESIGN stories through the bridge fake. Assert the exact grant commands and arguments. Cover confirmed and refused level changes, cancel without IPC, revoke refusal and success, and return of metadata without the token. |
+| UI stale-revision conformance test | Assert that the pane sends grant ID, selected level and confirmed `rev`. Return `conflict` with `detail.current_rev` and assert that the pane reports it, refreshes the confirmed level and revision, and sends no repeat write until the user chooses again. |
 | E2E `cpt-noter-seq-settings-connect-external-agent` | Use `noter-core-harness` to create a grant through Settings and exercise a real stdio client request. Check last use, token lifetime after closure, level change and replacement after token loss. Cover creation and copy refusals through controlled test failures. |
 | E2E `cpt-noter-seq-settings-revoke-external-agent` | Use `noter-core-harness` to cancel and confirm revocation. Confirm the row remains on refusal. Verify the core refuses the client's next invocation on its open connection after revocation. |
 | Screenshot scenarios | Empty pane, populated pane, load error, Add Grant form, token and connect view with a test-only token, copy failure, row action error and native revoke confirmation. Exercise populated and creation views at minimum width with wrapped pseudo-locale labels. |

@@ -1936,7 +1936,7 @@ Every state in a screen's or component's States table must match a prototype sta
   - `cpt-noter-seq-settings-revoke-external-agent`
 
 - **Data**:
-  - The pane reads grant metadata from `cpt-noter-dbtable-external-mcp-grants` through the core.
+  - The pane reads grant metadata including `rev` from `cpt-noter-dbtable-external-mcp-grants` through the core. It refreshes that metadata after a stale level change.
 
 - **Prototype reuse**: Reuse the Settings shell and shared controls.
 

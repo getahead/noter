@@ -59,7 +59,7 @@ design: docs/DESIGN-core.md
 
 ### 1.1 Overview
 
-The user grants an external Claude Code or Codex client permission to call eligible core commands through `noter-mcp`. The core applies writes directly, identifies the client in History and gates every tool result as cloud-bound.
+The user grants an external Claude Code or Codex client permission to call eligible core commands through the bundled `noter-mcp` binary in external mode. The core applies writes directly, identifies the client in History and gates every tool result as cloud-bound.
 
 ### 1.2 Purpose
 
@@ -80,7 +80,7 @@ Users can set or withdraw access for each client in Settings. The core applies t
 | Actor | Role in Feature |
 | --- | --- |
 | Primary user | Creates a named grant, changes its level and revokes access in Settings. |
-| External Claude Code or Codex client | Starts `noter-mcp` over stdio and uses the grant to discover and invoke commands. |
+| External Claude Code or Codex client | Starts the bundled `noter-mcp` binary in external mode over MCP stdio and uses the grant to discover and invoke commands. |
 | Core | Authenticates clients, dispatches commands, records changes and controls result release. |
 
 ### 1.4 References
@@ -112,7 +112,7 @@ Users can set or withdraw access for each client in Settings. The core applies t
 3. [ ] - `p1` - Validate the Settings caller, label and grant level before creating the grant - `inst-grant-validate`
 4. [ ] - `p1` - Generate a high-entropy random token and commit the grant with only its unique cryptographic digest - `inst-grant-store`
 5. [ ] - `p1` - **RETURN** the new grant metadata and the plaintext token once after commit. Creation has no prior `rev` and returns no undo `change_id` - `inst-grant-return-created`
-6. [ ] - `p1` - When the user changes an active grant's level, apply the wanted level with the current `rev` and **RETURN** `conflict` with `current_rev` for a stale edit - `inst-grant-set-level`
+6. [ ] - `p1` - When the user changes an active grant's level, apply the desired level for the grant ID with the supplied `rev` and **RETURN** `conflict` with `detail.current_rev` for a stale edit without mutating the grant - `inst-grant-set-level`
 7. [ ] - `p1` - **RETURN** the confirmed metadata with its new revision after a level change. The change returns no undo `change_id` and leaves the token valid - `inst-grant-return-level`
 
 ### Authenticate a client connection
@@ -128,7 +128,7 @@ Users can set or withdraw access for each client in Settings. The core applies t
 - The bridge reports `not_ready` when the core is unavailable. The socket returns `-32602` for malformed socket parameters and `-32001` for missing, invalid or revoked credentials.
 
 **Steps**:
-1. [ ] - `p1` - Client starts `noter-mcp` in external mode with the grant token and connects to the existing mode 0600 `run/core.sock` - `inst-authenticate-connect`
+1. [ ] - `p1` - Client starts the bundled `noter-mcp` binary in external mode with the grant token and connects to the existing mode 0600 `run/core.sock` - `inst-authenticate-connect`
 2. [ ] - `p1` - Core validates the external socket request before treating it as a grant request - `inst-authenticate-parse`
 3. [ ] - `p1` - Core hashes the supplied token and compares digests in constant time to verify an active grant - `inst-authenticate-verify`
 4. [ ] - `p1` - **IF** verification fails **RETURN** the generic authentication error without grant metadata - `inst-authenticate-refuse`
@@ -246,7 +246,7 @@ Users can set or withdraw access for each client in Settings. The core applies t
 **Steps**:
 1. [ ] - `p1` - Load the current grant by the verified ID and refuse an inactive grant - `inst-authorize-current-grant`
 2. [ ] - `p1` - Read command levels from `CommandSpec`. Treat any unclassified command as `never` - `inst-authorize-registry`
-3. [ ] - `p1` - Apply the fixed exclusions at every level, including direct invocation by exact name - `inst-authorize-fixed-exclusions`
+3. [ ] - `p1` - Apply the fixed exclusions at every level before dispatch or any side effect, including job creation. Apply them to direct invocation by exact name - `inst-authorize-fixed-exclusions`
 4. [ ] - `p1` - Apply the grant matrix. Read allows `read`, Read and Edit adds `edit`, and Read, Edit and Delete adds `delete`. `never` always denies - `inst-authorize-matrix`
 5. [ ] - `p1` - **IF** the tool is Discovery **RETURN** only the registry entries allowed by the same matrix used for invocation - `inst-authorize-discovery`
 6. [ ] - `p1` - **IF** the command name is unknown **RETURN** `invalid_input` - `inst-authorize-unknown`
@@ -264,14 +264,16 @@ Users can set or withdraw access for each client in Settings. The core applies t
 **Output**: One audited result or a sanitized transport error without a tool payload.
 
 **Steps**:
-1. [ ] - `p1` - Recheck current grant liveness and level before release. Refuse revoked access and withhold results outside the current level - `inst-release-grant`
-2. [ ] - `p1` - Recheck current privacy mode and sensitivity of affected and returned calls and sources. Resolve provenance for derived results even when the response has no call ID - `inst-release-policy`
+1. [ ] - `p1` - Enter the release ordering boundary shared by grant revocation, grant level changes and privacy changes. Recheck current grant liveness and level. Refuse revoked access and withhold results outside the current level - `inst-release-grant`
+2. [ ] - `p1` - Re-read privacy mode, each affected or returned call's sensitivity and privacy class, and each affected or returned source's privacy within that boundary. Resolve provenance for derived results even when the response has no call ID. Withhold the protected result if a restrictive change committed before release - `inst-release-policy`
 3. [ ] - `p1` - Apply full cloud policy to results, discovery metadata and typed errors. Keep audio, voice profiles and secrets outside the release path - `inst-release-protected-data`
 4. [ ] - `p1` - Substitute a safe typed refusal where policy permits one. Local only blocks external data and all cloud modes block sensitive data - `inst-release-refusal`
-5. [ ] - `p1` - Apply the connection's redaction map when policy requires redaction. Preserve record IDs, revisions and allowed change handles - `inst-release-redact`
-6. [ ] - `p1` - Commit exactly one `tool_result` row in `audit_log` for the final payload, including any safe typed refusal. Record the external recipient, stable grant ID and command or tool name. Leave model-run and runtime fields empty - `inst-release-audit`
+5. [ ] - `p1` - Apply the connection's redaction map when policy requires redaction. Preserve record IDs, revisions and allowed change handles. Check the encoded response size before committing the audit row - `inst-release-redact`
+6. [ ] - `p1` - Commit exactly one `tool_result` row in `audit_log` for the final payload, including any safe typed refusal. Set `recipient_kind` to `external` and record the client label as destination, the stable grant ID and the command or tool name. Leave model-run and runtime fields empty - `inst-release-audit`
 7. [ ] - `p1` - **IF** policy verification, redaction or audit persistence fails **RETURN** socket error `-32603` without the tool payload - `inst-release-fail-closed`
-8. [ ] - `p1` - **RETURN** the gated payload with its request ID after the audit commits. Order release with grant revocation and level changes so an access decision cannot outlive the effective grant - `inst-release-return`
+8. [ ] - `p1` - **RETURN** the gated payload with its request ID after the audit commits and before leaving the ordering boundary. Apply the response deadline at handoff - `inst-release-return`
+
+Grant revocation, level changes and restrictive policy writes cannot commit between the final check and the handoff of the complete frame to the authenticated connection. If preparation runs outside the ordering boundary, revalidate its policy inputs inside the boundary before handoff. Any queued payload stays inside the gate until handoff.
 
 ## 4. States (CDSL)
 
@@ -310,7 +312,9 @@ The contract **MUST** export an effective `read`, `edit`, `delete` or `never` le
 
 - [ ] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-never-list`
 
-The core **MUST** deny `transcript_subscribe`, `levels_subscribe`, `cards_subscribe`, `ask_start` and `self_test_run`. It must also deny commands that require a window or OS action, manage grants or credentials, handle account sign-in or control privacy. `settings_update`, `change_undo` and `change_redo` are always `never`. Discovery and exact-name invocation enforce these exclusions at all grant levels.
+The core **MUST** deny `transcript_subscribe`, `levels_subscribe`, `cards_subscribe`, `ask_start` and `self_test_run`. It **MUST** also deny commands that require a window or OS action, manage grants or credentials, handle account sign-in, or replay changes through `change_undo` or `change_redo`. In M6 every command that can change egress policy **MUST** be `never`. This includes `settings_update`, `capture_set_sensitive`, `source_update` and every other command that can change privacy mode, a call's sensitivity or privacy class, or a source's privacy or scope.
+
+A command is eligible only if every argument variant and every deferred job it starts keep their effects inside the core's data folder and pass any release through the egress gate. The core **MUST** classify `storage_move` and any command that can write files outside the data folder, use the clipboard, open a URL or start a process as `never`. Discovery excludes these commands at all grant levels. The core denies exact-name invocation before dispatch, job creation or any other side effect.
 
 **Implements**:
 - `cpt-noter-flow-core-external-mcp-discover`
@@ -355,7 +359,7 @@ The core **MUST** commit every external write and its `Actor::External` change r
 
 - [ ] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-grants`
 
-The core **MUST** serve `external_grant_list`, `external_grant_create`, `external_grant_set_level` and `external_grant_revoke` to Settings. It persists only the unique token digest and returns the plaintext token only in the successful creation reply. The list returns grant metadata and last use when available. Use the timestamp of the most recent committed tool-result audit row for the grant. Settings list replies, logs, audit records and change records omit token material and digests. Revocation survives restart and preserves historical attribution.
+The core **MUST** serve `external_grant_list`, `external_grant_create`, `external_grant_set_level` and `external_grant_revoke` to Settings. It persists only the unique token digest and returns the plaintext token only in the successful creation reply. Grant metadata includes the persisted `rev`. A successful level change increments `rev` atomically and returns it in the confirmed metadata. The list also returns last use when available. Query the latest committed external `tool_result` timestamp by stable grant ID. Settings list replies, logs, audit records and change records omit token material and digests. Revocation survives restart and preserves historical attribution.
 
 **Implements**:
 - `cpt-noter-flow-core-external-mcp-grant`
@@ -412,7 +416,11 @@ The contract **MUST** serialize the External Agents `SettingsPane` as `external_
 
 - [ ] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-socket-auth`
 
-The core **MUST** bind each external connection to one active grant on the existing mode 0600 socket. Token comparison uses constant-time digest comparison. The socket retains the existing JSON-RPC framing, request size bound and request IDs. External and per-run credentials cannot authenticate for one another's requests. The core drops external connection state on disconnect or revocation and preserves the grant across a restart until the user revokes it.
+The core **MUST** bind each external connection to one active grant on the existing mode 0600 socket. Token comparison uses constant-time digest comparison. The socket retains the existing JSON-RPC framing, 1 MiB request frame limit and request IDs. External and per-run credentials cannot authenticate for one another's requests. The core drops external connection state on disconnect or revocation and preserves the grant across a restart until the user revokes it.
+
+The core **MUST** limit each complete encoded external response frame to 1 MiB (1,048,576 bytes), including the JSON-RPC envelope and framing. The core **MUST** hand off the response within 10 seconds of receiving the complete request frame. This budget includes dispatch, result assembly, redaction, policy checks, audit and handoff. Bound assembly and encoding while they run and stop pending result work when the budget expires. Using the established request frame limit in both directions bounds buffering per frame. The deadline bounds how long a whole result can occupy the release path.
+
+A frame larger than the limit yields a sanitized, request-correlated JSON-RPC error `-32003` (`result_too_large`). Missing the deadline yields `-32004` (`response_deadline_exceeded`). The bridge returns the corresponding typed MCP error. These transport errors carry no protected data or partial result. The gate writes no tool-result audit row for a transport error. If expiry interrupts handoff after the audit commits, retain the committed row, as for a failed connection. If the socket cannot deliver the deadline error, the bridge reports it locally. A timeout after a mutation commits can leave an unknown outcome. The client can read current state before retrying.
 
 **Implements**:
 - `cpt-noter-flow-core-external-mcp-authenticate`
@@ -456,7 +464,7 @@ The core **MUST** enter the shared result gate with a verified grant session for
 
 - [ ] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-audit`
 
-The gate **MUST** commit one durable audit row before each released tool result, including discovery and safe typed refusals. The row identifies the client, grant and command or tool without recording a model-run or runtime ID. The core releases no result payload if audit or policy verification fails. Logs and transport errors expose no protected result content. If transport fails after mutation commit, the bridge avoids automatic replay. The client can read current state or the user can inspect History before retrying.
+The gate **MUST** commit one durable audit row before each released tool result, including discovery and safe typed refusals. The row identifies the client, grant and command or tool. Model-run and runtime fields stay null. The Privacy view and export label external results as **External client** and identify the command or tool. The export includes the grant ID. The core releases no result payload if audit or policy verification fails. Logs and transport errors expose no protected result content. If transport fails after mutation commit, the bridge avoids automatic replay. The client can read current state or the user can inspect History before retrying.
 
 **Implements**:
 - `cpt-noter-algo-core-external-mcp-release`
@@ -468,7 +476,7 @@ The gate **MUST** commit one durable audit row before each released tool result,
 
 - [ ] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-binary`
 
-The client **MUST** start `noter-mcp` in external mode over MCP stdio and supply its Settings token. The binary forwards discovery and invocation over `run/core.sock` while Noter is running. It uses stdout for MCP frames and scrubbed stderr for diagnostics. It has no database access, network crate or TCP listener. Per `cpt-noter-dod-core-mcp-transport`, Noter starts the per-run child with a token that ends with the run. The external client starts its own child and its grant lasts until the user revokes it.
+The client **MUST** start the bundled `noter-mcp` binary in external mode over MCP stdio and pass the Settings token in the child environment from its own private MCP configuration. The binary forwards discovery and invocation over `run/core.sock` while Noter is running. It uses stdout for MCP frames and scrubbed stderr for diagnostics. It has no database access, network crate or TCP listener. Per `cpt-noter-dod-core-mcp-transport`, Noter starts the per-run child with a token that ends with the run. The external client starts its own child and its grant lasts until the user revokes it.
 
 **Implements**:
 - `cpt-noter-flow-core-external-mcp-authenticate`
@@ -481,7 +489,7 @@ The client **MUST** start `noter-mcp` in external mode over MCP stdio and supply
 
 - [ ] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-verify`
 
-The delivered feature **MUST** pass the unit, conformance and real-core E2E criteria below. Contract changes follow ADR-0001. Update the generated contract through `just contract-regen` and put the five new commands in M6. Retain the existing milestone placements of reused commands. Manual client compatibility is verified against Claude Code and Codex over stdio. The existing binary signing and bundling work belongs to the release owner.
+The delivered feature **MUST** pass the unit, conformance and real-core E2E criteria below. Contract changes follow ADR-0001. Update the generated contract through `just contract-regen` and put the five new commands in M6. Retain the existing milestone placements of reused commands. M6 depends on the release owner to sign and bundle `noter-mcp` at the installed path used by the Settings instructions. Verify that the copied instructions connect Claude Code and Codex over stdio from an installed release.
 
 **Implements**:
 - `cpt-noter-flow-core-external-mcp-grant`
@@ -503,10 +511,15 @@ The delivered feature **MUST** pass the unit, conformance and real-core E2E crit
 - [ ] Protocol unit tests check the two generated tool schemas, external caller and actor serialization, the four Settings grant commands and the `external_agents` pane ID. Existing callers, actors and pane IDs still deserialize.
 - [ ] Core unit and integration tests verify one-time token return, digest-only persistence, active grants after restart, stale level edits, revocation after restart and missing or wrong tokens. Verify open connections lose access on revocation and use the new level after a downgrade. Race revoke and downgrade against dispatch and result release.
 - [ ] Core integration tests exercise the three grant levels against both discovery and exact-name invocation. They cover forbidden commands, malformed arguments, unknown commands, missing records and stale revisions. They verify the same refusal even when the client skips discovery.
-- [ ] Gate tests exercise Local only, Cloud with redaction and Cloud allowed. They cover sensitive calls and sources, derived results without a call ID, nested content and safe typed refusals. Force policy and audit failures and verify that no tool payload is delivered. Successful delivery has exactly one preceding audit row with the external identity and command or tool name.
+- [ ] Real-core tests try to weaken call sensitivity and source privacy or scope through `capture_set_sensitive` and `source_update` at each grant level. Assert exact-name denials and unchanged call and source policy. Verify `settings_update` cannot change privacy mode at any grant level.
+- [ ] Real-core tests invoke `storage_move` by exact name with a supplied destination at each grant level. Assert denial before job creation or any file write. Verify other excluded commands cannot trigger clipboard writes, URL opens or process starts.
+- [ ] Gate tests exercise Local only, Cloud with redaction and Cloud allowed. They cover sensitive calls and sources, derived results without a call ID, nested content and safe typed refusals. Force policy and audit failures and verify that no tool payload is delivered. Every released result has exactly one preceding audit row with the external identity and command or tool name. Create two grants with the same label and release results at distinct times. Verify each grant reports its own last-use timestamp and that Privacy and its export label the rows as external.
+- [ ] Gate tests pause a result before release. In one case commit a change to Local only. In separate cases reclassify the affected call or source to block release. Resume delivery and assert that the client receives no protected result. Exercise call sensitivity, call privacy class and source privacy.
 - [ ] Core integration tests confirm pseudonym consistency during a connection and recognized-name restoration before writing. Unknown pseudonyms fail before mutation. Reconnecting clears the map. IDs, revisions and change handles survive redaction.
 - [ ] Core integration tests verify a direct item edit and whole-call deletion with external History actors. Replayable edits can be undone by the user. Whole-call deletions have no undo handle and the change rows retain no deleted record content. Force a disconnect after commit and verify the bridge does not replay the write.
 - [ ] Desktop conformance tests exercise all five M6 commands against the generated contract and real core. Check Settings scope, token omission on list, current grant metadata and error shapes. Check snapshot parity with the existing transcript assembly and verify that snapshot reads create no subscription or engine startup. Exercise a large snapshot with the gate and audit active.
-- [ ] A binary integration test starts the built `noter-mcp` against the real core over stdio. Verify schema exchange, exactly one request-correlated result or error, the unavailable-core result and separation from per-run tokens and staged writes. Verify socket mode 0600 and absence of a TCP listener.
+- [ ] Desktop conformance sends the grant ID, desired level and current `rev` to `external_grant_set_level`. Assert success returns the incremented revision. Resubmit the stale revision and assert `conflict` reports `detail.current_rev` and leaves the grant level and revision unchanged.
+- [ ] Budget tests release a response of exactly 1 MiB and refuse one byte more with `result_too_large`. With a controlled clock, verify release at the 10-second boundary and `response_deadline_exceeded` past it. Assert neither failure sends a partial result. Verify the limits apply with redaction and audit active.
+- [ ] A binary integration test starts the built `noter-mcp` binary in external mode against the real core over stdio. Verify schema exchange, exactly one request-correlated result or error, the unavailable-core result and separation from per-run tokens and staged writes. Verify socket mode 0600 and absence of a TCP listener.
 - [ ] Real-core E2E `cpt-noter-seq-settings-connect-external-agent` creates a grant in Settings, checks the one-time token, invokes an eligible transcript read through external stdio and refreshes the last-use metadata. Cover level change and call the client with its current level.
 - [ ] Real-core E2E `cpt-noter-seq-settings-revoke-external-agent` confirms revocation in Settings and checks that a subsequent request on the open connection and a fresh connection both fail. Past audit and change records still identify the client. Include the cancellation path.

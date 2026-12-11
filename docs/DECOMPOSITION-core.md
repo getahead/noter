@@ -1792,11 +1792,11 @@ This decomposition breaks `docs/DESIGN-core.md` (v0.6, `cpt-noter-design-core`) 
 - **Depends On**: `cpt-noter-feature-core-mcp`, `cpt-noter-feature-core-speakers-audio`, `cpt-noter-feature-core-library-calls`
 
 - **Scope**:
-  - A separate stdio bridge uses the existing local core socket while Noter is running.
-  - The contract classifies commands as read, edit, delete or never, with never as the default. The never list includes Channel commands, window and OS commands, grant and credential management, account sign-in, privacy settings, `settings_update`, and external undo and redo.
+  - The bundled `noter-mcp` binary in external mode uses MCP stdio and the existing core socket while Noter is running. M6 depends on the release owner to sign and bundle the binary.
+  - The contract classifies commands as read, edit, delete or never, with never as the default. The never list includes Channel commands, window and OS commands, grant and credential management, account sign-in and external undo and redo. It includes all egress policy changes such as `settings_update`, `capture_set_sensitive` and `source_update`. It also includes `storage_move` and commands with ungated effects in any argument variant or deferred job.
   - Grants allow read, read and edit, or read, edit and delete. The core stores only the token hash and reveals the token once.
   - The external caller identifies the verified grant. The core executes permitted edits and deletes directly and records the external actor in the change log. User undo follows each command's existing semantics.
-  - Each authenticated connection enters the full cloud result gate through its grant. The gate applies privacy mode, sensitivity and redaction. Each delivered result has one audit row. The connection restores known pseudonyms on writes.
+  - Each authenticated connection enters the full cloud result gate through its grant. The gate applies privacy mode, call sensitivity and privacy class, source privacy and redaction. It orders release with changes to these policies and to the grant. Each delivered result has one audit row that identifies the external recipient by grant ID. The connection restores known pseudonyms on writes.
   - The contract adds a whole-transcript read by call ID without a Channel. It exposes the four existing transcript edit commands at their assigned access level.
   - Generic discovery and invocation tools use contract schemas and typed dispatch.
   - The contract adds the `external_agents` Settings pane ID.
