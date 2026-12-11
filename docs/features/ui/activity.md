@@ -143,7 +143,7 @@ It implements `cpt-noter-component-screen-activity`, `cpt-noter-component-ui-pro
 
 ### Undo a batch or reopen an item
 
-- [ ] `p6` - **ID**: `cpt-noter-flow-ui-activity-undo-batch`
+- [x] `p6` - **ID**: `cpt-noter-flow-ui-activity-undo-batch`
 
 **Actor**: Primary user
 
@@ -155,20 +155,20 @@ It implements `cpt-noter-component-screen-activity`, `cpt-noter-component-ui-pro
 - An item closed by mistake opens in the Item inspector with **Closed: PR #448 merged on 14 Oct** · **Reopen**
 
 **Steps**:
-1. [ ] - `p6` - User selects **Jobs**, focuses the batch and chooses **Show 37 changes**, Return or **Diff** - `inst-select`
-2. [ ] - `p6` - UI: expand changes with their record, time and inline diff, 50 at a time with **Show 50 More**; reuse History reads, subject to the batch-detail gap below - `inst-diff`
-3. [ ] - `p6` - User presses U or **Undo**; API: `change_undo` with the batch id (a single change uses its change id), once, without confirmation - `inst-undo`
-4. [ ] - `p6` - Algorithm: use `cpt-noter-algo-ui-activity-undo-result` for returned counts and refresh the changed records - `inst-result`
-5. [ ] - `p6` - **IF** the result kept later edits and the user chooses **Show** - `inst-if-kept`
-   1. [ ] - `p6` - UI: open **Kept because you edited them later · 2** above the sections, showing each retained edit and **Close**; never claim to have restored those records - `inst-kept`
-6. [ ] - `p6` - User chooses **Redo** from the strip, ⇧⌘Z through the shared undo service, or the undone batch row after the strip expired - `inst-redo-action`
-7. [ ] - `p6` - API: `change_redo` with the same target; refresh History, showing the new change rows the core wrote and its returned skipped count - `inst-redo`
-8. [ ] - `p6` - **IF** the core returns `edited_later`, `not_undoable`, `already_undone`, `not_undone`, `undo_expired` or `not_found` - `inst-if-refused`
-   1. [ ] - `p6` - UI: keep the authoritative row and show the shared History error inline; reread its capabilities, never reverse text locally or retry automatically - `inst-refused`
-9. [ ] - `p6` - **IF** the user chooses **Open** on an evidence closure - `inst-if-item`
-   1. [ ] - `p6` - API: `item_get`; show the Item inspector in MW-R4 with the closure reason and **Reopen** - `inst-inspector`
-   2. [ ] - `p6` - User chooses **Reopen**; API: `item_reopen` through the Items feature; show the open item and the user-authored History entry after success - `inst-reopen`
-10. [ ] - `p6` - **RETURN** the batch's confirmed state or the reopened item - `inst-return`
+1. [x] - `p6` - User selects **Jobs**, focuses the batch and chooses **Show 37 changes**, Return or **Diff** - `inst-select`
+2. [x] - `p6` - UI: expand changes with their record, time and inline diff, 50 at a time with **Show 50 More**; reuse History reads, subject to the batch-detail gap below - `inst-diff`
+3. [x] - `p6` - User presses U or **Undo**; API: `change_undo` with the batch id (a single change uses its change id), once, without confirmation - `inst-undo`
+4. [x] - `p6` - Algorithm: use `cpt-noter-algo-ui-activity-undo-result` for returned counts and refresh the changed records - `inst-result`
+5. [x] - `p6` - **IF** the result kept later edits and the user chooses **Show** - `inst-if-kept`
+   1. [x] - `p6` - UI: open **Kept because you edited them later · 2** above the sections, showing each retained edit and **Close**; never claim to have restored those records - `inst-kept`
+6. [x] - `p6` - User chooses **Redo** from the strip, ⇧⌘Z through the shared undo service, or the undone batch row after the strip expired - `inst-redo-action`
+7. [x] - `p6` - API: `change_redo` with the same target; refresh History, showing the new change rows the core wrote and its returned skipped count - `inst-redo`
+8. [x] - `p6` - **IF** the core returns `edited_later`, `not_undoable`, `already_undone`, `not_undone`, `undo_expired` or `not_found` - `inst-if-refused`
+   1. [x] - `p6` - UI: keep the authoritative row and show the shared History error inline; reread its capabilities, never reverse text locally or retry automatically - `inst-refused`
+9. [x] - `p6` - **IF** the user chooses **Open** on an evidence closure - `inst-if-item`
+   1. [x] - `p6` - API: `item_get`; show the Item inspector in MW-R4 with the closure reason and **Reopen** - `inst-inspector`
+   2. [x] - `p6` - User chooses **Reopen**; API: `item_reopen` through the Items feature; show the open item and the user-authored History entry after success - `inst-reopen`
+10. [x] - `p6` - **RETURN** the batch's confirmed state or the reopened item - `inst-return`
 
 ### Run jobs and check evidence sources
 
@@ -305,7 +305,7 @@ The system **MUST** render AC-R1 to AC-R5 and both proposal variants from core r
 
 ### Batch reversal and evidence closure
 
-- [ ] `p6` - **ID**: `cpt-noter-dod-ui-activity-history`
+- [x] `p6` - **ID**: `cpt-noter-dod-ui-activity-history`
 
 The system **MUST** reuse History's change rows, diffs and undo service for single and batch reversal, partial results and persistent Redo, including **Show** for kept edits. **Open** must route an item to the inspector, a call to its page and a person to its page. Evidence closure must show its reason and **Reopen**. Export must reuse the period/format sheet and native save panel.
 
@@ -340,9 +340,9 @@ Write failing tests before implementation. Prove the eight M5 frozen commands ag
 
 ## 6. Acceptance Criteria
 
-- [ ] Both M5 Activity stories pass every path against the real core, with their exact story IDs in E2E test titles
-- [ ] Expanding the ostor proposal shows all 21 spans; Accept updates 14 transcripts, preserves later edits and logs one batch; Reject changes no target
-- [ ] Batch undo restores 37 changes, or exactly 35 while keeping two later edits; Redo remains on the row after the 10-s strip expires
+- [x] Both M5 Activity stories pass every path against the real core, with their exact story IDs in E2E test titles
+- [x] Expanding the ostor proposal shows all 21 spans; Accept updates 14 transcripts, preserves later edits and logs one batch; Reject changes no target
+- [x] Batch undo restores 37 changes, or exactly 35 while keeping two later edits; Redo remains on the row after the 10-s strip expires
 - [ ] ↑/↓ roves through rows; Return expands; physical A, R, T and U work only on a focused row outside an editor; Tab leaves the list
 - [ ] Outcomes announce politely, timers pause on hover/focus, and the sticky strip never covers the focused row; German actions wrap without truncating
 - [ ] Every failure offers its supported recovery, never an automatic retry; no transcript, diff or evidence text reaches log_ui

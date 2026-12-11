@@ -54,9 +54,9 @@ export function coalesce(run: () => Promise<unknown>): () => void {
 
 // @cpt-begin:cpt-noter-flow-ui-history-undo-read:p1:inst-render
 /** Newest first, grouped as Today, Yesterday, then dates. */
-export function groupByDay(rows: ChangeRow[], now: number, prefs: UiPrefs): { day: string; rows: ChangeRow[] }[] {
+/** `today` is the core's own date when the read carries one (Activity); otherwise it comes from `now`. */
+export function groupByDay(rows: ChangeRow[], now: number, prefs: UiPrefs, today = dayOf(now, prefs)): { day: string; rows: ChangeRow[] }[] {
   const groups: { key: string; day: string; rows: ChangeRow[] }[] = [];
-  const today = dayOf(now, prefs);
   const yesterday = shiftDay(today, -1);
   for (const r of [...rows].sort((a, b) => b.at - a.at)) {
     const key = dayOf(r.at, prefs);

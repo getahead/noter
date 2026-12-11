@@ -22,6 +22,7 @@ export interface BatchRowProps {
   actionsExtra?: React.ReactNode;
 }
 
+// @cpt-dod:cpt-noter-dod-ui-activity-history:p6
 export function BatchRow({ bridge, row, prefs, busy, tabIndex, note, lead, onReverse, actionsExtra }: BatchRowProps) {
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<Change[]>([]);
@@ -32,10 +33,12 @@ export function BatchRow({ bridge, row, prefs, busy, tabIndex, note, lead, onRev
     setFailed(!page);
     if (page) (setRows((x) => [...x, ...page.rows]), setNext(page.next));
   };
+  // @cpt-begin:cpt-noter-flow-ui-activity-undo-batch:p6:inst-select
   const toggle = () => {
     if (!open && rows.length === 0) void more();
     setOpen(!open);
   };
+  // @cpt-end:cpt-noter-flow-ui-activity-undo-batch:p6:inst-select
   return (
     <ChangeRow
       row={row}
