@@ -346,9 +346,9 @@ The core excludes all five Channel commands from external access. These are `tra
 
 A command is eligible only if every argument variant and every deferred job it starts keep their effects inside the core's data folder and pass any release through the egress gate. `storage_move` and every command that can write files outside the data folder, use the clipboard, open a URL or start a process are `never`. The core applies the exclusions at every grant level before any side effect, including job creation. It denies exact-name invocations too.
 
-In M6 `history_list`, `history_export`, `jobs_list`, `job_cancel` and `job_update` are `never`. `proposal_decide` is `never` because accepting a proposal can replay a staged batch whose effects cross access levels.
+In M6 `history_list`, `history_export`, `activity_get`, `jobs_list`, `job_cancel` and `job_update` are `never`. `proposal_decide` is `never` because accepting a proposal can replay a staged batch whose effects cross access levels.
 
-The core uses the external result projection for `item_get`, `call_get`, `outputs_get`, `proposals_list` and `activity_get` at Read access. It removes local-only fields before release, including History and proposal span before and after values, embedded job run records and embeddings. The projection preserves every other field for the full cloud gate. Commands that can return local-only fields require an approved projection to be eligible.
+The core uses the external result projection for `item_get`, `call_get`, `outputs_get` and `proposals_list` at Read access. It removes local-only fields before release, including whole change-log records (`ChangeRow`) at every embedding point, such as `ItemDetail.history`, proposal span before and after values, embedded job run records and embeddings. The projection preserves every other field for the full cloud gate. Commands that can return local-only fields require an approved projection to be eligible.
 
 #### External caller identity
 
