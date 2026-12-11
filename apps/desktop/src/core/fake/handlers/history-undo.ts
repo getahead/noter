@@ -19,7 +19,7 @@ function undoDecision(world: World, row: ChangeRow, emit: Core.HandlerCtx<"chang
     publish("proposals:counts");
   } else {
     const batch = world.changes.filter((c) => c.batch_id && c.batch_id === saved.batch_id && c.status !== "undone");
-    batch.forEach((r) => Object.assign(r, { status: "undone", undoable: false, redoable: false }));
+    batch.forEach((r) => Object.assign(r, { status: "undone", undoable: false, redoable: false, undone_at: shared.now() }));
     shared.replayChanges(world, batch, "before", emit, fake);
     undone += batch.length;
     // The words the accept rewrote come back as they were.
@@ -31,7 +31,7 @@ function undoDecision(world: World, row: ChangeRow, emit: Core.HandlerCtx<"chang
       }
     }
   }
-  Object.assign(row, { status: "undone", undoable: false, redoable: false });
+  Object.assign(row, { status: "undone", undoable: false, redoable: false, undone_at: shared.now() });
   return { undone, skipped_edited_later: 0, skipped_change_ids: [] };
 }
 
@@ -99,7 +99,7 @@ export function historyHandlers(fake: Core.FakeCore): Core.Handlers {
     // Rows edited later keep their value and are counted; the rest are undone.
     const undo = open.filter((r) => !shared.editedLater(world, r));
     if (!undo.length) throw coreError("edited_later");
-    undo.forEach((r) => Object.assign(r, { status: "undone", undoable: false, redoable: true }));
+    undo.forEach((r) => Object.assign(r, { status: "undone", undoable: false, redoable: true, undone_at: shared.now() }));
     shared.replayChanges(world, undo, "before", emit, fake);
     const kept = open.filter((r) => !undo.includes(r));
     return { undone: undo.reduce((n, r) => n + r.batch_size, 0), skipped_edited_later: kept.length, skipped_change_ids: kept.map((r) => r.id) };
@@ -118,7 +118,7 @@ export function historyHandlers(fake: Core.FakeCore): Core.Handlers {
       if (undone.every(shared.isSpeakerChange)) {
         const partial = undone.length === 1 ? shared.replaySpeakerChangeAroundEditedSections(world, undone[0]!, emit) : null;
         if (partial) {
-          undone.forEach((r) => Object.assign(r, { status: "applied", undoable: true, redoable: false }));
+          undone.forEach((r) => Object.assign(r, { status: "applied", undoable: true, redoable: false, undone_at: null }));
           undone.forEach((r) => shared.logChange(fake, world, { entity: r.entity, summary: `Redid: ${r.summary}`, field: r.field, before: r.before, after: r.after }));
           return { undone: partial.undone, skipped_edited_later: partial.skipped };
         }
@@ -126,7 +126,7 @@ export function historyHandlers(fake: Core.FakeCore): Core.Handlers {
       }
       throw coreError("edited_later");
     }
-    redoable.forEach((r) => Object.assign(r, { status: "applied", undoable: true, redoable: false }));
+    redoable.forEach((r) => Object.assign(r, { status: "applied", undoable: true, redoable: false, undone_at: null }));
     shared.replayChanges(world, redoable, "after", emit, fake);
     redoable.forEach((r) => shared.logChange(fake, world, { entity: r.entity, summary: `Redid: ${r.summary}`, field: r.field, before: r.before, after: r.after }));
     const kept = undone.filter((r) => !redoable.includes(r));

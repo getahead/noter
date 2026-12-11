@@ -753,6 +753,31 @@ fn an_agents_reasons_are_optional_on_the_wire() {
     }
 }
 
+// #1588: an undone change says when it was undone, optional on the wire, so a payload written
+// before it reads as unknown.
+#[test]
+fn an_undone_change_says_when_it_was_undone() {
+    use noter_protocol::model::{ChangeRow, ChangeStatus};
+    let world = noter_protocol::fixtures::world();
+    let mut payload = serde_json::to_value(&world.changes[0]).unwrap();
+    payload.as_object_mut().unwrap().remove("undone_at");
+    let read: ChangeRow = serde_json::from_value(payload).unwrap();
+    assert_eq!(read.undone_at, None);
+    // In the fixture only an undone change has the time, after the change itself.
+    for c in &world.changes {
+        match c.status {
+            ChangeStatus::Undone => {
+                assert!(c.undone_at.is_some_and(|t| t.0 > c.at.0), "{}", c.id.0)
+            }
+            _ => assert_eq!(c.undone_at, None, "{}", c.id.0),
+        }
+    }
+    assert!(world
+        .changes
+        .iter()
+        .any(|c| c.status == ChangeStatus::Undone));
+}
+
 // #1441: noter-mcp's staged corrections have a proposal kind, additive on the frozen enum.
 #[test]
 fn a_staged_correction_is_a_proposal_kind() {

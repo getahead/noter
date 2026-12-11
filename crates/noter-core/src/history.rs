@@ -616,6 +616,8 @@ pub(crate) fn change_row(r: Raw) -> Result<ChangeRow, CoreError> {
         status,
         undoable: r.undoable && replayable && status == ChangeStatus::Applied,
         redoable: r.redoable,
+        // shortcut: the undo time is not stored yet; the core follow-up of #1588 records it.
+        undone_at: None,
     })
 }
 

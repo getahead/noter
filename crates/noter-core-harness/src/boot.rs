@@ -314,6 +314,7 @@ fn close_virt_item(w: &mut FakeWorld) -> Result<(), String> {
         status: ChangeStatus::Applied,
         undoable: true,
         redoable: false,
+        undone_at: None,
     });
     Ok(())
 }
@@ -608,6 +609,7 @@ fn waiting_proposals(w: &mut FakeWorld) {
         status: ChangeStatus::Applied,
         undoable: true,
         redoable: false,
+        undone_at: None,
     });
 }
 
@@ -639,6 +641,7 @@ fn shaman_change(
         status: ChangeStatus::Applied,
         undoable: true,
         redoable: false,
+        undone_at: None,
     }
 }
 

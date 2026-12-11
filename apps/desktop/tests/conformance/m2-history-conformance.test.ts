@@ -66,6 +66,20 @@ describe("change_undo and change_redo", () => {
     expect(ok(await main.changeRedo(byChange(id)))).toMatchObject({ undone: 1, skipped_edited_later: 0 });
   });
 
+  // #1588: an undone row says when it was undone, after the change itself; a row that is not
+  // undone (the fake's redone row; the core's redo writes a new applied row) has no undo time.
+  it("an undone row carries the undo time and a row that is not undone has none", async () => {
+    const id = await rename("Undo me at a time");
+    const applied = ok(await list()).rows.find((r) => r.id === id)!;
+    expect(applied.undone_at ?? null).toBeNull();
+    ok(await main.changeUndo(byChange(id)));
+    const undone = ok(await list()).rows.find((r) => r.id === id)!;
+    // The real core sends the time with the core follow-up of #1588; until then it may be absent.
+    if (s.target === "fake" || undone.undone_at != null) expect(undone.undone_at).toBeGreaterThanOrEqual(applied.at);
+    ok(await main.changeRedo(byChange(id)));
+    for (const r of ok(await list()).rows) if (r.status !== "undone") expect(r.undone_at ?? null).toBeNull();
+  });
+
   it("a batch with one row edited later reverses the rest and counts the kept row", async () => {
     const set = ok(await main.callTagsSet({ call_ids: [LIVE_CALL, PAST_CALL], add: ["Launch"], remove: [] }));
     const batch = { target: { type: "batch" as const, batch_id: set.batch_id! } };
