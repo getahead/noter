@@ -1,5 +1,6 @@
 // Settings › Maintenance: the nightly window, the jobs with Run Now and Cancel, and the evidence sources. The core
 // owns every run and detection; this pane shows what `jobs_list` and `jobs:progress` say and sends wanted values.
+import { Icon } from "../../ui/icons";
 import { useCallback, useEffect, useState } from "react";
 
 import { useWindow } from "../../app/use-window";
@@ -149,7 +150,7 @@ export function MaintenanceView(p: MaintenanceViewProps) {
           const active = state === "RUNNING" || state === "PAUSED" || (state === "WAITING" && !j.blocked_by_call);
           // @cpt-end:cpt-noter-flow-ui-activity-maintenance:p6:inst-if-blocked
           return (
-            <Row key={j.id} label={j.name} note={[t(STATE_KEY[state]), ...runDetail(run, p.prefs), j.trigger, j.blocked_by_call && t("maintenance.call_block")].filter(Boolean).join(" · ")}>
+            <Row key={j.id} label={j.name} note={<>{state === "WAITING" && <Icon name="clock" size={12} />}{[t(STATE_KEY[state]), ...runDetail(run, p.prefs), j.trigger, j.blocked_by_call && t("maintenance.call_block")].filter(Boolean).join(" · ")}</>}>
               <Checkbox ariaLabel={j.name} checked={j.enabled} onAction={(on) => p.onEnable(j, on)} />
               {active ? (
                 <PushButton label={t("maintenance.cancel")} size="small" onAction={() => p.onCancel(j)} />

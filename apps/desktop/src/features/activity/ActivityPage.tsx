@@ -132,8 +132,14 @@ export function ActivityPage({ filter, setFilter, focusId = null }: { filter: Ac
     // @cpt-begin:cpt-noter-flow-ui-activity-undo-batch:p6:inst-if-kept
     const onPartial = (skipped: string[]) => target.type === "batch" && void readKept(bridge, target.batch_id, skipped).then((edits) => setKept(edits ?? []));
     // @cpt-end:cpt-noter-flow-ui-activity-undo-batch:p6:inst-if-kept
+    // @cpt-begin:cpt-noter-flow-ui-activity-undo-batch:p6:inst-redo-action
+    // @cpt-begin:cpt-noter-flow-ui-activity-undo-batch:p6:inst-result
     holdUndo({ target, message: row.summary, mode, refresh: () => reload.current(), onPartial });
+    // @cpt-end:cpt-noter-flow-ui-activity-undo-batch:p6:inst-result
+    // @cpt-end:cpt-noter-flow-ui-activity-undo-batch:p6:inst-redo-action
+    // @cpt-begin:cpt-noter-flow-ui-activity-undo-batch:p6:inst-undo
     void runUndo(bridge);
+    // @cpt-end:cpt-noter-flow-ui-activity-undo-batch:p6:inst-undo
   };
   // @cpt-begin:cpt-noter-flow-ui-activity-undo-batch:p6:inst-inspector
   // @cpt-begin:cpt-noter-algo-ui-activity-sections:p6:inst-window
@@ -170,7 +176,9 @@ export function ActivityPage({ filter, setFilter, focusId = null }: { filter: Ac
   // @cpt-end:cpt-noter-flow-ui-activity-maintenance:p6:inst-enter
   const openRow = (row: Change) => {
     const to = openOf(row);
+    // @cpt-begin:cpt-noter-flow-ui-activity-undo-batch:p6:inst-if-item
     if (to === "inspector") itemSlots.inspect?.(bridge, row.entity.id);
+    // @cpt-end:cpt-noter-flow-ui-activity-undo-batch:p6:inst-if-item
     else if (to) void bridge.act("window:navigate", "window_navigate", () => bridge.core.windowNavigate({ target: to }));
   };
   // @cpt-end:cpt-noter-flow-ui-activity-undo-batch:p6:inst-inspector
@@ -286,6 +294,7 @@ export function ActivityPage({ filter, setFilter, focusId = null }: { filter: Ac
       saved={saved}
       lead={leadOf}
       waiting={base.proposals.length}
+      today={loaded ? data.view.day : undefined}
       kept={kept}
       onCloseKept={() => setKept(null)}
       onOpen={openRow}
@@ -322,6 +331,8 @@ export interface ActivityViewProps {
   saved?: string | null;
   /** "Accepted" or "Rejected" for a log row the user just decided here. */
   lead?: (row: Change) => string | undefined;
+  /** The core's own today (`activity_get`): the day group it labels Today. */
+  today?: string;
   /** Proposals still waiting, for the header: a decided row kept for its Undo is not one. */
   waiting?: number;
   /** The user's later edits a partial undo kept, while the panel is open. */
@@ -352,7 +363,7 @@ export function ActivityView(p: ActivityViewProps) {
   const { state, sections, prefs } = p;
   // @cpt-begin:cpt-noter-algo-ui-activity-sections:p6:inst-days
   // @cpt-begin:cpt-noter-algo-ui-activity-sections:p6:inst-day
-  const groups = groupByDay(sections.changes, p.now ?? Date.now(), prefs);
+  const groups = groupByDay(sections.changes, p.now ?? Date.now(), prefs, p.today);
   // @cpt-end:cpt-noter-algo-ui-activity-sections:p6:inst-day
   // @cpt-end:cpt-noter-algo-ui-activity-sections:p6:inst-days
   const filterName = t(FILTERS.find((f) => f.value === p.filter)!.label).toLowerCase();
@@ -438,7 +449,7 @@ export function ActivityView(p: ActivityViewProps) {
                   return r.batch_size > 1 && r.batch_id && p.bridge ? (
                     <BatchRow key={r.id} bridge={p.bridge} row={r} prefs={prefs} busy={busy} tabIndex={stop} note={note} lead={p.lead?.(r)} onReverse={p.onReverse} actionsExtra={open} />
                   ) : (
-                    <ChangeRow key={r.id} row={r} prefs={prefs} tabIndex={stop} busy={busy} note={note} lead={p.lead?.(r)} actionsExtra={open} onReverse={p.onReverse} />
+                    <ChangeRow key={r.id} row={r} prefs={prefs} tabIndex={stop} busy={busy} note={note} lead={p.lead?.(r)} diff={false} actionsExtra={open} onReverse={p.onReverse} />
                   );
                 })}
               </ul>

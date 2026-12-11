@@ -20,19 +20,21 @@ export interface ChangeRowProps {
   lead?: string;
   /** Activity's additions, none of them drawn in History: a line under the target, more actions, and what the row expands to. */
   note?: string;
+  /** False hides Diff: Activity offers it on batches only. */
+  diff?: boolean;
   actionsExtra?: ReactNode;
   children?: ReactNode;
 }
 
 // @cpt-component:cpt-noter-component-ui-change-row:p1
-export function ChangeRow({ row, prefs, busy, onReverse, tabIndex = -1, lead, note, actionsExtra, children }: ChangeRowProps) {
+export function ChangeRow({ row, prefs, busy, onReverse, tabIndex = -1, lead, note, diff: diffAllowed = true, actionsExtra, children }: ChangeRowProps) {
   // @cpt-begin:cpt-noter-flow-ui-history-undo-read:p1:inst-diff
   const [diff, setDiff] = useState(false);
   // @cpt-end:cpt-noter-flow-ui-history-undo-read:p1:inst-diff
   const undone = row.status === "undone";
   const canUndo = row.status === "applied" && row.undoable;
   const canRedo = undone && row.redoable;
-  const canDiff = row.before !== null && row.after !== null;
+  const canDiff = diffAllowed && row.before !== null && row.after !== null;
   // the target as DESIGN writes it (**Call info › Tags**), then the model run
   const target = [entityLabel(row.entity), fieldLabel(row.field)].filter(Boolean).join(" › ");
   const meta = [target, row.actor.type === "model" && `${runtimeLabel(row.actor.runtime)} · ${row.actor.model}`].filter(Boolean).join(" · ");
