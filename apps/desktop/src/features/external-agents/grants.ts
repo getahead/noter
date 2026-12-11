@@ -35,7 +35,7 @@ export type Creation =
   | { phase: "FORM"; name: string; level: ExternalGrantLevel; error: MsgKey | null }
   | { phase: "CREATING"; name: string; level: ExternalGrantLevel }
   /** The only place the plaintext token lives: leaving this phase drops it. */
-  | { phase: "REVEALED"; grant: ExternalGrant; token: string; copied: Client | null; copyError: boolean };
+  | { phase: "REVEALED"; grant: ExternalGrant; token: string; copied: Client | null; /** The client whose copy the clipboard refused. */ copyError: Client | null };
 export type CreationEvent =
   | { t: "open" }
   | { t: "edit"; name?: string; level?: ExternalGrantLevel }
@@ -66,13 +66,13 @@ export function creationStep(s: Creation, e: CreationEvent): Creation {
     case "created":
       // @cpt-begin:cpt-noter-state-ui-external-agents-creation-view:p7:inst-reveal-created-token
       // @cpt-begin:cpt-noter-state-ui-external-agents-creation-view:p7:inst-handle-dismissed-submission
-      return s.phase === "CREATING" ? { phase: "REVEALED", grant: e.grant, token: e.token, copied: null, copyError: false } : s; // a view closed meanwhile: the token is discarded here
+      return s.phase === "CREATING" ? { phase: "REVEALED", grant: e.grant, token: e.token, copied: null, copyError: null } : s; // a view closed meanwhile: the token is discarded here
       // @cpt-end:cpt-noter-state-ui-external-agents-creation-view:p7:inst-handle-dismissed-submission
       // @cpt-end:cpt-noter-state-ui-external-agents-creation-view:p7:inst-reveal-created-token
     case "copy":
       // @cpt-begin:cpt-noter-state-ui-external-agents-creation-view:p7:inst-update-copy-feedback
       if (s.phase !== "REVEALED" || s.copied) return s;
-      return e.result === "copied" ? { ...s, copied: e.client, copyError: false } : { ...s, copyError: true };
+      return e.result === "copied" ? { ...s, copied: e.client, copyError: null } : { ...s, copyError: e.client };
       // @cpt-end:cpt-noter-state-ui-external-agents-creation-view:p7:inst-update-copy-feedback
     case "dismiss":
       // @cpt-begin:cpt-noter-state-ui-external-agents-creation-view:p7:inst-dismiss-creation

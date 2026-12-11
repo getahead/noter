@@ -1,6 +1,7 @@
 // Settings › External Agents (docs/features/ui/external-agents.md): the grants, Add Grant… and the one-time token with
 // its connection instructions. Level changes and revocation are a later slice.
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { useWindow } from "../../app/use-window";
 import type { ExternalGrant, ExternalGrantLevel, PrivacyMode, UiPrefs } from "../../core/bindings";
@@ -30,11 +31,13 @@ export interface ExternalAgentsViewProps {
   onAdd: () => void;
   onRetry: () => void;
   onPrivacy: () => void;
+  /** The window's ST-R3 banner slot, above the pane title; without it the banner sits in the pane. */
+  bannerSlot?: Element | null;
 }
 
 // @cpt-algo:cpt-noter-algo-ui-external-agents-load-pane:p7
 /** The pane's markup for a list state; data and commands stay with `ExternalAgentsPane`. */
-export function ExternalAgentsView({ state, mode, prefs, onAdd, onRetry, onPrivacy }: ExternalAgentsViewProps) {
+export function ExternalAgentsView({ state, mode, prefs, onAdd, onRetry, onPrivacy, bannerSlot }: ExternalAgentsViewProps) {
   // @cpt-begin:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-read-privacy
   const modeText = t(MODE_KEY[mode]);
   // @cpt-end:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-read-privacy
@@ -46,11 +49,12 @@ export function ExternalAgentsView({ state, mode, prefs, onAdd, onRetry, onPriva
   // @cpt-end:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-if-empty
   if (failed) {
     // @cpt-begin:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-return-load-error
-    return (
+    const banner = (
       <div className="st-banner">
         <InlineBanner banner={{ id: "external-load-error", severity: "error", text: t("external.load_error"), actions: [{ label: t("action.try_again"), onAction: onRetry }] }} />
       </div>
     );
+    return bannerSlot ? createPortal(banner, bannerSlot) : banner;
     // @cpt-end:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-return-load-error
   }
   if (state.phase === "LOADING") return null;
@@ -129,7 +133,7 @@ export function CreationBody({ creation, onEdit, onSubmit, onCopy }: CreationBod
   return (
     <>
       <div>{t("external.token_once")}</div>
-      <TextField variant="multi" rows={2} ariaLabel={t("external.token")} readonly mono value={token} cls="ee-token" />
+      <TextField variant="multi" rows={Math.max(1, Math.ceil(token.length / 44))} ariaLabel={t("external.token")} readonly mono value={token} cls="ee-token" />
       <div className="np-dim"><Icon name="warning" size={12} /> {t("external.copy_warning")}</div>
       {CLIENTS.map((client) => (
         <section key={client}>
@@ -138,10 +142,10 @@ export function CreationBody({ creation, onEdit, onSubmit, onCopy }: CreationBod
           {/* @cpt-begin:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-if-copy */}
           <PushButton label={t("external.copy_for", { client: t(CLIENT_KEY[client]) })} size="small" disabled={copied !== null} onAction={() => onCopy(client)} />
           {/* @cpt-end:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-if-copy */}
+          {copied === client && <div role="status" className="ee-feedback">{t("external.copied", { client: t(CLIENT_KEY[client]) })}</div>}
+          {copyError === client && <div role="alert" className="it-row__error ee-feedback">{t("external.copy_failed")}</div>}
         </section>
       ))}
-      {copied && <div role="status">{t("external.copied", { client: t(CLIENT_KEY[copied]) })}</div>}
-      {copyError && <div role="alert" className="it-row__error">{t("external.copy_failed")}</div>}
     </>
   );
   // @cpt-end:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-use-client
@@ -155,6 +159,11 @@ export function ExternalAgentsPane({ bridge, settings }: PaneProps) {
   const [state, setState] = useState<ListState>({ phase: "LOADING" });
   const [creation, dispatch] = useReducer(creationStep, INITIAL_CREATION);
   const [, setNow] = useState(0);
+  const [slot, setSlot] = useState<Element | null>(null);
+  useEffect(() => {
+    const found = globalThis.document?.querySelector('[data-region="ST-R3-slot"]');
+    if (found) setSlot(found);
+  }, []);
   const alive = useRef(true);
   // set again on mount: the development double mount runs the cleanup first
   useEffect(() => ((alive.current = true), () => void (alive.current = false)), []);
@@ -208,7 +217,7 @@ export function ExternalAgentsPane({ bridge, settings }: PaneProps) {
 
   return (
     <>
-      <ExternalAgentsView state={state} mode={settings.privacy.mode} prefs={prefs} onAdd={() => dispatch({ t: "open" })} onRetry={() => void load()} onPrivacy={privacy} />
+      <ExternalAgentsView state={state} mode={settings.privacy.mode} prefs={prefs} onAdd={() => dispatch({ t: "open" })} onRetry={() => void load()} onPrivacy={privacy} bannerSlot={slot} />
       {creation.phase !== "CLOSED" && (
         <Sheet title={heading} width={520} busy={creation.phase === "CREATING"} onCancel={close} onDefault={() => (creation.phase === "REVEALED" ? close() : void submit())}>
           <div className="np-sheet__head">

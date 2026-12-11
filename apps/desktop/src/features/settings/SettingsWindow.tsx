@@ -115,6 +115,8 @@ export function SettingsWindow({ bridge }: { bridge: Bridge }) {
           )}
         </nav>
         <div className="st-main" ref={main}>
+          {/* ST-R3 for a pane's own load error (External Agents), above the pane title */}
+          <div data-region="ST-R3-slot" />
           {readFailed && (
             <div className="st-banner" data-region="ST-R3" role="alert">
               {t("settings.error.loading_retry")}

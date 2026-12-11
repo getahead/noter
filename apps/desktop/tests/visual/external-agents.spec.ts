@@ -78,7 +78,9 @@ test.describe("cpt-noter-component-ui-external-agents-pane External Agents", () 
     await page.getByRole("button", { name: "Create" }).click();
     await clipboard(page, false);
     await page.getByRole("button", { name: "Copy for Claude Code" }).click();
-    await expect(page.getByText("Copied the Claude Code instructions.")).toBeVisible();
+    const feedback = page.getByText("Copied the Claude Code instructions.");
+    await feedback.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await expect(feedback).toBeInViewport({ ratio: 1 });
     await shot(page, "external-agents-token-copied");
   });
 
@@ -88,13 +90,19 @@ test.describe("cpt-noter-component-ui-external-agents-pane External Agents", () 
     await page.getByRole("button", { name: "Create" }).click();
     await clipboard(page, true);
     await page.getByRole("button", { name: "Copy for Codex" }).click();
-    await expect(page.getByText(/select the text and copy it by hand/)).toBeVisible();
+    const feedback = page.getByText(/select the text and copy it by hand/);
+    await feedback.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await expect(feedback).toBeInViewport({ ratio: 1 });
     await shot(page, "external-agents-token-copy-failed");
   });
 
   test("load error", async ({ page }) => {
     await pane(page, [{ cmd: "external_grant_list", code: "internal" }]);
     await expect(page.getByText("Couldn't load external agents")).toBeVisible();
+    // ST-R3: the banner is above the pane title
+    const banner = await page.getByText("Couldn't load external agents").boundingBox();
+    const heading = await page.locator('[data-region="ST-R2"]').getByRole("heading", { name: "External Agents", exact: true }).boundingBox();
+    expect(banner!.y).toBeLessThan(heading!.y);
     await expect(page.getByRole("button", { name: "Try Again" })).toBeVisible();
     await shot(page, "external-agents-load-error");
   });

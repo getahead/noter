@@ -41,7 +41,7 @@ describe("creation view (cpt-noter-state-ui-external-agents-creation-view)", () 
   it("reveals the token once and drops it on dismissal", () => {
     const creating = creationStep(creationStep(form, { t: "edit", name: "Codex" }), { t: "submit" });
     const shown = creationStep(creating, { t: "created", grant: grant({ client_label: "Codex" }), token: "secret-token" });
-    expect(shown).toMatchObject({ phase: "REVEALED", token: "secret-token", copied: null, copyError: false });
+    expect(shown).toMatchObject({ phase: "REVEALED", token: "secret-token", copied: null, copyError: null });
     const closed = creationStep(shown, { t: "dismiss" });
     expect(closed).toEqual(INITIAL_CREATION);
     expect(JSON.stringify(closed)).not.toContain("secret-token");
@@ -53,9 +53,9 @@ describe("creation view (cpt-noter-state-ui-external-agents-creation-view)", () 
   });
   it("tracks the copy result: failure keeps the content, the first success locks both copy controls", () => {
     const shown = creationStep(creationStep(creationStep(form, { t: "edit", name: "x" }), { t: "submit" }), { t: "created", grant: grant(), token: "tok" }) as Extract<Creation, { phase: "REVEALED" }>;
-    expect(creationStep(shown, { t: "copy", client: "codex", result: "failed" })).toMatchObject({ copyError: true, copied: null });
+    expect(creationStep(shown, { t: "copy", client: "codex", result: "failed" })).toMatchObject({ copyError: "codex", copied: null });
     const retried = creationStep(creationStep(shown, { t: "copy", client: "codex", result: "failed" }), { t: "copy", client: "codex", result: "copied" });
-    expect(retried).toMatchObject({ copyError: false, copied: "codex" });
+    expect(retried).toMatchObject({ copyError: null, copied: "codex" });
   });
 });
 

@@ -30,7 +30,7 @@ async function pane(state: Creation = INITIAL_CREATION) {
 afterEach(() => (bridge.close(), vi.unstubAllGlobals()));
 const form = (name: string, level: "read" | "edit" | "delete" = "read"): Creation => ({ phase: "FORM", name, level, error: null });
 const sheet = (tree: ReturnType<typeof rendered>) => find(tree, (p) => typeof p.title === "string" && "onCancel" in p);
-const revealed: Creation = { phase: "REVEALED", grant: { id: "grt_1", client_label: "Codex", access_level: "read", rev: 1, created_at: 0, last_used_at: null }, token: "tok-container", copied: null, copyError: false };
+const revealed: Creation = { phase: "REVEALED", grant: { id: "grt_1", client_label: "Codex", access_level: "read", rev: 1, created_at: 0, last_used_at: null }, token: "tok-container", copied: null, copyError: null };
 
 describe("ExternalAgentsPane handlers (cpt-noter-flow-ui-external-agents-create-and-connect)", () => {
   it("reads the grants when it opens and again when the user returns to the window", async () => {

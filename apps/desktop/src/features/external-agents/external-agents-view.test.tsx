@@ -55,6 +55,14 @@ describe("CreationBody (cpt-noter-state-ui-external-agents-creation-view)", () =
   const creating = creationStep(creationStep(form, { t: "edit", name: "Codex" }), { t: "submit" });
   const revealed = (extra: object = {}) => ({ ...creationStep(creating, { t: "created", grant: grant({ client_label: "Codex" }), token: "tok-secret" }), ...extra }) as Creation;
 
+  it("each client's copy feedback sits in its own section, beside its Copy button", () => {
+    const copied = body(revealed({ copied: "claude_code" }));
+    expect(copied.indexOf("Copied the Claude Code instructions.")).toBeGreaterThan(copied.indexOf("Copy for Claude Code"));
+    expect(copied.indexOf("Copied the Claude Code instructions.")).toBeLessThan(copied.indexOf("<h4", copied.indexOf("Copy for Claude Code")));
+    const failed = body(revealed({ copyError: "codex" }));
+    expect(failed.indexOf("select the text and copy it by hand")).toBeGreaterThan(failed.indexOf("Copy for Codex"));
+    expect(failed.match(/select the text and copy it by hand/g)).toHaveLength(1);
+  });
   it("the token is a wrapping field, not a single-line input", () => {
     expect(body(revealed())).toMatch(/<textarea[^>]*>tok-secret<\/textarea>/);
   });
@@ -73,7 +81,7 @@ describe("CreationBody (cpt-noter-state-ui-external-agents-creation-view)", () =
     for (const s of ["tok-secret", "Copy for Claude Code", "Copy for Codex", "other apps on this mac can read the clipboard", "keeps only a hash"]) expect(out.toLowerCase()).toContain(s.toLowerCase());
   });
   it("copy failure leaves the content selectable and says so; the first success disables both copy controls", () => {
-    expect(body(revealed({ copyError: true }))).toContain("select the text and copy it by hand");
+    expect(body(revealed({ copyError: "codex" }))).toContain("select the text and copy it by hand");
     const done = body(revealed({ copied: "claude_code" }));
     expect(done).toContain("Copied the Claude Code instructions.");
     expect(done.match(/disabled=""/g)?.length ?? 0).toBeGreaterThanOrEqual(2);

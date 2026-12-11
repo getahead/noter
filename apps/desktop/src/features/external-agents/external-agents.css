@@ -5,3 +5,4 @@
 .ee-token, .ee-token textarea { width: 100%; min-width: 0; overflow-wrap: anywhere; word-break: break-all; resize: none; }
 .ee-steps { margin: 0 0 8px; min-width: 0; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .np-sheet__body > * { min-width: 0; }
+.ee-feedback { margin: 4px 0 8px; }
