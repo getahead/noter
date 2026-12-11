@@ -22,6 +22,8 @@ export function PerformanceBanners({ bridge, appBannerList = [], onDismiss }: Pa
   const text = !view ? "" : view.kind === "running" ? (view.percent === null ? t("perf.rollup.running") : t("perf.rollup.progress", { percent: view.percent })) : t(TEXT[view.kind]);
   // @cpt-end:cpt-noter-flow-ui-performance-rollup:p6:inst-progress
   const banner = view ? [{ id: "perf-rollup", severity: "error" as const, text, actions: [{ label: t("perf.rollup.run"), loading: view.busy, onAction: () => void runRollup(bridge) }] }] : [];
+  // @cpt-begin:cpt-noter-flow-ui-performance-rollup:p6:inst-return
   return <BannerSlot banners={[...appBannerList, ...banner]} region="MW-R5" onDismiss={onDismiss} />;
+  // @cpt-end:cpt-noter-flow-ui-performance-rollup:p6:inst-return
 }
 PerformanceBanners.includesAppBanners = true;

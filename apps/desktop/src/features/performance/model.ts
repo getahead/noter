@@ -46,7 +46,9 @@ export function visibleBottlenecks(rows: Bottleneck[], stage: string | null, met
   // @cpt-end:cpt-noter-algo-ui-performance-filter-bottlenecks:p6:inst-start
   // @cpt-end:cpt-noter-algo-ui-performance-filter-bottlenecks:p6:inst-stage
   // @cpt-begin:cpt-noter-algo-ui-performance-filter-bottlenecks:p6:inst-metric
+  // @cpt-begin:cpt-noter-algo-ui-performance-filter-bottlenecks:p6:inst-return
   return metric === null ? byStage : byStage.filter((b) => b.metrics?.includes(metric));
+  // @cpt-end:cpt-noter-algo-ui-performance-filter-bottlenecks:p6:inst-return
   // @cpt-end:cpt-noter-algo-ui-performance-filter-bottlenecks:p6:inst-metric
 }
 
@@ -62,7 +64,9 @@ export const toggleMetric = (current: string | null, picked: string): string | n
 export function tileStatus(tile: MetricTile, period: PerfPeriod | null = null): { word: BudgetLevelState; value: number | null; p50: number | null; trend: TrendWord | null; needed: number } {
   // @cpt-begin:cpt-noter-algo-ui-performance-metric-presentation:p6:inst-no-data
   const none = tile.state === "not_enough_data";
+  // @cpt-begin:cpt-noter-algo-ui-performance-metric-presentation:p6:inst-return
   return { word: tile.state, value: none ? null : tile.p95, p50: none ? null : (tile.p50 ?? null), trend: none || period === "last_call" ? null : (tile.trend_word ?? null), needed: tile.calls_needed ?? 0 };
+  // @cpt-end:cpt-noter-algo-ui-performance-metric-presentation:p6:inst-return
   // @cpt-end:cpt-noter-algo-ui-performance-metric-presentation:p6:inst-no-data
 }
 

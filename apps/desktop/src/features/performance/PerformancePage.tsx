@@ -31,6 +31,7 @@ const QUALITY: Record<string, MsgKey> = {
 };
 
 // @cpt-component:cpt-noter-component-screen-performance:p6
+// @cpt-dod:cpt-noter-dod-ui-performance-overview:p6
 export function PerformancePage() {
   const bridge = useBridge();
   const sheets = useSheet();
@@ -42,14 +43,17 @@ export function PerformancePage() {
   const view = s.overview;
 
   // @cpt-begin:cpt-noter-state-ui-performance-scope:p6:inst-retry
+  // @cpt-begin:cpt-noter-flow-ui-performance-bottleneck:p6:inst-loading-error
   if (status === "READ_ERROR")
     return <InlineBanner banner={{ id: "pf-read", severity: "error", text: t("perf.read_error"), actions: [{ label: t("action.try_again"), onAction: () => void loadOverview(bridge) }] }} />;
+  // @cpt-end:cpt-noter-flow-ui-performance-bottleneck:p6:inst-loading-error
   // @cpt-end:cpt-noter-state-ui-performance-scope:p6:inst-retry
   if (!view || status === "LOADING") return <div data-component="cpt-noter-component-screen-performance" data-state="loading" aria-busy="true" />;
   // @cpt-begin:cpt-noter-flow-ui-performance-bottleneck:p6:inst-if-empty
   // @cpt-begin:cpt-noter-flow-ui-performance-bottleneck:p6:inst-empty
   // @cpt-begin:cpt-noter-flow-ui-performance-bottleneck:p6:inst-return-empty
   if (status === "EMPTY")
+    // @cpt-begin:cpt-noter-flow-ui-performance-bottleneck:p6:inst-return
     return (
       <div data-component="cpt-noter-component-screen-performance" data-state="empty">
         <EmptyState variant="large" heading icon="gauge" title={t("perf.empty_title")} body={t("perf.empty_body")} />
@@ -67,6 +71,7 @@ export function PerformancePage() {
       <section className="pf-sec" data-region="PF-R2" aria-label={t("perf.targets")}>
         <h2 className="np-section-h">{t("perf.targets")}</h2>
         <ul className="pf-tiles" aria-label={t("perf.targets")}>
+          {/* @cpt-begin:cpt-noter-algo-ui-performance-metric-presentation:p6:inst-tiles */}
           {view.tiles.map((tile) => {
             // @cpt-begin:cpt-noter-algo-ui-performance-metric-presentation:p6:inst-each-tile
             const { word, value, p50, trend, needed } = tileStatus(tile, s.period);
@@ -74,12 +79,16 @@ export function PerformancePage() {
             return (
               <li key={tile.metric} className={`e-tile e-tile--${word}`} data-component="cpt-noter-component-ui-metric-tile" data-state={word} data-selected={s.metric === tile.metric || undefined} onClick={() => pickMetric(tile.metric)}>
                 {/* @cpt-begin:cpt-noter-flow-ui-performance-bottleneck:p6:inst-tile */}
+                {/* @cpt-begin:cpt-noter-algo-ui-performance-metric-presentation:p6:inst-status */}
                 <span className="e-tile__status">{t(STATE[word])}</span>{" "}
+                {/* @cpt-end:cpt-noter-algo-ui-performance-metric-presentation:p6:inst-status */}
                 <button type="button" className="e-tile__name" aria-pressed={s.metric === tile.metric} aria-label={t("perf.filter_metric", { metric: tile.label })}>{tile.label}</button>{" "}
                 <strong className="e-tile__value">{value === null ? "–" : t("perf.value", { value: displayNumber(value, tile.unit), unit: tile.unit })}</strong>{" "}
                 {tile.target !== null && <span className="e-tile__target">{t(tile.higher_is_better ? "perf.target_atleast" : "perf.target", { target: displayNumber(tile.target, tile.unit), unit: tile.unit })}</span>}{" "}
                 {p50 !== null && <span className="e-tile__target">{t("perf.median", { value: displayNumber(p50, tile.unit), unit: tile.unit })}</span>}{" "}
+                {/* @cpt-begin:cpt-noter-algo-ui-performance-metric-presentation:p6:inst-trend */}
                 {trend && <span className="e-tile__trend">{t(TREND[trend])}</span>}{" "}
+                {/* @cpt-end:cpt-noter-algo-ui-performance-metric-presentation:p6:inst-trend */}
                 {needed > 0 && <span className="e-tile__need">{t("perf.calls_needed", { count: needed })}</span>}{" "}
                 {/* @cpt-begin:cpt-noter-algo-ui-performance-metric-presentation:p6:inst-blocker */}
                 {tile.blocker && <span className="e-tile__blocker">{t("perf.blocker")}</span>}
@@ -88,13 +97,16 @@ export function PerformancePage() {
               </li>
             );
           })}
+          {/* @cpt-end:cpt-noter-algo-ui-performance-metric-presentation:p6:inst-tiles */}
         </ul>
       </section>
       <div className="pf-mid">
         {view.stages && view.stages.length > 0 && (
           <section className="pf-sec pf-card" data-region="PF-R3" aria-label={t("perf.stages")}>
             <h2 className="np-section-h">{t("perf.stages")}</h2>
+            {/* @cpt-begin:cpt-noter-algo-ui-performance-metric-presentation:p6:inst-stages */}
             <StageTimeline stages={view.stages} selected={s.stage} onPick={pickStage} />
+            {/* @cpt-end:cpt-noter-algo-ui-performance-metric-presentation:p6:inst-stages */}
           </section>
         )}
         <section className="pf-sec pf-card" data-region="PF-R4" aria-label={t("perf.bottlenecks")}>
@@ -115,6 +127,7 @@ export function PerformancePage() {
             <ul className="e-list">
               {rows.map((b) => (
                 <li key={`${b.stage}:${b.component}:${b.agent?.id ?? ""}`} className={`e-bn e-bn--${b.over > 0 ? "over" : "near"}`} data-component="cpt-noter-component-ui-bottleneck-row">
+                  {/* @cpt-begin:cpt-noter-algo-ui-performance-filter-bottlenecks:p6:inst-rows */}
                   <div className="e-bn__main">
                     <div className="e-bn__title">
                       <span className="e-bn__word">{t(b.over > 0 ? "perf.state.over" : "perf.state.near")}</span> <span>{b.cause ? t(CAUSE[b.cause]) : b.component}</span>
@@ -130,6 +143,7 @@ export function PerformancePage() {
                     </div>
                     {/* @cpt-end:cpt-noter-flow-ui-performance-bottleneck:p6:inst-example */}
                   </div>
+                  {/* @cpt-end:cpt-noter-algo-ui-performance-filter-bottlenecks:p6:inst-rows */}
                 </li>
               ))}
             </ul>
@@ -165,5 +179,6 @@ export function PerformancePage() {
       </div>
     </div>
   );
+    // @cpt-end:cpt-noter-flow-ui-performance-bottleneck:p6:inst-return
   // @cpt-end:cpt-noter-flow-ui-performance-bottleneck:p6:inst-render
 }

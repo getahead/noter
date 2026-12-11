@@ -49,7 +49,9 @@ export async function refreshMapping(bridge: Bridge): Promise<void> {
 // @cpt-begin:cpt-noter-state-ui-performance-brief:p6:inst-open
 export async function openBrief(bridge: Bridge, scope: BriefScope): Promise<void> {
   const mine = ++seq;
+  // @cpt-begin:cpt-noter-state-ui-performance-brief:p6:inst-change
   set({ ...initial(), open: true, scope, phase: "PREPARING" });
+  // @cpt-end:cpt-noter-state-ui-performance-brief:p6:inst-change
   const [res, repos] = await Promise.all([
     bridge.act("performance:perf_brief", "perf_brief", () => bridge.core.perfBrief(briefArgs(scope, { type: "preview" })), { screen: "performance" }),
     readRepos(bridge),

@@ -27,7 +27,9 @@ const same = (a: BriefScope, b: BriefScope) => a.period === b.period && a.callTy
 const BUSY: BriefPhase[] = ["PREPARING", "SAVING", "OPENING"];
 
 /** Open is never enabled without a matching preview and a valid mapping. */
+// @cpt-begin:cpt-noter-flow-ui-performance-brief:p6:inst-selection
 export const canOpen = (o: { phase: BriefPhase; mapped: boolean; previewScope: BriefScope | null; scope: BriefScope }): boolean =>
+// @cpt-end:cpt-noter-flow-ui-performance-brief:p6:inst-selection
   o.mapped && o.phase !== "NO_MAPPING" && !BUSY.includes(o.phase) && o.previewScope !== null && same(o.previewScope, o.scope);
 
 export const previewFor = (r: BriefResult): string | null => (r.markdown ? r.markdown : null);

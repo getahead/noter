@@ -18,6 +18,7 @@ const PERIOD: Record<string, MsgKey> = { last_call: "perf.period.last_call", day
 type Props = SheetProps & { bridge: Bridge; onAddMapping?: () => void };
 
 // @cpt-flow:cpt-noter-flow-ui-performance-brief:p6
+// @cpt-dod:cpt-noter-dod-ui-performance-brief:p6
 export function BriefSheet({ close, bridge, onAddMapping }: Props) {
   const s = useBrief();
   const announce = useAnnounce(bridge);
@@ -39,6 +40,7 @@ export function BriefSheet({ close, bridge, onAddMapping }: Props) {
   const failure = s.failed === "open" && s.tool ? t("perf.brief.open_failed", { tool: toolLabel(s.tool) }) : s.failed === "copy" ? t("perf.brief.copy_failed") : s.failed === "save" ? t("perf.brief.save_failed") : s.failed === "preview" ? t("perf.brief.preview_failed") : null;
   // @cpt-end:cpt-noter-flow-ui-performance-brief:p6:inst-error
 
+  // @cpt-begin:cpt-noter-flow-ui-performance-brief:p6:inst-sheet
   return (
     <Sheet title={t("perf.brief.title")} width={640} busy={busy} onCancel={dismiss}>
       <div className="np-sheet__head">
@@ -71,4 +73,5 @@ export function BriefSheet({ close, bridge, onAddMapping }: Props) {
       </div>
     </Sheet>
   );
+  // @cpt-end:cpt-noter-flow-ui-performance-brief:p6:inst-sheet
 }

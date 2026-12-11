@@ -1821,11 +1821,11 @@ Every state in a screen's or component's States table must match a prototype sta
 
 ### 2.30 Performance — M5 · LOW
 
-- [ ] `p6` - **ID**: `cpt-noter-feature-ui-performance`
+- [x] `p6` - **ID**: `cpt-noter-feature-ui-performance`
 
 - **Purpose**: Show the targets, the stage timeline and the bottlenecks per period and per call, and turn a bottleneck into an improvement brief for Claude Code or Codex.
 
-- **Milestone**: M5. **Spec**: [`docs/features/ui/performance.md`](features/ui/performance.md). **Status**: NOT_STARTED.
+- **Milestone**: M5. **Spec**: [`docs/features/ui/performance.md`](features/ui/performance.md). **Status**: IMPLEMENTED.
 
 - **Depends On**: `cpt-noter-feature-ui-main-window-shell`, `cpt-noter-feature-ui-handoff`, `cpt-noter-feature-ui-settings`
 
@@ -1835,6 +1835,7 @@ Every state in a screen's or component's States table must match a prototype sta
 
 - **Out of scope**:
   - Wall-clock measurement (core and harness)
+  - Moved to issues by the owner's scope change of 11 Dec 2026: the 300 ms skeleton (#1619), status icons and the trend sparkline (#1620), the stage-bar budget marker and common scale (#1621), the bottleneck suggestion line (#1622), the brief's Metrics selection and in-sheet period (#1623), the scroll restore after Back (#1632)
 
 - **Requirements Covered**: PRD › Feature specification › 12. Performance and continuous improvement.
 
@@ -1851,10 +1852,10 @@ Every state in a screen's or component's States table must match a prototype sta
 
 - **Design Components**:
 
-  - [ ] `p6` - `cpt-noter-component-screen-performance`
-  - [ ] `p6` - `cpt-noter-component-ui-metric-tile`
-  - [ ] `p6` - `cpt-noter-component-ui-stage-timeline`
-  - [ ] `p6` - `cpt-noter-component-ui-bottleneck-row`
+  - [x] `p6` - `cpt-noter-component-screen-performance`
+  - [x] `p6` - `cpt-noter-component-ui-metric-tile`
+  - [x] `p6` - `cpt-noter-component-ui-stage-timeline`
+  - [x] `p6` - `cpt-noter-component-ui-bottleneck-row`
 
 - **API** (contract commands, `contracts/ipc.manifest.json`; a milestone in parentheses is the command's own when it is later than the feature's):
   - `perf_overview`
