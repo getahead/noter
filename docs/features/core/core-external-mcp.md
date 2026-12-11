@@ -285,16 +285,16 @@ Grant revocation, level changes and restrictive policy writes cannot commit betw
 
 ### Grant lifecycle
 
-- [ ] `p7` - **ID**: `cpt-noter-state-core-external-mcp-grant`
+- [x] `p7` - **ID**: `cpt-noter-state-core-external-mcp-grant`
 
 **States**: Absent, Active, Revoked.
 
 **Initial State**: Absent before creation commits.
 
 **Transitions**:
-1. [ ] - `p1` - **FROM** Absent **TO** Active **WHEN** creation commits the grant and token digest - `inst-state-create`
-2. [ ] - `p1` - **FROM** Active **TO** Active **WHEN** the current-revision level change commits - `inst-state-change-level`
-3. [ ] - `p1` - **FROM** Active **TO** Revoked **WHEN** revocation commits - `inst-state-revoke`
+1. [x] - `p1` - **FROM** Absent **TO** Active **WHEN** creation commits the grant and token digest - `inst-state-create`
+2. [x] - `p1` - **FROM** Active **TO** Active **WHEN** the current-revision level change commits - `inst-state-change-level`
+3. [x] - `p1` - **FROM** Active **TO** Revoked **WHEN** revocation commits - `inst-state-revoke`
 
 A failed transaction preserves the previous state. Active grants survive restart and disconnect. Disconnect discards the connection redaction map. Revoked is terminal. A user who loses a token revokes the grant and creates a new grant with a fresh token and ID.
 

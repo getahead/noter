@@ -937,3 +937,93 @@ async fn external_field_rules_refuse_item_policy_fields_and_new_speaker_people()
         Some("Allowed edit"),
     );
 }
+
+fn revoked_at(core: &Core, id: &ExternalGrantId) -> Option<i64> {
+    let id = id.as_str().to_owned();
+    core.store()
+        .read(move |c| {
+            c.query_row(
+                "SELECT revoked_at FROM external_mcp_grants WHERE id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+        })
+        .unwrap()
+}
+
+/// A clock the test moves.
+struct Tick(std::sync::atomic::AtomicI64);
+
+impl noter_core::Clock for Tick {
+    fn now(&self) -> TimestampMs {
+        TimestampMs(self.0.load(std::sync::atomic::Ordering::SeqCst))
+    }
+}
+
+#[tokio::test]
+async fn a_revoked_grant_is_terminal_and_stays_refused_after_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = Arc::new(Tick(std::sync::atomic::AtomicI64::new(1_000)));
+    let core = Arc::new(
+        Core::open(
+            dir.path(),
+            CoreDeps::new(clock.clone(), Arc::new(common::Events::default())),
+        )
+        .unwrap(),
+    );
+    let settings = window(WindowLabel::Settings);
+    let created = create(&core, ExternalGrantLevel::Edit).await;
+    // Active to Active: the level changes and the token stays the same.
+    let level = core
+        .external_grant_set_level(
+            &settings,
+            ExternalGrantSetLevelArgs {
+                grant_id: created.grant.id.clone(),
+                access_level: ExternalGrantLevel::Read,
+                rev: created.grant.rev,
+            },
+        )
+        .await
+        .unwrap();
+    let id = ExternalGrantIdArgs {
+        grant_id: created.grant.id.clone(),
+    };
+    // Active to Revoked, once: a repeat keeps the first revocation time.
+    core.external_grant_revoke(&settings, id.clone())
+        .await
+        .unwrap();
+    assert_eq!(revoked_at(&core, &created.grant.id), Some(1_000));
+    clock.0.store(9_000, std::sync::atomic::Ordering::SeqCst);
+    core.external_grant_revoke(&settings, id.clone())
+        .await
+        .unwrap();
+    assert_eq!(revoked_at(&core, &created.grant.id), Some(1_000));
+    // Revoked is terminal: no level change, no listing, no new connection.
+    let refused = core
+        .external_grant_set_level(
+            &settings,
+            ExternalGrantSetLevelArgs {
+                grant_id: created.grant.id.clone(),
+                access_level: ExternalGrantLevel::Delete,
+                rev: level.rev,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::NotFound);
+    assert!(core
+        .external_grant_list(&settings, NoArgs {})
+        .await
+        .unwrap()
+        .grants
+        .is_empty());
+    // It stays refused after the core restarts, and a new grant is a new identity.
+    drop(core);
+    let core = open(dir.path());
+    let mut socket = connect(&core).await;
+    let reply = auth(&mut socket, &created.token).await;
+    assert_eq!(reply["error"]["code"], -32001);
+    let fresh = create(&core, ExternalGrantLevel::Read).await;
+    assert_ne!(fresh.grant.id, created.grant.id);
+    assert_ne!(fresh.token, created.token);
+}
