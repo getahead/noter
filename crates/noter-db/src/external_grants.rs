@@ -29,6 +29,7 @@ impl Store {
         token_hash: [u8; 32],
     ) -> Result<ExternalGrant, CoreError> {
         self.on_writer(move |conn| {
+            // @cpt-begin:cpt-noter-state-core-external-mcp-grant:p1:inst-state-create
             conn.execute(
                 "INSERT INTO external_mcp_grants (id, client_label, access_level, rev, token_hash, created_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -42,6 +43,7 @@ impl Store {
                 ],
             )
             .map_err(internal)?;
+            // @cpt-end:cpt-noter-state-core-external-mcp-grant:p1:inst-state-create
             Ok(grant)
         })
     }
@@ -72,6 +74,7 @@ impl Store {
                 .checked_add(1)
                 .ok_or_else(|| internal("grant revision exhausted"))?);
             grant.access_level = args.access_level;
+            // @cpt-begin:cpt-noter-state-core-external-mcp-grant:p1:inst-state-change-level
             tx.execute(
                 "UPDATE external_mcp_grants SET access_level = ?1, rev = ?2 WHERE id = ?3",
                 params![
@@ -82,6 +85,7 @@ impl Store {
             )
             .map_err(internal)?;
             tx.commit().map_err(internal)?;
+            // @cpt-end:cpt-noter-state-core-external-mcp-grant:p1:inst-state-change-level
             Ok(grant)
         })
     }
@@ -92,10 +96,12 @@ impl Store {
         now: TimestampMs,
     ) -> Result<(), CoreError> {
         self.on_writer(move |conn| {
+            // @cpt-begin:cpt-noter-state-core-external-mcp-grant:p1:inst-state-revoke
             let rows = conn.execute(
                 "UPDATE external_mcp_grants SET revoked_at = COALESCE(revoked_at, ?1) WHERE id = ?2",
                 params![now.0, id.as_str()],
             ).map_err(internal)?;
+            // @cpt-end:cpt-noter-state-core-external-mcp-grant:p1:inst-state-revoke
             if rows == 0 {
                 return Err(missing());
             }
