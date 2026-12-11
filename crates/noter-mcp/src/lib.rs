@@ -1,5 +1,7 @@
 //! noter-mcp: MCP over stdio for one runtime run, forwarded to the core over its Unix socket
-//! (`cpt-noter-flow-core-mcp-start`, `cpt-noter-flow-core-mcp-read`).
+//! (`cpt-noter-flow-core-mcp-start`, `cpt-noter-flow-core-mcp-read`). External mode (`run_external`)
+//! serves a client-started session with a Settings grant token
+//! (`cpt-noter-flow-core-external-mcp-authenticate`, `cpt-noter-flow-core-external-mcp-discover`).
 //!
 //! Both transports carry one JSON-RPC 2.0 message per line (newline-delimited JSON). The binary
 //! reads the Noter-written run config (`socket`, `run_id`, `call_id`, `cloud`, `tools`) and the
@@ -228,4 +230,197 @@ impl Server {
         (response.id == request.id).then_some(response)
     }
     // @cpt-end:cpt-noter-flow-core-mcp-read:p1:inst-read-forward
+}
+
+// ── external mode ─────────────────────────────────────────────
+
+/// The two generic tools of an external session, in the order `tools/list` names them.
+const EXTERNAL_TOOLS: [(&str, &str); 2] = [
+    (
+        "list_commands",
+        "List the Noter commands this grant may invoke, with their argument and result types and access levels.",
+    ),
+    (
+        "invoke_command",
+        "Invoke one Noter command by its exact name with its JSON arguments; the core checks the grant and privacy and returns the typed result.",
+    ),
+];
+
+/// MCP's error for "the core is not running": fixed words, never a path or a token.
+const NOT_READY: (i32, &str) = (-32002, "not_ready");
+
+type Connection = (BufReader<OwnedReadHalf>, OwnedWriteHalf);
+
+/// External mode: serves MCP on `input`/`output` for the grant `token`, forwarding
+/// `list_commands` and `invoke_command` to the core socket at `socket`. The core does not have to
+/// be running when this starts: initialization and `tools/list` answer from the embedded
+/// contract, and each call connects and authenticates on demand, so the same session works again
+/// after a core restart. A request is sent once; a failure after it was written is reported as
+/// `not_ready` and never replayed, because a mutation may already have committed.
+pub async fn run_external<R, W>(
+    socket: PathBuf,
+    token: String,
+    input: R,
+    output: W,
+) -> Result<(), &'static str>
+where
+    R: AsyncRead + Unpin,
+    W: AsyncWrite + Unpin,
+{
+    let mut bridge = External {
+        socket,
+        token,
+        schemas: serde_json::from_str(SCHEMAS).map_err(|_| "bad embedded schemas")?,
+        connection: None,
+        next_id: 0,
+    };
+    let mut lines = BufReader::new(input).lines();
+    let mut output = output;
+    while let Ok(Some(line)) = lines.next_line().await {
+        let Some(reply) = bridge.handle(&line).await else {
+            continue;
+        };
+        let mut bytes = reply.to_string().into_bytes();
+        bytes.push(b'\n');
+        if output.write_all(&bytes).await.is_err() || output.flush().await.is_err() {
+            break;
+        }
+    }
+    Ok(())
+}
+
+struct External {
+    socket: PathBuf,
+    token: String,
+    schemas: Value,
+    connection: Option<Connection>,
+    next_id: u64,
+}
+
+impl External {
+    async fn handle(&mut self, line: &str) -> Option<Value> {
+        let Ok(msg) = serde_json::from_str::<Value>(line) else {
+            return Some(failure(Value::Null, -32700, "parse error"));
+        };
+        let id = msg.get("id").cloned()?;
+        let params = msg.get("params");
+        let result = match msg["method"].as_str() {
+            Some("initialize") => json!({
+                "protocolVersion": params
+                    .and_then(|p| p["protocolVersion"].as_str())
+                    .unwrap_or(PROTOCOL),
+                "capabilities": { "tools": {} },
+                "serverInfo": { "name": "noter", "version": env!("CARGO_PKG_VERSION") },
+            }),
+            Some("ping") => json!({}),
+            Some("tools/list") => self.list(),
+            Some("tools/call") => return Some(self.call(id, params).await),
+            _ => return Some(failure(id, -32601, "method not found")),
+        };
+        Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+    }
+
+    // @cpt-begin:cpt-noter-flow-core-external-mcp-discover:p1:inst-discover-schemas
+    fn list(&self) -> Value {
+        let tools: Vec<Value> = EXTERNAL_TOOLS
+            .iter()
+            .filter_map(|(name, description)| {
+                let t = self.schemas.get(*name)?;
+                Some(json!({
+                    "name": name,
+                    "description": description,
+                    "inputSchema": t["input"],
+                    "outputSchema": t["output"],
+                }))
+            })
+            .collect();
+        json!({ "tools": tools })
+    }
+    // @cpt-end:cpt-noter-flow-core-external-mcp-discover:p1:inst-discover-schemas
+
+    async fn call(&mut self, id: Value, params: Option<&Value>) -> Value {
+        let Some(name) = params.and_then(|p| p["name"].as_str()) else {
+            return failure(id, -32602, "tools/call needs a name");
+        };
+        if !EXTERNAL_TOOLS.iter().any(|(tool, _)| *tool == name) {
+            return failure(id, -32602, "unknown tool");
+        }
+        let args = match params.and_then(|p| p.get("arguments")) {
+            None | Some(Value::Null) => json!({}),
+            Some(args) => args.clone(),
+        };
+        match self.forward(name, args).await {
+            Some(CoreSocketResponse { error: Some(e), .. }) => failure(id, e.code, &e.message),
+            Some(CoreSocketResponse {
+                result: Some(result),
+                ..
+            }) => json!({ "jsonrpc": "2.0", "id": id, "result": {
+                "content": [{ "type": "text", "text": result.to_string() }],
+                "structuredContent": result,
+            } }),
+            Some(_) => failure(id, -32603, "the core gave no answer"),
+            None => failure(id, NOT_READY.0, NOT_READY.1),
+        }
+    }
+
+    /// One request on the authenticated connection, opening it first when there is none or the
+    /// core closed it. `None` is "not ready": the core is not there, or the connection broke
+    /// after the request was written (not replayed).
+    async fn forward(&mut self, method: &str, params: Value) -> Option<CoreSocketResponse> {
+        if self.connection.as_ref().is_some_and(closed) {
+            self.connection = None;
+        }
+        if self.connection.is_none() {
+            // @cpt-begin:cpt-noter-flow-core-external-mcp-authenticate:p1:inst-authenticate-connect
+            let (read, write) = UnixStream::connect(&self.socket).await.ok()?.into_split();
+            let mut connection = (BufReader::new(read), write);
+            let token = json!({ "token": self.token });
+            let answer = self
+                .exchange(&mut connection, "external_authenticate", token)
+                .await?;
+            // A refused token (revoked, unknown) is the client's to see; keep nothing open.
+            if answer.error.is_some() {
+                return Some(answer);
+            }
+            self.connection = Some(connection);
+            // @cpt-end:cpt-noter-flow-core-external-mcp-authenticate:p1:inst-authenticate-connect
+        }
+        let mut connection = self.connection.take()?;
+        let answer = self.exchange(&mut connection, method, params).await;
+        // A request after the core's last answer failed to round-trip: drop the connection.
+        if answer.is_some() {
+            self.connection = Some(connection);
+        }
+        answer
+    }
+
+    async fn exchange(
+        &mut self,
+        connection: &mut Connection,
+        method: &str,
+        params: Value,
+    ) -> Option<CoreSocketResponse> {
+        self.next_id += 1;
+        let id = self.next_id;
+        let mut bytes = serde_json::to_vec(
+            &json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }),
+        )
+        .ok()?;
+        bytes.push(b'\n');
+        let (reader, writer) = connection;
+        writer.write_all(&bytes).await.ok()?;
+        let mut line = String::new();
+        reader.read_line(&mut line).await.ok()?;
+        let response: CoreSocketResponse = serde_json::from_str(&line).ok()?;
+        (response.id == id).then_some(response)
+    }
+}
+
+/// Whether the core closed the connection since the last answer (an idle read says end of file),
+/// so a restart is noticed before a request is written to a dead socket.
+fn closed((reader, _): &Connection) -> bool {
+    !matches!(
+        reader.get_ref().try_read(&mut [0u8; 1]),
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock
+    )
 }
