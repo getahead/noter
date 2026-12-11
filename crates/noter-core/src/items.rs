@@ -902,8 +902,16 @@ impl Core {
         ctx: &CommandCtx,
         args: ItemEditArgs,
     ) -> Result<ItemMutation, CoreError> {
-        let s = self.load_at(args.item_id.as_str(), args.rev)?;
         let p = &args.patch;
+        if matches!(ctx.caller, noter_protocol::ipc::Caller::External { .. }) {
+            if p.linked_issue.is_some() {
+                return Err(invalid("linked_issue", ValidationRule::OutOfRange));
+            }
+            if p.is_engineering.is_some() {
+                return Err(invalid("is_engineering", ValidationRule::OutOfRange));
+            }
+        }
+        let s = self.load_at(args.item_id.as_str(), args.rev)?;
         // @cpt-begin:cpt-noter-flow-core-items-today-review:p1:inst-review-edit
         // @cpt-begin:cpt-noter-flow-core-items-today-review:p1:inst-review-accept-edit
         let mut values: Vec<(&'static str, Value)> = vec![];

@@ -190,6 +190,7 @@ impl Core {
         let dir = self.call_dir(&call);
         let meta = self.change_meta(ctx, "Split a transcript line".into(), REASON);
         let suggest = args.speaker == SplitSpeaker::New;
+        let external = matches!(ctx.caller, noter_protocol::ipc::Caller::External { .. });
         let done = self.store().write_with_meta(meta, move |tx, meta| {
             // @cpt-begin:cpt-noter-flow-core-speakers-audio-split:p1:inst-split-validate
             let (active, archiving): (bool, bool) = db(tx.query_row(
@@ -202,6 +203,9 @@ impl Core {
             }
             if archiving {
                 return Err(stale_line());
+            }
+            if let (true, SplitSpeaker::Person { person }) = (external, &args.speaker) {
+                require_call_person(tx, args.call_id.as_str(), person)?;
             }
             let mut lines = db(segments_by_id(tx, &args.call_id, std::slice::from_ref(&id)))?;
             let line = lines.pop().ok_or_else(stale_line)?;
