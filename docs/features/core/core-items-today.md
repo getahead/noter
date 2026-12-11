@@ -282,7 +282,7 @@ Assemble complete item list views with batched owner, carried-call and span read
 5. [x] - `p1` - **FROM** handed_off **TO** handed_off **WHEN** keep_open or Esc leaves it awaiting the next matching call - `inst-st-keep-open`
 6. The open to carried transition: delivered by `core-people` (M3); `inst-st-carried` is there.
 7. The carried to open transition: delivered by `core-people` (M3); `inst-st-return-open` is there.
-8. The open to answered_in_call transition: delivered by `core-evidence-proposals` (M5); `inst-st-answered` is there.
+8. The open to answered_in_call transition: descoped from `core-evidence-proposals` to issue #1586 (owner, 11 Dec 2026); nothing sets it yet.
 9. The open to closed_by_evidence transition: delivered by `core-evidence-proposals` (M5); `inst-st-evidence` is there.
 10. [x] - `p1` - **FROM** done **TO** open **WHEN** `item_reopen` commits; the same applies from handed_off, closed_by_evidence or answered_in_call, review unchanged - `inst-st-reopen`
 11. [x] - `p1` - **FROM** suggested **TO** accepted **WHEN** review accept commits, with status unchanged - `inst-st-accept`
