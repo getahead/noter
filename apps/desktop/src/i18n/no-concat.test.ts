@@ -49,7 +49,10 @@ export function violations(file: string, source: string): string[] {
   const report = (n: Node, rule: string) =>
     out.push(`${file}:${source.slice(0, n.start).split("\n").length} ${rule}`);
   const visit = (n: unknown, attr: string | null): void => {
-    if (Array.isArray(n)) return n.forEach((c) => visit(c, attr));
+    if (Array.isArray(n)) {
+      for (const c of n) visit(c, attr);
+      return;
+    }
     if (!n || typeof n !== "object") return;
     const node = n as Node;
     if (node.type === "JSXText" && WORD.test(String(node.value)))
@@ -88,8 +91,11 @@ export function violations(file: string, source: string): string[] {
       )
         report(node, "words joined with join()");
     }
-    for (const [k, v] of Object.entries(node))
-      if (k !== "type" && typeof v === "object") visit(v, attr);
+    // for…in, not Object.entries: the walk visits every node of every component, so no array per node
+    for (const k in node) {
+      const v = node[k];
+      if (k !== "type" && v !== null && typeof v === "object") visit(v, attr);
+    }
   };
   visit(parseAst(source, { lang: "tsx" }), null);
   return out;
@@ -99,6 +105,18 @@ const walk = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((d) =>
     d.isDirectory() ? walk(join(dir, d.name)) : [join(dir, d.name)],
   );
+
+/** The scan's test for a path under src/: each folder of features/ and ui/ on its own, other top folders whole. */
+export function groupOf(file: string): string {
+  const parts = file.split("/");
+  if ((parts[0] === "features" || parts[0] === "ui") && parts.length > 2) return `${parts[0]}/${parts[1]}`;
+  return parts.length > 1 ? parts[0]! : ".";
+}
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const components = walk(root)
+  .map((f) => f.slice(root.length))
+  .filter((f) => f.endsWith(".tsx") && !f.endsWith(".test.tsx"));
 
 describe("no concatenated sentences", () => {
   it.each([
@@ -135,13 +153,16 @@ describe("no concatenated sentences", () => {
     for (const src of ok) expect(violations("a.tsx", src)).toEqual([]);
   });
 
-  it("holds for every component under src/", () => {
-    const root = fileURLToPath(new URL("..", import.meta.url));
-    const bad = walk(root)
-      .filter((f) => f.endsWith(".tsx") && !f.endsWith(".test.tsx"))
-      .flatMap((f) =>
-        violations(f.slice(root.length), readFileSync(f, "utf8")),
-      );
+  it("splits the scan by feature and ui folder, other top folders whole", () => {
+    const files = ["features/today/TodayPage.tsx", "features/today/parts/Card.tsx", "ui/primitives/Row.tsx", "ui/icons.tsx", "app/App.tsx", "app/bridge/x.tsx", "main.tsx"];
+    expect(files.map(groupOf)).toEqual(["features/today", "features/today", "ui/primitives", "ui", "app", "app", "."]);
+  });
+
+  // one test per folder, so no single test's time grows with the whole app
+  it.each([...new Set(components.map(groupOf))].sort())("holds for every component in src/%s", (group) => {
+    const bad = components
+      .filter((f) => groupOf(f) === group)
+      .flatMap((f) => violations(f, readFileSync(join(root, f), "utf8")));
     expect(bad).toEqual([]);
   });
 });
