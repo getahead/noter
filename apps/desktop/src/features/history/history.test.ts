@@ -116,6 +116,9 @@ describe("coalesce (History rereads once per burst of call changes)", () => {
     reread();
     reread();
     await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+  });
+});
+
 describe("entityLabel", () => {
   it("names a setting row Settings, and any other record by its own label", () => {
     expect(entityLabel({ kind: "setting", id: "settings", label: "settings" })).toBe("Settings");
