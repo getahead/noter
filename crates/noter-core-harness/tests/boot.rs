@@ -4604,3 +4604,90 @@ async fn the_speech_double_refuses_a_bad_verdict() {
         assert_eq!(r.code("main", bad.0, bad.1).await, "invalid_input");
     }
 }
+
+// #1492: the engine's ambient meters (a reading every 100 ms) must not overwrite a reading a test
+// injected: microphone off, raised by a silent mic, stays until the next injected reading.
+#[tokio::test]
+async fn an_injected_levels_reading_holds_against_the_ambient_meters() {
+    let mut r = start_with(Options {
+        fixture: true,
+        scenario: Some("idle".into()),
+        ..Options::default()
+    })
+    .await;
+    let started = r
+        .ok(
+            "main",
+            "capture_start",
+            json!({"source": "today", "sensitive": false}),
+        )
+        .await;
+    let call = started["call_id"].clone();
+    let mut world = r.ok("main", "harness.world_get", json!({})).await;
+    for p in world["app"]["setup"]["permissions"].as_array_mut().unwrap() {
+        if p["kind"] == "microphone" {
+            p["state"] = json!("denied");
+        }
+    }
+    r.ok("main", "harness.world_set", json!({ "world": world }))
+        .await;
+    let degraded = |snap: &Value| {
+        snap["degraded"]["states"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["type"] == "microphone_off")
+    };
+    let levels = |mic: f64| json!({ "event": { "type": "levels", "call_id": call, "mic_db": mic, "sys_db": -30.0 } });
+    let sent = r.ok("main", "harness.engine_fact", levels(-120.0)).await;
+    assert_eq!(sent["delivered"], true, "{sent}");
+    // Three ambient ticks pass: the injected reading is still what the meters say.
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    let snap = r.ok("main", "app_snapshot", json!({})).await;
+    assert!(degraded(&snap), "microphone off held: {snap}");
+    // The next injected reading replaces it.
+    r.ok("main", "harness.engine_fact", levels(-30.0)).await;
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    let snap = r.ok("main", "app_snapshot", json!({})).await;
+    assert!(!degraded(&snap), "microphone off cleared: {snap}");
+    r.finish().await;
+}
+
+// #1492: the same for system audio silent: the ambient meters hear the system audio again 100 ms
+// later and would clear it, so the injected fact holds until the next injected reading.
+#[tokio::test]
+async fn an_injected_silent_system_audio_holds_against_the_ambient_meters() {
+    let mut r = start_with(Options {
+        fixture: true,
+        scenario: Some("idle".into()),
+        ..Options::default()
+    })
+    .await;
+    let started = r
+        .ok(
+            "main",
+            "capture_start",
+            json!({"source": "today", "sensitive": false}),
+        )
+        .await;
+    let call = started["call_id"].clone();
+    let silent = |snap: &Value| {
+        snap["degraded"]["states"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["type"] == "system_audio_silent")
+    };
+    let fact = json!({ "event": { "type": "system_audio_silent", "call_id": call, "since_ms": 1_802_000, "confidence": 0.9 } });
+    r.ok("main", "harness.engine_fact", fact).await;
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    let snap = r.ok("main", "app_snapshot", json!({})).await;
+    assert!(silent(&snap), "system audio silent held: {snap}");
+    let heard =
+        json!({ "event": { "type": "levels", "call_id": call, "mic_db": -30.0, "sys_db": -30.0 } });
+    r.ok("main", "harness.engine_fact", heard).await;
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    let snap = r.ok("main", "app_snapshot", json!({})).await;
+    assert!(!silent(&snap), "system audio silent cleared: {snap}");
+    r.finish().await;
+}

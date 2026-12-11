@@ -908,6 +908,10 @@ pub struct Harness {
     shortcuts: Arc<ScriptedShortcuts>,
     /// The user's evidence tools as a scripted Mac has them.
     evidence_tools: Arc<ScriptedEvidenceTools>,
+    /// The meter reading a test injected for the call being captured: the ambient meters repeat
+    /// it (instead of their own) until the next injected reading, so a state it raises is not
+    /// cleared 100 ms later by the next ambient tick (#1492).
+    meters: Mutex<Option<(CallId, f32, f32)>>,
     /// The last world `world_set` accepted, for the slices no M0 service owns.
     world: Mutex<FakeWorld>,
     dir: PathBuf,
@@ -1061,6 +1065,7 @@ impl Harness {
             panel,
             shortcuts,
             evidence_tools,
+            meters: Mutex::new(None),
             world: Mutex::new(w.clone()),
             dir,
             keep_dir: options.data_dir.is_some(),
@@ -1112,14 +1117,18 @@ impl Harness {
         tokio::spawn(async move {
             for tick in 0_u64.. {
                 let capturing = noter_core::testing::capturing(&core);
-                engine.inject(EngineEvent::Levels {
-                    call_id: capturing.clone(),
-                    mic_db: -32.0,
-                    sys_db: -38.0,
-                });
                 let Some(harness) = harness.upgrade() else {
                     return;
                 };
+                let (mic_db, sys_db) = lock(&harness.meters)
+                    .as_ref()
+                    .filter(|(call, ..)| Some(call) == capturing.as_ref())
+                    .map_or((-32.0, -38.0), |(_, mic, sys)| (*mic, *sys));
+                engine.inject(EngineEvent::Levels {
+                    call_id: capturing.clone(),
+                    mic_db,
+                    sys_db,
+                });
                 // The hypotheses of the call being captured, from the last accepted world: a
                 // `world_set` that empties them leaves the stream waiting for speech.
                 if let Some(call) = capturing.filter(|_| tick % 3 == 0) {
@@ -1919,6 +1928,23 @@ impl Harness {
     /// `delivered` is false while no engine runs (it starts on the first command that needs it).
     fn engine_fact(&self, args: Value) -> Result<Value, CoreError> {
         let a: EngineFactArgs = parse(args, "harness.engine_fact needs { event: EngineEvent }")?;
+        match &a.event {
+            EngineEvent::Levels {
+                call_id: Some(call),
+                mic_db,
+                sys_db,
+            } => *lock(&self.meters) = Some((call.clone(), *mic_db, *sys_db)),
+            // The system audio went silent: the meters hear it silent (the mic as it was).
+            EngineEvent::SystemAudioSilent { call_id, .. } => {
+                let mut meters = lock(&self.meters);
+                let mic = meters
+                    .as_ref()
+                    .filter(|(call, ..)| call == call_id)
+                    .map_or(-32.0, |(_, mic, _)| *mic);
+                *meters = Some((call_id.clone(), mic, -120.0));
+            }
+            _ => {}
+        }
         Ok(json!({ "delivered": self.engine.inject(a.event) }))
     }
 
