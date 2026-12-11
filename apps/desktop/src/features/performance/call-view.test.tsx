@@ -35,7 +35,7 @@ beforeEach(resetCall);
 describe("Call performance page (cpt-noter-flow-ui-performance-call)", () => {
   it("shows the head, every tick with its total, stages, outcome and the footnote", () => {
     const html = render({ read: "READY", perf: perf() });
-    for (const text of ["Over budget only", "Tick 1 · 1:01 · Question · 1.9 s", "Tick 2", "over budget", "Claude first token 2,400 ms of 2,000 ms", "Dropped", "Ticks with a card or a drop: 1"]) expect(html).toContain(text);
+    for (const text of ["Over budget only", "Tick 1 · 1:01 · Question · 1.9 s", "Tick 2", "over budget", "Claude first token 2,400 ms of 2,000 ms", "Dropped", "Weekly sync · Dec 1, 2026 · 25 min · 1 ticks with a card or a drop"]) expect(html).toContain(text);
   });
   it("shows the ticks as a table with a mini stage timeline per tick", () => {
     const html = render({ read: "READY", perf: perf() });

@@ -50,11 +50,11 @@ export function BriefSheet({ close, bridge, onAddMapping }: Props) {
       </div>
       <div className="np-sheet__foot pf-brief-foot">
         <div>
+          <PushButton label={t("dialogs.cancel")} onAction={dismiss} />
           <PushButton label={s.phase === "COPIED" ? t("perf.brief.copied") : t("perf.brief.copy")} disabled={s.markdown === null} onAction={() => void copy()} />
           <PushButton label={t("perf.brief.save")} disabled={s.markdown === null || busy} onAction={() => void saveBrief(bridge)} />
         </div>
-        <div>
-          <PushButton label={t("dialogs.cancel")} onAction={dismiss} />
+        <div className="pf-brief-open">
           {tool("claude_code")}
           {tool("codex")}
         </div>

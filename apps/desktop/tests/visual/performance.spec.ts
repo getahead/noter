@@ -5,6 +5,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { openWindow, settingsCompanion } from "../e2e/support/app";
 import { windowReady } from "../e2e/support/call-page";
+import type { World } from "../support/scenario";
 import { fakeWorld, type State } from "../e2e/support/performance-world";
 import { settled } from "./freeze";
 
@@ -14,9 +15,19 @@ const APPEARANCES = {
   contrast: { colorScheme: "light", contrast: "more" },
 } as const;
 
+/** DESIGN draws six tiles and six stages: the over-budget world has all of them, one over budget. */
+function fullWorld(w: World) {
+  fakeWorld(w, "two-calls");
+  const view = w.performance;
+  view.calls_measured = 11;
+  view.tiles = view.tiles.map((tile) => (tile.state === "not_enough_data" ? { ...tile, p95: (tile.target ?? 1) * 0.8, p50: (tile.target ?? 1) * 0.6, state: "ok" as const, calls_needed: 0, trend_word: "steady" as const } : tile));
+  const stage = (name: string, p95: number, budget: number, state: "ok" | "near" | "over") => ({ stage: name, p50_ms: Math.round(p95 * 0.6), p95_ms: p95, budget_ms: budget, state });
+  view.stages = [stage("confirmed_text", 2300, 2500, "near"), stage("signals", 180, 250, "ok"), stage("retrieval", 700, 800, "near"), stage("first_token", 4400, 1500, "over"), stage("full_card", 7600, 9000, "ok"), stage("merge", 90, 150, "ok")];
+}
+
 async function performance(page: Page, state: State, width: number, query = "") {
   await page.setViewportSize({ width, height: 800 });
-  await openWindow(page, `main${query}`, { fixedClock: true, world: (w) => fakeWorld(w, state) });
+  await openWindow(page, `main${query}`, { fixedClock: true, world: (w) => (state === "bottleneck" ? fullWorld(w) : fakeWorld(w, state)) });
   await windowReady(page);
   // the shell opens the section on its shortcut; the page is found by its component, as pseudo-localised text has other words
   await expect(async () => {

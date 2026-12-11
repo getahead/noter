@@ -7,6 +7,7 @@ import { useBridge } from "../../app/bridge/context";
 import type { BottleneckCause, BudgetLevelState, TrendWord } from "../../core/bindings";
 import type { MsgKey } from "../../i18n/en";
 import { locale, t } from "../../i18n/format";
+import { EmptyState } from "../../ui/feedback/empty-state";
 import { InlineBanner } from "../../ui/feedback/inline-banner";
 import { Link } from "../../ui/primitives/link";
 import { PushButton } from "../../ui/primitives/push-button";
@@ -46,8 +47,7 @@ export function PerformancePage() {
   if (status === "EMPTY")
     return (
       <div data-component="cpt-noter-component-screen-performance" data-state="empty">
-        <h2>{t("perf.empty_title")}</h2>
-        <p>{t("perf.empty_body")}</p>
+        <EmptyState variant="large" heading icon="gauge" title={t("perf.empty_title")} body={t("perf.empty_body")} />
       </div>
     );
   const rows = visibleBottlenecks(view.bottlenecks, s.stage, s.metric);
@@ -57,11 +57,6 @@ export function PerformancePage() {
     <div className="pf-wrap" data-component="cpt-noter-component-screen-performance" data-state={status.toLowerCase()}>
       <section className="pf-sec" data-region="PF-R2" aria-label={t("perf.targets")}>
         <h2 className="np-section-h">{t("perf.targets")}</h2>
-        {s.metric && (
-          <p className="pf-line">
-            {t("perf.filtered_to", { stage: view.tiles.find((x) => x.metric === s.metric)?.label ?? s.metric })} <PushButton label={t("perf.clear")} size="small" variant="quiet" onAction={clearStage} />
-          </p>
-        )}
         <ul className="pf-tiles" aria-label={t("perf.targets")}>
           {view.tiles.map((tile) => {
             const { word, value, p50, trend, needed } = tileStatus(tile, s.period);
@@ -91,6 +86,11 @@ export function PerformancePage() {
         )}
         <section className="pf-sec pf-card" data-region="PF-R4" aria-label={t("perf.bottlenecks")}>
           <h2 className="np-section-h">{t("perf.bottlenecks")}</h2>
+          {s.metric && (
+            <p className="pf-line">
+              {t("perf.filtered_to", { stage: view.tiles.find((x) => x.metric === s.metric)?.label ?? s.metric })} <PushButton label={t("perf.clear")} size="small" variant="quiet" onAction={clearStage} />
+          </p>
+        )}
           {s.stage && <PushButton label={t("perf.show_all")} size="small" onAction={clearStage} />}
           {rows.length === 0 ? (
             <p className="pf-line">{t("perf.no_bottleneck")}</p>

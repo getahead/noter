@@ -2,9 +2,9 @@
 import { useEffect } from "react";
 
 import { useBridge } from "../../app/bridge/context";
-import type { BudgetLevelState } from "../../core/bindings";
+import type { BudgetLevelState, CallPerf } from "../../core/bindings";
 import type { MsgKey } from "../../i18n/en";
-import { t } from "../../i18n/format";
+import { locale, t } from "../../i18n/format";
 import { EmptyState } from "../../ui/feedback/empty-state";
 import { InlineBanner } from "../../ui/feedback/inline-banner";
 import { Checkbox } from "../../ui/primitives/checkbox";
@@ -17,6 +17,14 @@ import { stageLabelKey, stageRank, triggerLabelKey } from "./model";
 const STATE: Record<BudgetLevelState, MsgKey> = { ok: "perf.state.ok", near: "perf.state.near", over: "perf.state.over", not_enough_data: "perf.state.not_enough_data" };
 const seconds = (ms: number) => String(Math.round(ms / 100) / 10);
 const clock = (ms: number) => [Math.floor(ms / 60_000), String(Math.floor(ms / 1000) % 60).padStart(2, "0")].join(":");
+
+/** "{call} · {date} · {length} · {n} ticks with a card or a drop": the length only when the core sent it. */
+function footnote(perf: CallPerf): string {
+  const date = new Intl.DateTimeFormat(locale(), { dateStyle: "medium" }).format(perf.call.started_at);
+  const ticks = tickedCount(perf);
+  if (perf.duration_ms == null) return t("perf.call.footnote_short", { call: perf.call.title, date, ticks });
+  return t("perf.call.footnote", { call: perf.call.title, date, length: t("perf.call.minutes", { count: Math.max(1, Math.round(perf.duration_ms / 60_000)) }), ticks });
+}
 
 // @cpt-component:cpt-noter-component-screen-performance:p6
 export function CallPerformancePage({ callId }: { callId: string }) {
@@ -84,7 +92,7 @@ export function CallPerformancePage({ callId }: { callId: string }) {
           </tbody>
         </table>
       )}
-      <p className="pf-line">{t("perf.call.footnote", { ticks: tickedCount(perf) })}</p>
+      <p className="pf-line">{footnote(perf)}</p>
     </div>
   );
 }
