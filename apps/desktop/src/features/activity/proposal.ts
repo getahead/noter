@@ -1,5 +1,6 @@
 // The pure part of a proposal row: its state machine, which rows stay visible after a decision and the rule's variants.
 import type { BatchId, GlossaryTerm, ProposalOutcome, ProposalRow } from "../../core/bindings";
+import { t } from "../../i18n/format";
 
 export type Phase = "WAITING" | "EXPANDED" | "RULE_OPEN" | "APPLYING" | "ACCEPTED" | "REJECTED" | "FAILED" | "OUT_OF_DATE" | "LOGGED" | "DISMISSED";
 export type Op = "accept" | "reject" | "dismiss" | "rule";
@@ -80,3 +81,12 @@ export function shownProposals(queue: ProposalRow[], rows: Record<string, RowSta
 /** What the rule preview names: the glossary term's written variants and spoken forms, each once. */
 export const ruleVariants = (term: Pick<GlossaryTerm, "variants_latin" | "variants_cyrillic" | "spoken_forms"> | undefined): string[] =>
   term ? [...new Set([...term.variants_latin, ...term.variants_cyrillic, ...term.spoken_forms])] : [];
+
+// @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-details
+/** "14 transcripts · 21 spans": `count` is the transcripts a proposal with spans touches. Empty when the title already says it (the prototype's titles do) or there are no spans. */
+export function spanSummary(row: ProposalRow): string | null {
+  const spans = row.spans_total ?? 0;
+  if (spans <= 0 || new RegExp(`\\b${spans} spans?\\b`).test(row.title)) return null;
+  return [t("activity.transcripts", { count: row.count }), t("activity.spans_n", { count: spans })].join(" · ");
+}
+// @cpt-end:cpt-noter-flow-ui-activity-decide:p6:inst-details

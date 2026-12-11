@@ -95,6 +95,11 @@ describe("ChangeRow (cpt-noter-component-ui-change-row)", () => {
     expect(undone).not.toContain(">Undo<");
   });
 
+  it("a settings change reads Settings › Call screen, not the raw ids", () => {
+    const out = renderToString(<ChangeRow {...props(row("s", { entity: { id: "settings", kind: "setting", label: "settings" }, field: "call_screen", summary: "Changed call screen settings", before: null, after: null }), vi.fn())} />);
+    expect(out).toContain("Settings › Call screen");
+    expect(out).not.toContain("settings › ");
+  });
   it("no Diff without before and after, no action when not undoable, batch badge and model metadata", () => {
     const out = renderToString(<ChangeRow {...props(row("a", { before: null, after: null, undoable: false, batch_id: "b1", batch_size: 37, actor: { type: "model", llm_run_id: "r", runtime: "claude_account", model: "sonnet" } }))} />);
     expect(out).not.toContain("Diff");
@@ -128,7 +133,7 @@ describe("DiffView (cpt-noter-component-ui-diff-view)", () => {
     const out = renderToString(<DiffView before="the shaman node" after="the Shaman node" title="Summary" />);
     expect(out).toContain("<del");
     expect(out).toContain("<ins");
-    expect(out).toContain("2 words changed");
+    expect(out).toContain("1 word changed");
     expect(renderToString(<DiffView before="same" after="same" />)).toContain("No differences");
   });
 

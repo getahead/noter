@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ProposalOutcome, ProposalRow } from "../../core/bindings";
-import { INITIAL, canAct, ruleVariants, shownProposals, step, type RowState } from "./proposal";
+import { INITIAL, canAct, ruleVariants, shownProposals, spanSummary, step, type RowState } from "./proposal";
 
 const outcome = { applied: 21, batch_id: "bat_1" } as ProposalOutcome;
 const run = (events: Parameters<typeof step>[1][], from: RowState = INITIAL) => events.reduce(step, from);
@@ -60,5 +60,18 @@ describe("ruleVariants", () => {
   it("lists the glossary term's variants and spoken forms without repeats", () => {
     expect(ruleVariants({ variants_latin: ["o-store", "O-Store"], variants_cyrillic: [], spoken_forms: ["o store", "o-store"] })).toEqual(["o-store", "O-Store", "o store"]);
     expect(ruleVariants(undefined)).toEqual([]);
+  });
+});
+
+describe("spanSummary", () => {
+  const row = (o: Partial<ProposalRow>) => ({ title: "Apply term “ostor” to 14 transcripts", count: 14, spans_total: 21, ...o }) as ProposalRow;
+  it("says how many spans in how many transcripts when the title does not", () => {
+    expect(spanSummary(row({}))).toBe("14 transcripts · 21 spans");
+    expect(spanSummary(row({ count: 1, spans_total: 1 }))).toBe("1 transcript · 1 span");
+  });
+  it("adds nothing when the title already carries the spans, or the proposal has none", () => {
+    expect(spanSummary(row({ title: "Apply term “ostor” to 14 older transcripts · 21 spans" }))).toBeNull();
+    expect(spanSummary(row({ spans_total: 0 }))).toBeNull();
+    expect(spanSummary(row({ spans_total: undefined }))).toBeNull();
   });
 });

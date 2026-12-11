@@ -25,14 +25,21 @@ describe("MaintenanceView (cpt-noter-flow-ui-activity-maintenance)", () => {
     expect(out).toContain("Nightly window");
     expect(html()).not.toContain("Not configured");
   });
+  it("a job row shows when it last ran and its counts", () => {
+    const last = { id: "r1", job_id: "j1", status: "succeeded", started_at: Date.UTC(2026, 9, 14, 10, 50), finished_at: Date.UTC(2026, 9, 14, 10, 52), counts: [{ label: "files", n: 12 }], error: null } as unknown as JobRunRow;
+    const out = html({ list: { jobs: [job({ last_run: last })], evidence_tools: [] }, runs: {}, prefs: { time_format: "h24", first_weekday: 1, time_zone: "UTC" } as never });
+    expect(out).toContain("Last run Oct 14, 10:52");
+    expect(out).toContain("12 files");
+  });
   it("a job blocked by a call says so and cannot start", () => {
     const out = html({ list: { jobs: [job({ blocked_by_call: true })], evidence_tools: [] } });
     expect(out).toContain("Jobs wait until the call ends");
     expect(out).toMatch(/disabled=""[^>]*>|<button[^>]*disabled/);
   });
-  it("a failed job offers Try Again; a running one offers Cancel", () => {
-    const failed: JobRunRow = { id: "r1", job_id: "j1", status: "failed", started_at: 1 } as JobRunRow;
-    expect(html({ runs: { r1: failed } })).toContain("Try Again");
+  it("a failed job offers Run Now (DESIGN), never Try Again; a running one offers Cancel", () => {
+    const failed: JobRunRow = { id: "r1", job_id: "j1", status: "failed", started_at: 1, counts: [], error: null } as unknown as JobRunRow;
+    expect(html({ runs: { r1: failed } })).toContain("Run Now");
+    expect(html({ runs: { r1: failed } })).not.toContain("Try Again");
     const running = { ...failed, status: "running" } as JobRunRow;
     const out = html({ runs: { r1: running } });
     expect(out).toContain("Cancel");

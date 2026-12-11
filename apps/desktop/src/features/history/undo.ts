@@ -19,6 +19,8 @@ export interface UndoEntry {
   /** What the strip's button does next. */
   mode: "undo" | "redo";
   phase: UndoPhase;
+  /** What was undone, kept apart from the strip's own words so Redo does not nest them. */
+  what?: string;
   /** A partial result's **Show**: opens the kept changes where the strip's owner lists them. */
   show?: () => void;
 }
@@ -31,6 +33,7 @@ export interface HoldUndo {
   mode?: "undo" | "redo";
   /** Re-reads what the command touched (History, or the record's own read) once it settled. */
   refresh?: () => void | Promise<void>;
+  what?: string;
   /** The strip's **Show** after a partial result, with the kept changes. */
   onPartial?: (kept: ChangeId[]) => void;
 }
@@ -86,7 +89,7 @@ export function holdUndo(h: HoldUndo) {
   onPartial = h.onPartial;
   last = { ...h, mode: h.mode ?? "undo" };
   // @cpt-begin:cpt-noter-state-ui-history-undo-strip:p1:inst-show
-  set({ target: h.target, message: h.message, context: h.context, mode: h.mode ?? "undo", phase: "VISIBLE" });
+  set({ target: h.target, message: h.message, what: h.what, context: h.context, mode: h.mode ?? "undo", phase: "VISIBLE" });
   // @cpt-end:cpt-noter-state-ui-history-undo-strip:p1:inst-show
   arm();
 }
@@ -168,12 +171,15 @@ export async function runUndo(bridge: Bridge): Promise<void> {
   if (res.status === "ok") {
     const partial = res.data.skipped_edited_later > 0;
     const kept = res.data.skipped_change_ids ?? [];
+    // the strip says what was undone ("Undone 37 changes · Applied term “shaman”"); a partial result keeps its fixed words
+    const what = e.what ?? e.message;
+    const said = partial ? done(res.data, e.mode) : t("undo.with", { done: done(res.data, e.mode), what });
     // @cpt-begin:cpt-noter-flow-ui-history-undo-reverse:p1:inst-strip
     // @cpt-begin:cpt-noter-algo-ui-history-undo-strip:p1:inst-switch
     // @cpt-begin:cpt-noter-state-ui-history-undo-strip:p1:inst-undo
     // @cpt-begin:cpt-noter-state-ui-history-undo-strip:p1:inst-partial
-    set({ target: e.target, message: done(res.data, e.mode), mode: e.mode === "undo" ? "redo" : "undo", phase: partial ? "PARTIAL" : "SWITCHED", show: partial && keptHandler ? () => keptHandler(kept) : undefined });
-    last = { target: e.target, message: done(res.data, e.mode), mode: e.mode === "undo" ? "redo" : "undo", refresh: reread };
+    set({ target: e.target, message: said, what, mode: e.mode === "undo" ? "redo" : "undo", phase: partial ? "PARTIAL" : "SWITCHED", show: partial && keptHandler ? () => keptHandler(kept) : undefined });
+    last = { target: e.target, message: said, what, mode: e.mode === "undo" ? "redo" : "undo", refresh: reread };
     // @cpt-end:cpt-noter-state-ui-history-undo-strip:p1:inst-partial
     // @cpt-end:cpt-noter-state-ui-history-undo-strip:p1:inst-undo
     // @cpt-end:cpt-noter-algo-ui-history-undo-strip:p1:inst-switch

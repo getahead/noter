@@ -6,7 +6,17 @@ describe("diffWords (cpt-noter-component-ui-diff-view)", () => {
     const parts = diffWords("the shaman node", "the Shaman node");
     expect(parts.filter((p) => p.op === "del").map((p) => p.text)).toEqual(["shaman"]);
     expect(parts.filter((p) => p.op === "ins").map((p) => p.text)).toEqual(["Shaman"]);
-    expect(changedWords(parts)).toBe(2);
+    // One word swapped for another is one word changed, not a deletion plus an insertion.
+    expect(changedWords(parts)).toBe(1);
+  });
+
+  it("counts a replaced run once per word and an insertion or deletion per word", () => {
+    expect(changedWords(diffWords("the o-store plan", "the ostor plan"))).toBe(1);
+    expect(changedWords(diffWords("a b c", "a x y c"))).toBe(2);
+    expect(changedWords(diffWords("a b c d", "a c"))).toBe(2);
+    expect(changedWords(diffWords("a b", "a b new words"))).toBe(2);
+    expect(changedWords(diffWords("one two", "1 2"))).toBe(2);
+    expect(changedWords(diffWords("a b c", "x b y"))).toBe(2);
   });
 
   it("equal text has no changes", () => {

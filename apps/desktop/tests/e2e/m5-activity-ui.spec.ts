@@ -48,7 +48,6 @@ test(`${review} — Happy path: inspect 21 spans, accept, then find the decision
   const spans = (proposal as typeof proposal & { spans: Array<{ call_id: string; t0_ms: number; t1_ms: number; after: string }> }).spans;
   expect(spans).toHaveLength(21);
   expect(new Set(spans.map(s => s.call_id)).size).toBe(14);
-  if (!await term.count()) awaitingM5("A-2 the proposal row shows its span count");
   await term.press("Enter");
   await expect(term.locator(diff)).toHaveCount(21);
   await expect(term.locator(diff).filter({ has: page.locator("del") })).toHaveCount(21);

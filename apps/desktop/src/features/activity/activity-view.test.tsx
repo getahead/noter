@@ -94,6 +94,16 @@ describe("ActivityView (cpt-noter-flow-ui-activity-browse)", () => {
     (find(rendered(ActivityView, p), (x) => "banner" in x && (x.banner as { id: string }).id === "more-error").props.banner as { actions: { onAction: () => void }[] }).actions[0]!.onAction();
     expect(p.onMore).toHaveBeenCalledOnce();
   });
+  it("the header counts only the proposals still waiting, not a decided one kept for its Undo", () => {
+    const out = html({ waiting: 2, sections: { failures: [], proposals: [proposal, proposal, proposal], changes: [change] } });
+    expect(out).toContain("Waiting for you · 2");
+    expect(out).not.toContain("Waiting for you · 3");
+  });
+  it("a closure row says why it closed, from the core's reason", () => {
+    const closed = { ...change, entity: { id: "i1", kind: "item", label: "10k" }, field: "status", reason: "PR #448 merged on 14 Oct", evidence: [] } as unknown as ChangeRow;
+    expect(html({ sections: { failures: [], proposals: [], changes: [closed] } })).toContain("Closed: PR #448 merged on 14 Oct");
+    expect(html({ sections: { failures: [], proposals: [], changes: [{ ...closed, field: "title" } as ChangeRow] } })).not.toContain("Closed:");
+  });
   it("empty, filtered and loading states each have their own text", () => {
     const none = { failures: [], proposals: [], changes: [] };
     const empty = html({ state: "EMPTY", sections: none });

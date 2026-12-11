@@ -20,7 +20,7 @@ import { slots as itemSlots } from "../items/slots";
 import { groupByDay, sameTarget, undoTarget } from "../history/history";
 import { holdUndo, runUndo, undoWorking, useUndo } from "../history/undo";
 import "../history/history.css";
-import { activityState, failureReason, focusAfter, mergeRows, oldestBefore, openOf, remembered, runningJobs, sectionsOf, settingsPaneFor, WINDOW, type ActivityFilter, type ActivityState } from "./activity";
+import { activityState, failureReason, focusAfter, mergeRows, oldestBefore, openOf, remembered, runningJobs, sectionsOf, settingsTargetFor, WINDOW, type ActivityFilter, type ActivityState } from "./activity";
 import { decide, loadActivity, readCurrent, readDecisions, readEarlier, readTerm, saveRule } from "./actions";
 import { INITIAL, ruleVariants, shownProposals, step, type Ev, type Op, type RowState } from "./proposal";
 import { BatchRow } from "./BatchRow";
@@ -161,7 +161,7 @@ export function ActivityPage({ filter, setFilter, focusId = null }: { filter: Ac
   };
   // @cpt-end:cpt-noter-flow-ui-activity-maintenance:p6:inst-run
   // @cpt-begin:cpt-noter-flow-ui-activity-maintenance:p6:inst-enter
-  const openSettings = (run: JobRunRow) => void bridge.act("window:navigate", "window_navigate", () => bridge.core.windowNavigate({ target: { type: "settings", pane: settingsPaneFor(run.kind) } }));
+  const openSettings = (run: JobRunRow) => void bridge.act("window:navigate", "window_navigate", () => bridge.core.windowNavigate({ target: settingsTargetFor(run) }));
   // @cpt-end:cpt-noter-flow-ui-activity-maintenance:p6:inst-enter
   const openRow = (row: Change) => {
     const to = openOf(row);
@@ -176,6 +176,13 @@ export function ActivityPage({ filter, setFilter, focusId = null }: { filter: Ac
     if (r.kind === "ok") {
       dispatch(row.id, { t: "done", outcome: r.outcome });
       if (op !== "dismiss") {
+        // @cpt-begin:cpt-noter-flow-ui-activity-decide:p6:inst-outcome
+        // the shared strip offers Undo for 10 s and ⌘Z acts on it: the decision's batch, else its own change
+        const batch = r.outcome?.batch_id;
+        // the core logs a decision as its own row (`proposal_decisions`): undoing that row reverses the decision
+        const decided = (await readDecisions(bridge))?.find((c) => c.entity.id === row.target.id);
+        holdUndo({ target: decided ? { type: "change", change_id: decided.id } : batch ? { type: "batch", batch_id: batch } : { type: "change", change_id: row.id }, message: t(op === "reject" ? "activity.decided_rejected" : "activity.decided_accepted", { title: row.title }), mode: "undo", refresh: () => reload.current() });
+        // @cpt-end:cpt-noter-flow-ui-activity-decide:p6:inst-outcome
         setRetained((x) => ({ ...x, [row.id]: row }));
         void announce({ kind: "confirmation", text: op === "reject" ? t("activity.announce_rejected") : t("activity.announce_accepted", { count: r.outcome?.applied ?? row.count }), key: row.id });
       }
@@ -254,6 +261,7 @@ export function ActivityPage({ filter, setFilter, focusId = null }: { filter: Ac
       exported={exported}
       saved={saved}
       lead={leadOf}
+      waiting={base.proposals.length}
       kept={kept}
       onCloseKept={() => setKept(null)}
       onOpen={openRow}
@@ -287,6 +295,8 @@ export interface ActivityViewProps {
   saved?: string | null;
   /** "Accepted" or "Rejected" for a log row the user just decided here. */
   lead?: (row: Change) => string | undefined;
+  /** Proposals still waiting, for the header: a decided row kept for its Undo is not one. */
+  waiting?: number;
   /** The user's later edits a partial undo kept, while the panel is open. */
   kept?: Change[] | null;
   onCloseKept?: () => void;
@@ -376,7 +386,7 @@ export function ActivityView(p: ActivityViewProps) {
           )}
           {(p.filter === "all" || p.filter === "proposals") && (
             <div className="pc-hist__group" data-region="AC-R3">
-              <h3 className="pc-hist__day">{t("activity.waiting", { count: sections.proposals.length })}{sections.proposals.length > 0 && <span className="np-dim ac-legend"> · {t("activity.legend")}</span>}</h3>
+              <h3 className="pc-hist__day">{t("activity.waiting", { count: p.waiting ?? sections.proposals.length })}{sections.proposals.length > 0 && <span className="np-dim ac-legend"> · {t("activity.legend")}</span>}</h3>
               {sections.proposals.length === 0 ? (
                 <div className="np-dim">{t("activity.nothing_waiting")}</div>
               ) : (
@@ -391,7 +401,8 @@ export function ActivityView(p: ActivityViewProps) {
                 {g.rows.map((r, i) => {
                   const stop = gi === 0 && i === 0 && !sections.failures.length && !sections.proposals.length ? 0 : -1;
                   const busy = p.busyTarget !== null && sameTarget(p.busyTarget, undoTarget(r));
-                  const note = r.status === "undone" ? t("activity.undone_by_you") : undefined;
+                  // a closure says why it closed, in the core's words
+                  const note = [r.entity.kind === "item" && r.field === "status" && r.reason ? t("activity.closed_reason", { reason: r.reason }) : "", r.status === "undone" ? t("activity.undone_by_you") : ""].filter(Boolean).join(" · ") || undefined;
                   const open = openOf(r) !== null && p.onOpen ? <PushButton label={t("activity.open")} size="small" variant="quiet" onAction={() => p.onOpen!(r)} /> : undefined;
                   return r.batch_size > 1 && r.batch_id && p.bridge ? (
                     <BatchRow key={r.id} bridge={p.bridge} row={r} prefs={prefs} busy={busy} tabIndex={stop} note={note} lead={p.lead?.(r)} onReverse={p.onReverse} actionsExtra={open} />
