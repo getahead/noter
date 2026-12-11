@@ -37,6 +37,9 @@ export function narrowActions(o: { period: PerfPeriod; callType: CallTypeId | nu
 export const isCompact = (narrow: boolean, windowWidth: number): boolean => narrow || windowWidth < 1200;
 const subscribeResize = (l: () => void) => (window.addEventListener("resize", l), () => window.removeEventListener("resize", l));
 
+/** The shell draws every action inline unless it is narrow: a compact toolbar tells it so, and the title keeps its room. */
+export const shellBase = (base: PageToolbarProps["base"], compact: boolean): PageToolbarProps["base"] => (compact && !base.narrow ? { ...base, narrow: true } : base);
+
 export function PerformanceToolbar({ base, bridge }: PageToolbarProps) {
   const s = usePerformance();
   const sheets = useSheet();
@@ -52,5 +55,5 @@ export function PerformanceToolbar({ base, bridge }: PageToolbarProps) {
     </>
   );
   const actions = compact ? narrowActions({ period: s.period, callType: s.callType, types: s.types, exportBrief: openBrief, choose }) : [];
-  return <MainToolbar {...base} region="PF-R1" title={t("perf.title")} subtitle={subtitleOf(s.overview)} hasSearch={false} actions={actions} trailing={compact ? undefined : trailing} />;
+  return <MainToolbar {...shellBase(base, compact)} region="PF-R1" title={t("perf.title")} subtitle={subtitleOf(s.overview)} hasSearch={false} actions={actions} trailing={compact ? undefined : trailing} />;
 }

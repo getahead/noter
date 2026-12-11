@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { PerfOverview } from "../../core/bindings";
-import { isCompact, narrowActions, subtitleOf } from "./PerformanceToolbar";
+import { isCompact, narrowActions, shellBase, subtitleOf } from "./PerformanceToolbar";
 
 const ov = (o: Partial<PerfOverview> = {}): PerfOverview => ({ tiles: [], bottlenecks: [], calls_measured: 7, roll_up_failed: false, ...o });
 const machine = { chip: "MacBook Pro M5", memory_gb: 24, os_version: "macOS 15" };
@@ -40,5 +40,13 @@ describe("when the toolbar overflows (the title wins at Medium too)", () => {
     expect(isCompact(false, 1199)).toBe(true);
     expect(isCompact(false, 1200)).toBe(false);
     expect(isCompact(false, 1400)).toBe(false);
+  });
+});
+
+describe("the shell overflows only when it is told it is narrow (ET/Designer round 3: Medium showed every pill inline)", () => {
+  it("hands the shell narrow: true whenever the toolbar is compact, even below the shell's own breakpoint", () => {
+    expect(shellBase({ narrow: false } as never, true).narrow).toBe(true);
+    expect(shellBase({ narrow: false } as never, false).narrow).toBe(false);
+    expect(shellBase({ narrow: true } as never, false).narrow).toBe(true);
   });
 });

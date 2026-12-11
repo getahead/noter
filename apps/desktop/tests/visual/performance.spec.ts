@@ -49,6 +49,12 @@ for (const [width, px] of Object.entries(WIDTHS)) {
   test(`cpt-noter-component-screen-performance over budget at ${width}`, async ({ page }) => {
     await performance(page, "bottleneck", px);
     await expect(page.locator('[data-component="cpt-noter-component-ui-metric-tile"]').first()).toBeVisible();
+    // below Wide the title wins: it is on screen, and the period and call type are in the » menu, not inline
+    if (width !== "wide") {
+      await expect(page.getByRole("heading", { name: "Performance", level: 1 })).toBeVisible();
+      await expect(page.getByRole("tab", { name: "7 Days" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "More" })).toBeVisible();
+    }
     await shot(page, `over-budget-${width}`);
   });
 }
