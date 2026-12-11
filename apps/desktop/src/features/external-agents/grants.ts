@@ -82,7 +82,7 @@ export function creationStep(s: Creation, e: CreationEvent): Creation {
 }
 
 /** One client's connection instructions with this view's token substituted. */
-export const instructionsFor = (client: Client, token: string): string => t(INSTRUCTIONS_KEY[client], { token, path: t("external.path") });
+export const instructionsFor = (client: Client, token: string): string => t(INSTRUCTIONS_KEY[client], { token, path: t("external.path"), socket: t("external.socket"), socket_note: t("external.socket_note") });
 
 // @cpt-algo:cpt-noter-algo-ui-external-agents-copy-instructions:p7
 /** Copies the chosen client's instructions; a rejected write is reported, never thrown. */

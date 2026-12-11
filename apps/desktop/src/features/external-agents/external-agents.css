@@ -1,0 +1,7 @@
+/* Settings › External Agents: the token and the instructions wrap inside the sheet, the status pieces stay whole. */
+.ee-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
+.ee-actions .np-btn { flex: none; width: auto; }
+.ee-nb { white-space: nowrap; }
+.ee-token, .ee-token textarea { width: 100%; min-width: 0; overflow-wrap: anywhere; word-break: break-all; resize: none; }
+.ee-steps { margin: 0 0 8px; min-width: 0; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.np-sheet__body > * { min-width: 0; }

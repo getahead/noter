@@ -18,7 +18,7 @@ describe("ExternalAgentsView (cpt-noter-component-ui-external-agents-pane)", () 
   });
   it("EMPTY offers Add Grant… and the Privacy audit link", () => {
     const out = view(listState({ grants: [] }));
-    for (const s of ["No external agents connected", "Add Grant…", "What left this Mac"]) expect(out).toContain(s);
+    for (const s of ["No external agents connected", "Add Grant…", "What left this Mac ›", "Every result an external agent received is listed in Settings"]) expect(out).toContain(s);
   });
   it("READY shows each grant's name, level, privacy mode, sensitive-data status and last use", () => {
     const out = view(listState({ grants: [grant(), grant({ id: "grt_2", client_label: "Codex", access_level: "delete", last_used_at: Date.UTC(2026, 11, 11, 9, 30) })] }), { mode: "local_only" });
@@ -27,11 +27,14 @@ describe("ExternalAgentsView (cpt-noter-component-ui-external-agents-pane)", () 
     expect(out).toContain("Every result an external agent received is listed in Settings");
     expect(out).not.toContain("Revoke"); // revoking and level changes are the next slice
   });
-  it("LOAD_ERROR says so and Try Again retries", () => {
+  it("LOAD_ERROR is an error banner that says so, and Try Again retries", () => {
     const onRetry = vi.fn();
     expect(view({ phase: "LOAD_ERROR" })).toContain("Couldn&#x27;t load external agents");
+    expect(view({ phase: "LOAD_ERROR" })).toContain('data-component="cpt-noter-component-ui-inline-banner"');
     const tree = rendered(ExternalAgentsView, { state: { phase: "LOAD_ERROR" }, mode: "cloud_allowed", prefs, onAdd: vi.fn(), onRetry, onPrivacy: vi.fn() });
-    (find(tree, (p) => p.label === "Try Again").props.onAction as () => void)();
+    const banner = find(tree, (p) => "banner" in p).props.banner as { actions: { label: string; onAction: () => void }[] };
+    expect(banner.actions[0]!.label).toBe("Try Again");
+    banner.actions[0]!.onAction();
     expect(onRetry).toHaveBeenCalledOnce();
   });
   it("the buttons call their handlers", () => {
@@ -39,7 +42,7 @@ describe("ExternalAgentsView (cpt-noter-component-ui-external-agents-pane)", () 
     const onPrivacy = vi.fn();
     const tree = rendered(ExternalAgentsView, { state: listState({ grants: [grant()] }), mode: "cloud_allowed", prefs, onAdd, onRetry: vi.fn(), onPrivacy });
     (find(tree, (p) => p.label === "Add Grant…").props.onAction as () => void)();
-    (find(tree, (p) => p.label === "What left this Mac").props.onAction as () => void)();
+    (find(tree, (p) => p.label === "What left this Mac ›").props.onAction as () => void)();
     expect(onAdd).toHaveBeenCalledOnce();
     expect(onPrivacy).toHaveBeenCalledOnce();
   });
@@ -52,6 +55,9 @@ describe("CreationBody (cpt-noter-state-ui-external-agents-creation-view)", () =
   const creating = creationStep(creationStep(form, { t: "edit", name: "Codex" }), { t: "submit" });
   const revealed = (extra: object = {}) => ({ ...creationStep(creating, { t: "created", grant: grant({ client_label: "Codex" }), token: "tok-secret" }), ...extra }) as Creation;
 
+  it("the token is a wrapping field, not a single-line input", () => {
+    expect(body(revealed())).toMatch(/<textarea[^>]*>tok-secret<\/textarea>/);
+  });
   it("the form defaults to Read, offers the two other levels and explains that edits take effect directly", () => {
     const out = body(form);
     for (const s of ["Read", "Read and Edit", "Read, Edit and Delete", "take effect directly and appear in History", "Reads what the privacy mode allows", "Also deletes records"]) expect(out).toContain(s);

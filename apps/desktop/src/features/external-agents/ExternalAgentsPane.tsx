@@ -6,6 +6,7 @@ import { useWindow } from "../../app/use-window";
 import type { ExternalGrant, ExternalGrantLevel, PrivacyMode, UiPrefs } from "../../core/bindings";
 import { t } from "../../i18n/format";
 import { Icon } from "../../ui/icons";
+import { InlineBanner } from "../../ui/feedback/inline-banner";
 import { EmptyState } from "../../ui/feedback/empty-state";
 import { Link } from "../../ui/primitives/link";
 import { PushButton } from "../../ui/primitives/push-button";
@@ -13,11 +14,14 @@ import { RadioGroup } from "../../ui/primitives/radio-group";
 import { Sheet, SheetFooter } from "../../ui/primitives/sheet";
 import { TextField } from "../../ui/primitives/text-field";
 import { Group, Row } from "../settings/form";
+import "./external-agents.css";
 import type { PaneProps } from "../settings/pane-props";
 import { createGrant, loadGrants } from "./actions";
 import { CLIENT_KEY, CLIENTS, copyInstructions, creationStep, INITIAL_CREATION, instructionsFor, lastUseText, LEVEL_KEY, LEVEL_NOTE_KEY, LEVELS, listState, type Client, type Creation, type ListState } from "./grants";
 
 const MODE_KEY = { cloud_allowed: "settings.privacy.mode_cloud", cloud_redacted: "settings.privacy.mode_redacted", local_only: "settings.privacy.mode_local" } as const satisfies Record<PrivacyMode, string>;
+
+const SEP = " · ";
 
 export interface ExternalAgentsViewProps {
   state: ListState;
@@ -43,9 +47,8 @@ export function ExternalAgentsView({ state, mode, prefs, onAdd, onRetry, onPriva
   if (failed) {
     // @cpt-begin:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-return-load-error
     return (
-      <div className="st-banner" role="alert">
-        {t("external.load_error")}
-        <PushButton label={t("action.try_again")} size="small" onAction={onRetry} />
+      <div className="st-banner">
+        <InlineBanner banner={{ id: "external-load-error", severity: "error", text: t("external.load_error"), actions: [{ label: t("action.try_again"), onAction: onRetry }] }} />
       </div>
     );
     // @cpt-end:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-return-load-error
@@ -67,12 +70,12 @@ export function ExternalAgentsView({ state, mode, prefs, onAdd, onRetry, onPriva
           <Group title={t("external.title")}>
             {rows}
           </Group>
-          <PushButton label={t("external.add")} onAction={onAdd} />
+          <div className="ee-actions"><PushButton label={t("external.add")} onAction={onAdd} /></div>
           <div>{link}</div>
-          <div className="np-dim">{t("external.audit_line")}</div>
         </>
         // @cpt-end:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-return-rows
       )}
+      <div className="np-dim">{t("external.audit_line")}</div>
     </>
   );
 }
@@ -80,7 +83,7 @@ export function ExternalAgentsView({ state, mode, prefs, onAdd, onRetry, onPriva
 function GrantRow({ grant, modeText, prefs }: { grant: ExternalGrant; modeText: string; prefs: UiPrefs | undefined }) {
   // @cpt-begin:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-show-grant
   // @cpt-begin:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-show-never-used
-  const note = [modeText, t("external.sensitive_blocked"), lastUseText(grant, prefs)].join(" · ");
+  const note = <>{[modeText, t("external.sensitive_blocked"), lastUseText(grant, prefs)].map((x, i, all) => <span key={i} className="ee-nb">{x}{i < all.length - 1 && SEP}</span>)}</>;
   // @cpt-end:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-show-never-used
   return (
     <Row label={grant.client_label} note={note}>
@@ -126,12 +129,12 @@ export function CreationBody({ creation, onEdit, onSubmit, onCopy }: CreationBod
   return (
     <>
       <div>{t("external.token_once")}</div>
-      <TextField ariaLabel={t("external.token")} readonly mono value={token} />
+      <TextField variant="multi" rows={2} ariaLabel={t("external.token")} readonly mono value={token} cls="ee-token" />
       <div className="np-dim"><Icon name="warning" size={12} /> {t("external.copy_warning")}</div>
       {CLIENTS.map((client) => (
         <section key={client}>
           <h4>{t(CLIENT_KEY[client])}</h4>
-          <pre className="np-mono" tabIndex={0}>{instructionsFor(client, token)}</pre>
+          <pre className="np-mono ee-steps" tabIndex={0}>{instructionsFor(client, token)}</pre>
           {/* @cpt-begin:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-if-copy */}
           <PushButton label={t("external.copy_for", { client: t(CLIENT_KEY[client]) })} size="small" disabled={copied !== null} onAction={() => onCopy(client)} />
           {/* @cpt-end:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-if-copy */}

@@ -68,6 +68,17 @@ describe("connection instructions (cpt-noter-algo-ui-external-agents-copy-instru
     expect(claude).toContain("~/.claude.json");
     expect(codex).toContain("~/.codex/config.toml");
   });
+  it("starts the bundled binary as noter-mcp --external SOCKET with the token in NOTER_MCP_TOKEN, naming the default socket and how to override it", () => {
+    for (const text of [instructionsFor("claude_code", "tok-1"), instructionsFor("codex", "tok-1")]) {
+      expect(text).toContain("NOTER_MCP_TOKEN");
+      expect(text).not.toContain("NOTER_MCP_EXTERNAL_TOKEN");
+      expect(text).toContain("--external");
+      expect(text).toContain("Library/Application Support/Noter/run/core.sock");
+      expect(text).toMatch(/shorter location/);
+      expect(text).toContain("NOTER_MCP_SOCKET");
+    }
+    expect(instructionsFor("codex", "tok-1")).toContain('args = ["--external"');
+  });
   it("copies that client's instructions once; a clipboard failure is reported, never thrown", async () => {
     const write = vi.fn(async () => undefined);
     expect(await copyInstructions("codex", "tok-2", write)).toBe("copied");
