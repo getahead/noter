@@ -385,3 +385,82 @@ async fn metrics_older_than_the_configured_retention_go_in_batches_of_200() {
     assert_eq!(count(&done, "metrics deleted"), 450);
     assert_eq!(metrics(&core), ["edge", "keep"]);
 }
+
+fn count_of(core: &Core, sql: &'static str) -> i64 {
+    core.store()
+        .read(|c| c.query_row(sql, [], |r| r.get(0)))
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn retention_keeps_the_items_their_spans_and_the_evidence_of_the_calls_it_trims() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path()).await;
+    core.store()
+        .insert_batch(vec![call("old", NOW - 8 * DAY)])
+        .unwrap();
+    core.store()
+        .insert_batch(vec![Insert {
+            table: "jobs",
+            values: vec![
+                ("id", json!("job_archive_pass")),
+                ("kind", json!("archive_pass")),
+                ("trigger", json!("on_demand")),
+            ],
+        }])
+        .unwrap();
+    core.store()
+        .insert_batch(vec![
+            archive_run("old", NOW - 8 * DAY),
+            segment("l_old", "old", "live"),
+            segment("a_old", "old", "archive"),
+            Insert {
+                table: "items",
+                values: vec![
+                    ("id", json!("itm_1")),
+                    ("rev", json!(1)),
+                    ("call_id", json!("old")),
+                    ("kind", json!("decision")),
+                    ("text", json!("Ship Friday")),
+                    ("lang", json!("en")),
+                    ("status", json!("open")),
+                    ("review_state", json!("accepted")),
+                    ("created_by", json!("llm")),
+                ],
+            },
+            Insert {
+                table: "item_spans",
+                values: vec![
+                    ("item_id", json!("itm_1")),
+                    ("call_id", json!("old")),
+                    ("t0_ms", json!(0)),
+                    ("t1_ms", json!(1000)),
+                ],
+            },
+            Insert {
+                table: "evidence",
+                values: vec![
+                    ("id", json!("evd_1")),
+                    ("item_id", json!("itm_1")),
+                    ("source", json!("jira")),
+                    ("ref", json!("OST-1")),
+                    ("summary", json!("Done")),
+                    ("confidence", json!("high")),
+                    ("dated_at", json!(NOW - DAY)),
+                    ("collected_at", json!(NOW - DAY)),
+                ],
+            },
+        ])
+        .unwrap();
+    files(dir.path(), "old");
+    set_retention(&core, AudioRetention::Days7).await;
+    let done = run(&core).await;
+    assert_eq!(done.status, JobRunStatus::Succeeded);
+    assert_eq!(count(&done, "audio deleted"), 1);
+    assert_eq!(segments(&core, "old", "live"), 0, "the live copy went");
+    // What the items and their evidence point at stays resolvable.
+    assert_eq!(segments(&core, "old", "archive"), 1);
+    assert_eq!(count_of(&core, "SELECT count(*) FROM items"), 1);
+    assert_eq!(count_of(&core, "SELECT count(*) FROM item_spans"), 1);
+    assert_eq!(count_of(&core, "SELECT count(*) FROM evidence"), 1);
+}

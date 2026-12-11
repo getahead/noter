@@ -5,6 +5,8 @@
 //! `RunCtx::commit_batch`, where it pauses, resumes or stops. Handlers never hold the SQLite
 //! writer: each batch is one short writer job.
 
+// @cpt-component:cpt-noter-component-core-jobs:p1
+
 mod controls;
 mod rows;
 
