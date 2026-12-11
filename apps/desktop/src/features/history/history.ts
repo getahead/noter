@@ -33,6 +33,25 @@ export async function readHistoryPages<T extends { status: "ok"; data: { rows: C
   return { rows, failed: false };
 }
 
+// @cpt-begin:cpt-noter-flow-ui-history-undo-read:p1:inst-open
+/** One reread at a time: changes during a read ask for one more read when it ends, not one each. */
+export function coalesce(run: () => Promise<unknown>): () => void {
+  let running = false;
+  let again = false;
+  const go = (): void => {
+    if (running) return void (again = true);
+    running = true;
+    again = false;
+    const done = () => {
+      running = false;
+      if (again) go();
+    };
+    run().then(done, done);
+  };
+  return go;
+}
+// @cpt-end:cpt-noter-flow-ui-history-undo-read:p1:inst-open
+
 // @cpt-begin:cpt-noter-flow-ui-history-undo-read:p1:inst-render
 /** Newest first, grouped as Today, Yesterday, then dates. */
 export function groupByDay(rows: ChangeRow[], now: number, prefs: UiPrefs): { day: string; rows: ChangeRow[] }[] {

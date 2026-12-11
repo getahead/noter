@@ -1,6 +1,6 @@
 // history-timeline (prototype C.historyTimeline): the changes of a call, item or person, newest first under date
 // groups, with the actor and job filters. Rows call the core by id; the strip and the rows share one target.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Bridge } from "../../app/bridge/bridge";
 import { useWindow } from "../../app/use-window";
 import type { ActorFilter, ChangeRow as Change, HistoryTarget, UiPrefs, UndoTarget } from "../../core/bindings";
@@ -14,7 +14,7 @@ import { SegmentedControl } from "../../ui/primitives/segmented-control";
 import { moveFocus } from "../../ui/primitives/roving";
 import { afterTimer } from "../../app/use-after";
 import { ChangeRow } from "./ChangeRow";
-import { groupByDay, historyKey, historyState, jobsOf, readHistoryPages, sameTarget, undoTarget, type HistoryState } from "./history";
+import { coalesce, groupByDay, historyKey, historyState, jobsOf, readHistoryPages, sameTarget, undoTarget, type HistoryState } from "./history";
 import { holdUndo, runUndo, undoWorking, useUndo } from "./undo";
 import "./history.css";
 
@@ -77,12 +77,14 @@ export function HistoryTimeline({ bridge, target, variant, callId, callTitle, em
     if (asked.current !== key) void load();
     asked.current = key;
   }, [load, key]);
+  // a burst of call changes rereads once after the read in flight, not once per change
+  const reread = useMemo(() => coalesce(() => reload.current()), []);
   useEffect(() => {
     if (observedCallRev.current !== callRev) {
       observedCallRev.current = callRev;
-      if (asked.current === key) void load();
+      if (asked.current === key) reread();
     }
-  }, [callRev, key, load]);
+  }, [callRev, key, reread]);
   // @cpt-end:cpt-noter-flow-ui-history-undo-read:p1:inst-open
 
   // @cpt-begin:cpt-noter-flow-ui-history-undo-read:p1:inst-error
