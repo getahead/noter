@@ -42,7 +42,7 @@ milestone: M5
 
 ## 1. Feature Context
 
-- [x] `p6` - `cpt-noter-feature-ui-activity`
+- [ ] `p6` - `cpt-noter-feature-ui-activity`
 
 ### 1.1 Overview
 
