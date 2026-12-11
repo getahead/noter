@@ -1,0 +1,202 @@
+// Settings › External Agents (docs/features/ui/external-agents.md): the grants, Add Grant… and the one-time token with
+// its connection instructions. Level changes and revocation are a later slice.
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+
+import { useWindow } from "../../app/use-window";
+import type { ExternalGrant, ExternalGrantLevel, PrivacyMode, UiPrefs } from "../../core/bindings";
+import { t } from "../../i18n/format";
+import { EmptyState } from "../../ui/feedback/empty-state";
+import { Link } from "../../ui/primitives/link";
+import { PushButton } from "../../ui/primitives/push-button";
+import { RadioGroup } from "../../ui/primitives/radio-group";
+import { Sheet, SheetFooter } from "../../ui/primitives/sheet";
+import { TextField } from "../../ui/primitives/text-field";
+import { Group, Row } from "../settings/form";
+import type { PaneProps } from "../settings/pane-props";
+import { createGrant, loadGrants } from "./actions";
+import { CLIENT_KEY, CLIENTS, copyInstructions, creationStep, INITIAL_CREATION, instructionsFor, lastUseText, LEVEL_KEY, LEVELS, listState, type Client, type Creation, type ListState } from "./grants";
+
+const MODE_KEY = { cloud_allowed: "settings.privacy.mode_cloud", cloud_redacted: "settings.privacy.mode_redacted", local_only: "settings.privacy.mode_local" } as const satisfies Record<PrivacyMode, string>;
+
+export interface ExternalAgentsViewProps {
+  state: ListState;
+  mode: PrivacyMode;
+  prefs: UiPrefs | undefined;
+  onAdd: () => void;
+  onRetry: () => void;
+  onPrivacy: () => void;
+}
+
+/** The pane's markup for a list state; data and commands stay with `ExternalAgentsPane`. */
+export function ExternalAgentsView({ state, mode, prefs, onAdd, onRetry, onPrivacy }: ExternalAgentsViewProps) {
+  const modeText = t(MODE_KEY[mode]);
+  if (state.phase === "LOAD_ERROR") {
+    // @cpt-begin:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-return-load-error
+    return (
+      <div className="st-banner" role="alert">
+        {t("external.load_error")}
+        <PushButton label={t("external.retry")} size="small" onAction={onRetry} />
+      </div>
+    );
+    // @cpt-end:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-return-load-error
+  }
+  if (state.phase === "LOADING") return null;
+  const link = <Link label={t("external.privacy_link")} onAction={onPrivacy} />;
+  return (
+    <>
+      <div className="np-dim" role="status">{t("external.privacy_now", { mode: modeText })}</div>
+      {state.phase === "EMPTY" ? (
+        // @cpt-begin:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-return-empty
+        <EmptyState variant="first-use" icon="agent" title={t("external.empty")} body={t("external.empty_body")} actionLabel={t("external.add")} onAction={onAdd} linkLabel={t("external.privacy_link")} onLink={onPrivacy} />
+        // @cpt-end:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-return-empty
+      ) : (
+        // @cpt-begin:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-return-rows
+        <>
+          <Group title={t("external.title")}>
+            {state.grants.map((g) => <GrantRow key={g.id} grant={g} modeText={modeText} prefs={prefs} />)}
+          </Group>
+          <PushButton label={t("external.add")} onAction={onAdd} />
+          <div>{link}</div>
+        </>
+        // @cpt-end:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-return-rows
+      )}
+    </>
+  );
+}
+
+function GrantRow({ grant, modeText, prefs }: { grant: ExternalGrant; modeText: string; prefs: UiPrefs | undefined }) {
+  // @cpt-begin:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-show-grant
+  // @cpt-begin:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-show-never-used
+  const note = [modeText, t("external.sensitive_blocked"), lastUseText(grant, prefs)].join(" · ");
+  // @cpt-end:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-show-never-used
+  return (
+    <Row label={grant.client_label} note={note}>
+      <span>{t(LEVEL_KEY[grant.access_level])}</span>
+    </Row>
+  );
+  // @cpt-end:cpt-noter-algo-ui-external-agents-load-pane:p7:inst-show-grant
+}
+
+export interface CreationBodyProps {
+  creation: Creation;
+  onEdit: (patch: { name?: string; level?: ExternalGrantLevel }) => void;
+  onSubmit: () => void;
+  onCopy: (client: Client) => void;
+}
+
+/** What the creation sheet shows in its FORM, CREATING and REVEALED phases. */
+export function CreationBody({ creation, onEdit, onSubmit, onCopy }: CreationBodyProps) {
+  if (creation.phase === "FORM" || creation.phase === "CREATING") {
+    const busy = creation.phase === "CREATING";
+    const error = creation.phase === "FORM" ? creation.error : null;
+    // @cpt-begin:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-open-form
+    // @cpt-begin:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-show-levels
+    // @cpt-begin:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-explain-levels
+    return (
+      <>
+        <TextField label={t("external.name")} showLabel placeholder={t("external.name_placeholder")} value={creation.name} disabled={busy} onChange={(name) => onEdit({ name })} onEnter={onSubmit} />
+        <RadioGroup name="external-level" label={t("external.level_label")} value={creation.level} options={LEVELS.map((l) => ({ value: l, label: t(LEVEL_KEY[l]), disabled: busy }))} onAction={(level) => onEdit({ level: level as ExternalGrantLevel })} />
+        <div className="np-dim">{t("external.levels_note")}</div>
+        {error && <div role="alert" className="it-row__error">{t(error)}</div>}
+      </>
+    );
+    // @cpt-end:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-explain-levels
+    // @cpt-end:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-show-levels
+    // @cpt-end:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-open-form
+  }
+  if (creation.phase !== "REVEALED") return null;
+  const { token, copied, copyError } = creation;
+  // @cpt-begin:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-show-token
+  // @cpt-begin:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-connect-client
+  return (
+    <>
+      <div>{t("external.token_once")}</div>
+      <TextField ariaLabel={t("external.token")} readonly mono value={token} />
+      <div className="np-dim">{t("external.copy_warning")}</div>
+      {CLIENTS.map((client) => (
+        <section key={client}>
+          <h4>{t(CLIENT_KEY[client])}</h4>
+          <pre className="np-mono" tabIndex={0}>{instructionsFor(client, token)}</pre>
+          {/* @cpt-begin:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-if-copy */}
+          <PushButton label={t("external.copy_for", { client: t(CLIENT_KEY[client]) })} size="small" disabled={copied} onAction={() => onCopy(client)} />
+          {/* @cpt-end:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-if-copy */}
+        </section>
+      ))}
+      {copied && <div role="status">{t("external.copied_other")}</div>}
+      {copyError && <div role="alert" className="it-row__error">{t("external.copy_failed")}</div>}
+    </>
+  );
+  // @cpt-end:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-connect-client
+  // @cpt-end:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-show-token
+}
+
+// @cpt-component:cpt-noter-component-ui-external-agents-pane:p7
+// @cpt-dod:cpt-noter-dod-ui-external-agents-pane:p7
+export function ExternalAgentsPane({ bridge, settings }: PaneProps) {
+  const prefs = useWindow(bridge, (s) => s.app?.prefs);
+  const [state, setState] = useState<ListState>({ phase: "LOADING" });
+  const [creation, dispatch] = useReducer(creationStep, INITIAL_CREATION);
+  const [, setNow] = useState(0);
+  const alive = useRef(true);
+  // set again on mount: the development double mount runs the cleanup first
+  useEffect(() => ((alive.current = true), () => void (alive.current = false)), []);
+
+  // @cpt-begin:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-load-pane
+  const load = useCallback(async () => {
+    const read = await loadGrants(bridge);
+    if (alive.current) setState(listState(read));
+  }, [bridge]);
+  useEffect(() => void load(), [load]);
+  // @cpt-end:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-load-pane
+  // @cpt-begin:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-refresh-last-use
+  // @cpt-begin:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-return-last-use
+  // coming back to the window rereads the grants for their last use; the rows stay while it reads
+  useEffect(() => {
+    const on = () => void load();
+    globalThis.addEventListener?.("focus", on);
+    return () => globalThis.removeEventListener?.("focus", on);
+  }, [load]);
+  // @cpt-end:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-return-last-use
+  // @cpt-end:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-refresh-last-use
+
+  const submit = async () => {
+    if (creation.phase !== "FORM" || !creation.name.trim()) return;
+    const { name, level } = creation;
+    dispatch({ t: "submit" });
+    const res = await createGrant(bridge, name.trim(), level);
+    if (!alive.current) return;
+    if ("created" in res) {
+      dispatch({ t: "created", grant: res.created.grant, token: res.created.token });
+      void load();
+    } else dispatch({ t: "refused", error: res.error });
+  };
+  const copy = async (client: Client) => {
+    if (creation.phase !== "REVEALED") return;
+    dispatch({ t: "copy", result: await copyInstructions(client, creation.token, (text) => globalThis.navigator.clipboard.writeText(text)) });
+    setNow((n) => n + 1);
+  };
+  const privacy = () => void bridge.act("window:navigate", "window_navigate", () => bridge.core.windowNavigate({ target: { type: "settings", pane: "privacy" } }));
+
+  return (
+    <>
+      <ExternalAgentsView state={state} mode={settings.privacy.mode} prefs={prefs} onAdd={() => dispatch({ t: "open" })} onRetry={() => void load()} onPrivacy={privacy} />
+      {creation.phase !== "CLOSED" && (
+        <Sheet title={t("external.sheet_title")} width={520} busy={creation.phase === "CREATING"} onCancel={() => dispatch({ t: "dismiss" })} onDefault={() => (creation.phase === "REVEALED" ? dispatch({ t: "dismiss" }) : void submit())}>
+          <div className="np-sheet__head">
+            <div className="np-sheet__title">{t("external.sheet_title")}</div>
+          </div>
+          <div className="np-sheet__body">
+            <CreationBody creation={creation} onEdit={(patch) => dispatch({ t: "edit", ...patch })} onSubmit={() => void submit()} onCopy={(c) => void copy(c)} />
+          </div>
+          <SheetFooter
+            defaultButton={creation.phase === "REVEALED"
+              ? <PushButton label={t("external.done")} variant="primary" onAction={() => dispatch({ t: "dismiss" })} />
+              : <PushButton label={t("external.create")} variant="primary" disabled={creation.phase !== "FORM" || !creation.name.trim()} loading={creation.phase === "CREATING"} onAction={() => void submit()} />}
+          >
+            {creation.phase !== "REVEALED" && <PushButton label={t("external.cancel")} onAction={() => dispatch({ t: "dismiss" })} />}
+          </SheetFooter>
+        </Sheet>
+      )}
+    </>
+  );
+}

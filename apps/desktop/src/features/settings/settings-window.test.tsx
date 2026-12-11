@@ -34,7 +34,7 @@ const control = (tree: ReturnType<typeof rendered>, label: string) => find(tree,
 const stored = () => bridge.store.getState().whole.settings!;
 
 describe("SettingsWindow", () => {
-  it("lists the 11 panes in DESIGN's order with a search field and opens General", async () => {
+  it("lists the 12 panes in DESIGN's order with a search field and opens General", async () => {
     await ready();
     const html = renderToString(<SettingsWindow bridge={bridge} />);
     expect(html).toContain('aria-label="Settings panes"');
@@ -43,7 +43,7 @@ describe("SettingsWindow", () => {
     expect(html).toMatch(/role="listbox"[^>]*aria-label="Settings panes"|aria-label="Settings panes"[^>]*role="listbox"/);
     expect(html).toMatch(/role="option"[^>]*aria-selected="true"[^>]*>.*?<span>General<\/span>/);
     const names = [...html.matchAll(/role="option"[^>]*>.*?<span>(.*?)<\/span>/g)].map((m) => m[1]);
-    expect(names).toEqual(["General", "Audio &amp; Transcription", "Models &amp; Runtimes", "Privacy", "Call Screen &amp; Menu Bar", "Hotkeys", "Repositories", "Knowledge Sources", "Maintenance", "Performance", "Updates"]);
+    expect(names).toEqual(["General", "Audio &amp; Transcription", "Models &amp; Runtimes", "External Agents", "Privacy", "Call Screen &amp; Menu Bar", "Hotkeys", "Repositories", "Knowledge Sources", "Maintenance", "Performance", "Updates"]);
     expect(html).toContain('data-region="ST-R2"');
     expect(html).toContain("Launch at login");
   });

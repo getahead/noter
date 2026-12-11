@@ -11,6 +11,7 @@ import { loadSettings } from "./actions";
 import { AudioPane } from "./AudioPane";
 import { CallScreenPane } from "./CallScreenPane";
 import { RepositoriesPane } from "./RepositoriesPane";
+import { ExternalAgentsPane } from "../external-agents/ExternalAgentsPane";
 import { GeneralPane } from "./GeneralPane";
 import { HotkeysPane } from "./HotkeysPane";
 import { ModelsRuntimesPane } from "./ModelsRuntimesPane";
@@ -33,6 +34,7 @@ export const PANES: Partial<Record<SettingsPane, (p: PaneProps) => React.ReactNo
   general: (p) => <GeneralPane {...p} />,
   audio_and_transcription: (p) => <AudioPane {...p} />,
   models_and_runtimes: (p) => <ModelsRuntimesPane {...p} />,
+  external_agents: (p) => <ExternalAgentsPane {...p} />,
   privacy: (p) => <PrivacyPane {...p} />,
   call_screen_and_menu_bar: (p) => <CallScreenPane {...p} />,
   hotkeys: (p) => <HotkeysPane bridge={p.bridge} />,
