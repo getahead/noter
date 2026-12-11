@@ -3,6 +3,27 @@
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
+    // External mode, started by an MCP client: `noter-mcp --external [SOCKET]` with the grant
+    // token in `NOTER_MCP_TOKEN`; the socket is the argument, else `NOTER_MCP_SOCKET`, else the
+    // default `~/Library/Application Support/Noter/run/core.sock`.
+    if std::env::args().nth(1).as_deref() == Some("--external") {
+        let socket = noter_mcp::external_socket(
+            std::env::args().nth(2),
+            std::env::var("NOTER_MCP_SOCKET").ok(),
+            std::env::var_os("HOME"),
+        );
+        let (Some(socket), Ok(token)) = (socket, std::env::var("NOTER_MCP_TOKEN")) else {
+            eprintln!("noter-mcp: missing socket or token");
+            std::process::exit(2);
+        };
+        if let Err(what) =
+            noter_mcp::run_external(socket, token, tokio::io::stdin(), tokio::io::stdout()).await
+        {
+            eprintln!("noter-mcp: {what}");
+            std::process::exit(2);
+        }
+        return;
+    }
     let path = std::env::args()
         .nth(1)
         .or_else(|| std::env::var("NOTER_MCP_CONFIG").ok());
