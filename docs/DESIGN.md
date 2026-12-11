@@ -7,7 +7,7 @@ date: "2026-10-17"
 prd: docs/PRD.md
 note: "The PRD is not yet a registered kit artifact, so this design traces to PRD sections by name and uses no PRD IDs."
 history:
-  - "1.2 (11 Dec 2026): adds the External Agents Settings pane and the grant connection and revocation stories for M6."
+  - "1.2 (11 Dec 2026): adds the External Agents Settings pane, its layout, elements and states, and the grant connection and revocation stories for M6."
   - "1.0 (17 Oct 2026): accepted; the clickable prototype is the UI prototype of record (PM-59)."
   - "1.1 (17 Oct 2026): owner decisions of the backend design review, docs/REVIEW-2026-10-17-design-core.md (PM-60 to PM-68): Record is never gated on setup or permissions, Microphone off, System audio silent and Not recording · engine stopped states, Today ranking default, agents switch themselves off at 80 % dismissed, behaviour metrics counted from when they are switched on, post-call analysis during a back-to-back call, headphones marked per output device, retention applied at the next nightly run, live MCP lookups only in Cloud allowed; the test approach and traceability follow the quality-gate harness of ADR-0003."
 ---
@@ -3615,6 +3615,140 @@ The core owns grants, their permission levels, token hashes and last-use metadat
 - `cpt-noter-component-screen-settings` hosts the pane and its deep links.
 - `cpt-noter-component-app-core-bridge` sends the pane's grant commands through the UI-core interface.
 - `cpt-noter-component-screen-dialogs` provides the native revocation alert.
+
+##### External Agents pane layout
+
+**Regions**
+
+| Region | Size and position | Elements | References |
+| --- | --- | --- | --- |
+| ST-R1 Pane list entry | Fourth entry, after **Models & Runtimes** | Name **External Agents** with the glyph `terminal` (the SF Symbol `terminal`), drawn in the same monoline 16-pt outline and accent tint as the other 11 panes. Every pane has its own glyph; `terminal` names the clients the grants are for and differs from the **agent** glyph of **Models & Runtimes**, which sits next to it | `cpt-noter-component-screen-settings` ST-R1 |
+| ST-R3 Banner slot | Top of the pane | `cpt-noter-component-ui-inline-banner`, error, only when the first read of the privacy mode or the grants fails: **Couldn't load external agents** · **Try Again** | `cpt-noter-state-ui-external-agents-grant-list` |
+| ST-R2 Grants | Pane title **External Agents** (Title 3), then a grouped inset section headed **Grants** inside the form (at most 560 pt) | One row per active grant, then **Add Grant…**; the empty state replaces the rows | `cpt-noter-algo-ui-external-agents-load-pane` |
+| ST-R2 Audit link | Below **Grants**, outside the group | **What left this Mac ›** with the line **Every result an external agent received is listed in Settings › Privacy.** | `cpt-noter-component-screen-settings` |
+| Creation sheet | 520 pt sheet over the pane (`cpt-noter-component-screen-dialogs` sheet rules), one view with two faces | Face 1, the form: **Name**, **Level**, the effect line, **Cancel**, **Create**. Face 2, the revealed token: the token, the clipboard warning, one section per client and **Done** | `cpt-noter-state-ui-external-agents-creation-view` |
+| Native alert | Window-modal alert | **Revoke** confirmation (no WebView version) | `cpt-noter-flow-ui-external-agents-revoke` |
+
+**Wireframe**
+
+The populated pane, three grants at the three levels:
+
+```text
+┌ ● ● ●  External Agents ────────────────────────────────────────────────────────────────────────────────┐
+│ ST-R1 [⌕ Search         ] │ ST-R3 banner slot, pane-level errors only                                  │
+│ General                   │ ST-R2 External Agents                                                      │
+│ Audio & Transcription     │ Grants                                                                     │
+│ Models & Runtimes         │  Claude Code laptop                 [Read and Edit ▾]          [Revoke…]   │
+│ External Agents           │    Cloud with redaction · Sensitive data blocked · last used today 14:32   │
+│ Privacy                   │  Codex on the build Mac             [Read ▾]                   [Revoke…]   │
+│ Call Screen & Menu Bar    │    Cloud with redaction · Sensitive data blocked · Never used              │
+│ Hotkeys                   │  Scratch agent                      [Read, Edit and Delete ▾]  [Revoke…]   │
+│ Repositories              │    Cloud with redaction · Sensitive data blocked · last used 9 Dec 17:05   │
+│ Knowledge Sources         │                                                              [Add Grant…]  │
+│ Maintenance               │ What left this Mac ›  every result an external agent received is listed in │
+│ Performance               │ Settings › Privacy                                                         │
+│ Updates                   │                                                                            │
+└───────────────────────────┴────────────────────────────────────────────────────────────────────────────┘
+```
+
+The creation sheet, form face (the error line shows only after the core refuses creation; the name and level stay):
+
+```text
+┌ Add Grant ─────────────────────────────────────────────────────────────────────┐
+│ Name    [Claude Code laptop                                    ]               │
+│ Level   ◉ Read                    Reads what the privacy mode allows           │
+│         ○ Read and Edit           Also changes items and call details          │
+│         ○ Read, Edit and Delete   Also deletes records                         │
+│ Permitted edits and deletions take effect directly and appear in History.      │
+│ ⊗ A grant named “Claude Code laptop” already exists.   (only after a refusal)  │
+│                                                     [Cancel]  [Create]         │
+└────────────────────────────────────────────────────────────────────────────────┘
+```
+
+The creation sheet, token face, after a successful create (the token is a placeholder; the real one is shown once and cleared when the sheet closes):
+
+```text
+┌ Grant created · Claude Code laptop ────────────────────────────────────────────┐
+│ Copy the token now. Noter keeps only a hash, so it can't be shown again.       │
+│ Token   noter_test_0000000000000000000000   (monospace, selectable, wraps)     │
+│ ⚠ Other apps on this Mac can read the clipboard.                               │
+│ Claude Code                                                                    │
+│   1 Keep Noter running.  2 Add the bundled noter-mcp binary in external mode   │
+│   to Claude Code's MCP configuration.  3 Pass the token in the child           │
+│   environment.  4 Keep the token out of shared project files.                  │
+│                                                 [Copy for Claude Code]         │
+│ Codex                                                                          │
+│   1 Keep Noter running.  2 Add the bundled noter-mcp binary in external mode   │
+│   to Codex's MCP configuration.  3 Pass the token in the child environment.    │
+│   4 Keep the token out of shared project files.                                │
+│                                                        [Copy for Codex]        │
+│ Copied the Claude Code instructions.   (text feedback; both Copy buttons off)  │
+│                                                                  [Done]        │
+└────────────────────────────────────────────────────────────────────────────────┘
+```
+
+**Elements**
+
+| Element | Component | References |
+| --- | --- | --- |
+| Pane title **External Agents** | Title 3 | Shown in the 40-pt title bar and above the form |
+| **Grants** group | Grouped inset section (`cpt-noter-component-ui-primitives`) | Hairline separators; rows are rows of one group, not cards; the group is not drawn while empty |
+| Grant row | Two-line row: name and level control on the first line, status on the second | Name (tail-truncates with the full name in a help tag), **Level** pop-up, **Revoke…**; the second line reads the current privacy mode in words, **Sensitive data blocked** and the last use as **last used today 14:32**, **last used 9 Dec 17:05** or **Never used** |
+| **Level** pop-up | Pop-up button | **Read**, **Read and Edit**, **Read, Edit and Delete**; shows the confirmed level; while a change runs it is disabled with a small spinner and the confirmed level stays shown; the same row also disables **Revoke…** (one pending action per row) |
+| Privacy line | Text, with the privacy icon of the Privacy pane | The current privacy mode (**Cloud with redaction**, **Cloud allowed** or **Local only**) and **Sensitive data blocked** in words on every row, at every level (ADR-0005) |
+| **Revoke…** | Push button, quiet | Opens the native alert; plain, not red: the destructive style belongs to the alert's **Revoke** button |
+| **Add Grant…** | Push button, secondary | Opens the creation sheet; focus returns here after the last row is revoked |
+| **What left this Mac ›** | Link | Opens Settings › Privacy at the audit log; the audit rows label external recipients **External client** with the client label and the tool or command |
+| Empty state | `cpt-noter-component-ui-empty-state` | Icon `terminal`, **No external agents connected**, **Create a grant to let Claude Code or Codex use your calls while Noter runs.**, **Add Grant…** |
+| Row error | `cpt-noter-component-ui-inline-status`, error, under the row | A typed, localized message with an error icon; the row keeps its last confirmed level; it clears on the next action |
+| Load error | `cpt-noter-component-ui-inline-banner` in ST-R3 | **Couldn't load external agents** · **Try Again**; the grant list is not drawn from stale data |
+| **Name** | Text field | Focus lands here when the sheet opens; **Create** stays disabled until the name is not empty |
+| **Level** radio group | Radio buttons with a caption each | **Read** (default) **Reads what the privacy mode allows**, **Read and Edit** **Also changes items and call details**, **Read, Edit and Delete** **Also deletes records** |
+| Effect line | Text | **Permitted edits and deletions take effect directly and appear in History.** |
+| Form error | `cpt-noter-component-ui-inline-status`, error, under the controls | The typed refusal, with the name and level kept in the open form |
+| **Create** | Push button, primary | Return submits; a spinner on the button while the core answers |
+| Token | Monospace text in its own inset field, selectable | One click selects the whole token; it wraps inside the field and never scrolls the pane sideways; no separate copy button; the pane never shows it again, and the sheet clears it and the rendered instructions when it closes |
+| One-time line | Text | **Copy the token now. Noter keeps only a hash, so it can't be shown again.** |
+| Clipboard warning | Text with a warning icon, always visible above the copy buttons | **Other apps on this Mac can read the clipboard.** |
+| **Claude Code** and **Codex** sections | Heading and numbered steps, commands and paths in selectable monospace | Same four steps in both: keep Noter running; add the bundled `noter-mcp` binary in external mode, by its installed path, to the client's private MCP configuration; pass the token in the child environment; keep the token out of shared project files |
+| **Copy for Claude Code**, **Copy for Codex** | Push buttons | Copy that client's instructions with the token; after the first successful copy both are disabled with their reason in text |
+| Copy feedback | `cpt-noter-component-ui-inline-status` beside the used button | **Copied the Claude Code instructions.** or, on a clipboard failure, **Couldn't copy · select the text and copy it by hand.** with the instructions still selectable and both buttons enabled for a retry |
+| **Done** | Push button, primary | Closes the sheet and clears the token; **Done** is also reachable by Return and Escape |
+| Revoke alert | Native alert (`cpt-noter-component-screen-dialogs`) | **Revoke "Claude Code laptop"?** · **Future access ends right away. The client may keep data it already received.** · **Cancel** (default) · **Revoke** (destructive); Cancel returns focus to the row without any command |
+| Revoke result | Row removal and a polite announcement | The row leaves the group after the core confirms, VoiceOver announces **Revoked Claude Code laptop**, focus moves to the next row or **Add Grant…**; on refusal the row stays with a row error |
+
+**Size behaviour**
+
+- Settings is 820 × 620 pt by default and at least 700 × 480 pt; the form is at most 560 pt and scrolls, so at the minimum width the pane is 500 pt wide: the pane then always uses the narrow form below.
+- Below a pane width of 600 pt labels move above their controls; a grant row keeps the name and **Level** on one line while they fit, then the **Level** pop-up and **Revoke…** move under the name; the second line (privacy mode, **Sensitive data blocked**, last use) wraps to as many lines as it needs.
+- German and Cyrillic text about 30 % and 40 % longer: **Revoke…**, **Add Grant…**, **Create**, the level names and **Sensitive data blocked** never truncate; only grant names tail-truncate, with the full name in a help tag and for VoiceOver.
+- The token wraps anywhere inside its field; the monospace blocks of the client instructions wrap at their own width and stay selectable.
+- The sheet is 520 pt wide and scrolls when the window is short; **Done** and **Create** stay visible in its footer.
+- Dark and Increase Contrast: all colours are tokens; the token keeps 4.5:1 against its field in both appearances; Increase Contrast outlines the buttons, the field and the group.
+
+**Focus order**: ST-R1 search field → pane list → ST-R3 **Try Again** when shown → grant rows top to bottom (name, **Level**, **Revoke…**) → **Add Grant…** → **What left this Mac ›**. In the sheet: **Name** → **Level** → **Create** and **Cancel**; on the token face: the token → **Copy for Claude Code** → **Copy for Codex** → **Done**. After **Cancel** of the alert focus returns to the row's **Revoke…**; after a revoke it goes to the next row or **Add Grant…**; after the sheet closes it returns to **Add Grant…**.
+
+##### External Agents pane states
+
+| State | Region | What the user sees | Source | Story |
+| --- | --- | --- | --- | --- |
+| No grants | ST-R2 | `cpt-noter-component-ui-empty-state` **No external agents connected** · **Create a grant to let Claude Code or Codex use your calls while Noter runs.** with **Add Grant…** and the **What left this Mac ›** link | PRD › Scope › External agent access | `cpt-noter-seq-settings-connect-external-agent` (Happy path) |
+| Grants listed | ST-R2 | Rows with the confirmed level, the privacy mode in words, **Sensitive data blocked**, the last use or **Never used**, and **Revoke…**; **Add Grant…** below | ADR-0005 | `cpt-noter-seq-settings-connect-external-agent` (Happy path) |
+| Loading | ST-R2 | Skeleton rows after 300 ms | UX B.0 | Transient; no path |
+| Grants could not load | ST-R3 | Error banner **Couldn't load external agents** · **Try Again** | UX B.13 | `cpt-noter-seq-settings-connect-external-agent` (Other — Pane opened with the core unreachable) |
+| Add Grant form | Creation sheet | **Name**, **Level** on **Read**, the effect line, **Cancel**, **Create** | PRD › Scope › External agent access | `cpt-noter-seq-settings-connect-external-agent` (Happy path) |
+| Creating | Creation sheet | A spinner on **Create**; the fields are disabled | UX C.2 | Transient; no path |
+| Creation refused | Creation sheet | The form stays open with the name and level kept and the typed error under the controls | PRD › Scope › External agent access | `cpt-noter-seq-settings-connect-external-agent` (Error — Creation refused) |
+| Token shown | Creation sheet | The token, the one-time line, the clipboard warning, the **Claude Code** and **Codex** instructions with their copy buttons and **Done** | ADR-0005 | `cpt-noter-seq-settings-connect-external-agent` (Happy path) |
+| Instructions copied | Creation sheet | **Copied the Claude Code instructions.** (or the Codex line) beside the button; both copy buttons disabled | ADR-0005 | `cpt-noter-seq-settings-connect-external-agent` (Happy path) |
+| Copy failed | Creation sheet | **Couldn't copy · select the text and copy it by hand.** beside the button; the instructions stay selectable; both buttons stay enabled | ADR-0005 | `cpt-noter-seq-settings-connect-external-agent` (Error — Copy failed) |
+| Token lost | Pane | The sheet is closed and the token is gone: the row shows its metadata only; the user revokes the grant and adds a new one | ADR-0005 | `cpt-noter-seq-settings-connect-external-agent` (Error — Token lost) |
+| Level changing | Grant row | The confirmed level stays; the **Level** pop-up and **Revoke…** are disabled and a small spinner shows on the row | UX C.2 | Transient; no path |
+| Level changed | Grant row | The pop-up shows the new confirmed level; a polite announcement **Claude Code laptop is now Read and Edit** | PRD › Scope › External agent access | `cpt-noter-seq-settings-connect-external-agent` (Other — Permission changed) |
+| Level change refused | Grant row | The last confirmed level and a typed error under the row; on a stale revision the row is reloaded at the latest level and the error asks for a new choice; nothing is resent | UX B.13 | `cpt-noter-seq-settings-connect-external-agent` (Error — Permission change refused) |
+| Revoke asked | Native alert | **Revoke "Claude Code laptop"?** with the consequence line, **Cancel** and **Revoke** | `cpt-noter-component-screen-dialogs` | `cpt-noter-seq-settings-revoke-external-agent` (Other — Cancelled) |
+| Revoked | Pane | The row is gone, **Revoked Claude Code laptop** is announced, focus moves on; with no rows left the empty state shows | PRD › Scope › External agent access | `cpt-noter-seq-settings-revoke-external-agent` (Happy path) |
+| Revoke refused | Grant row | The row stays with the typed error under it and **Revoke…** enabled | UX B.13 | `cpt-noter-seq-settings-revoke-external-agent` (Error — Revocation failed) |
 
 #### Screen — Performance
 
