@@ -63,6 +63,8 @@ test.describe("copilot ui — pin a card (call-screen-pin-card)", () => {
 
   test("UI — error path: a card key another app holds is said once with Change…, and the legend lists only the working numbers", async ({ page }) => {
     if (!FAKE) return; // the copilot is the fake world's here; qa's m4-copilot-loop.spec.ts proves the real core
+    // the notice is said once and leaves after 2 s: hold it (the native tests' NOTER_TEST_HOLD_STATUS) so a slow first check still reads it
+    await page.addInitScript(() => Object.assign(globalThis, { __NOTER_TEST_HOLD_STATUS__: true }));
     await openCall(page, (w) => {
       w.copilot.card_keys.conflicts = ["⌃⌥⌘3"];
     });

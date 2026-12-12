@@ -353,7 +353,7 @@ test.describe("cpt-noter-seq-call-page-name-speakers", () => {
 });
 
 
-test("cpt-noter-seq-call-page-name-speakers — selected text menu offers Copy and keyboard Fix Term", async ({ page }) => {
+test("cpt-noter-seq-call-page-name-speakers — selected text menu offers Copy and Fix Term…", async ({ page }) => {
   await openWindow(page, "main");
   await navigate(page, "transcript", S.CALL);
   const line = page.locator('[data-region="PC-R5"] .cw-seg').filter({ has: page.locator('.cw-seg__text') }).first();
@@ -372,8 +372,19 @@ test("cpt-noter-seq-call-page-name-speakers — selected text menu offers Copy a
   await menu.getByRole("menuitem", { name: "Copy", exact: true }).click();
   await expect(menu).toHaveCount(0);
   expect(await page.locator("body").getAttribute("data-copied")).toBe(selected);
+});
+
+// split from the Copy test above: one long flow ran past the test budget on a loaded machine (#1659)
+test("cpt-noter-seq-call-page-name-speakers — keyboard Fix Term on a selection fixes the line, Heard as reopens it and Undo restores it", async ({ page }) => {
+  await openWindow(page, "main");
+  await navigate(page, "transcript", S.CALL);
+  const line = page.locator('[data-region="PC-R5"] .cw-seg').filter({ has: page.locator('.cw-seg__text') }).first();
+  const text = line.locator('.cw-seg__text');
+  const menu = page.getByRole("menu", { name: "Fix Term…" });
   await line.focus();
   await text.dblclick();
+  const selected = await page.evaluate(() => getSelection()?.toString());
+  expect(selected).toBeTruthy();
   await line.focus();
   await page.keyboard.press("Shift+F10");
   await expect(menu).toBeVisible();
