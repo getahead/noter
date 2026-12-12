@@ -30,6 +30,8 @@ use crate::runtime::{
 use crate::secrets::Secret;
 use crate::tools::McpLaunch;
 
+pub(crate) mod external;
+
 fn audit_row(id: &AuditId, values: Vec<(&'static str, Value)>) -> Mutation {
     Mutation {
         entity_type: "audit",
@@ -290,6 +292,13 @@ impl Gate {
 
     pub(crate) fn adapter_name(&self, runtime: RuntimeChoice) -> &'static str {
         self.adapter(runtime).map_or("none", |a| a.name())
+    }
+
+    pub(crate) fn external_session(
+        &self,
+        grant: noter_protocol::ExternalGrantId,
+    ) -> external::ExternalGate {
+        external::ExternalGate::new(grant)
     }
 
     // @cpt-algo:cpt-noter-algo-core-llm-gate-egress:p1

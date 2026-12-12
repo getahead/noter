@@ -45,6 +45,26 @@ struct Plan {
     segments: Vec<SegmentId>,
 }
 
+fn taught_term(term: &str, heard: &str) -> GlossaryUpsertArgs {
+    let cyrillic = heard.chars().any(|c| ('\u{400}'..='\u{4ff}').contains(&c));
+    let variants = vec![heard.to_string()];
+    let (variants_latin, variants_cyrillic) = if cyrillic {
+        (vec![], variants)
+    } else {
+        (variants, vec![])
+    };
+    GlossaryUpsertArgs {
+        id: None,
+        rev: None,
+        term: term.trim().to_owned(),
+        variants_latin,
+        variants_cyrillic,
+        spoken_forms: vec![],
+        lang: None,
+        always_apply: false,
+    }
+}
+
 fn not_found(what: &str) -> CoreError {
     CoreError::new(ErrorCode::NotFound, what.to_string())
 }
@@ -512,35 +532,75 @@ impl Core {
         // @cpt-end:cpt-noter-flow-core-speakers-audio-term:p1:inst-term-validate
         // @cpt-begin:cpt-noter-flow-core-speakers-audio-term:p1:inst-term-write
         let batch = BatchId::new(format!("bat_{}", ulid::Ulid::generate()));
-        // shortcut: the glossary entry and the text commit in two transactions of one batch (the
-        // glossary first, so a refused fix leaves nothing half-written but a taught term); one
-        // transaction needs the glossary service to take a transaction.
-        let term_id = if args.add_to_glossary {
-            Some(self.teach(ctx, &args.replacement, &original, &batch)?)
-        } else {
-            None
-        };
         let shadow = crate::transcript::shadow(&new_text);
         let mut meta = self.change_meta(ctx, "Fixed a term".into(), "term_fix");
-        meta.batch_id = Some(batch);
-        let written = self.store().write(
-            Mutation {
-                entity_type: "segment",
-                table: "segments",
-                id: args.segment_id.as_str().to_string(),
-                base_rev: None,
-                bump_rev: false,
-                values: vec![
-                    ("text", json!(new_text)),
-                    ("text_norm", json!(shadow)),
-                    (
-                        "corrections",
-                        json!(serde_json::to_string(&kept).unwrap_or_default()),
-                    ),
-                ],
-            },
-            meta,
-        )?;
+        meta.batch_id = Some(batch.clone());
+        let mutation = Mutation {
+            entity_type: "segment",
+            table: "segments",
+            id: args.segment_id.as_str().to_string(),
+            base_rev: None,
+            bump_rev: false,
+            values: vec![
+                ("text", json!(new_text)),
+                ("text_norm", json!(shadow)),
+                (
+                    "corrections",
+                    json!(serde_json::to_string(&kept).unwrap_or_default()),
+                ),
+            ],
+        };
+        let (term_id, change_id) = if args.add_to_glossary
+            && matches!(ctx.caller, noter_protocol::ipc::Caller::External { .. })
+        {
+            // Validate the released revision once on the writer and commit both parts together.
+            let teach = taught_term(&args.replacement, &original);
+            let written = self.store().write_with(meta, move |tx| {
+                let mut query = tx
+                    .prepare("SELECT id, term FROM glossary")
+                    .map_err(internal)?;
+                let rows = query
+                    .query_map([], |row| {
+                        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                    })
+                    .map_err(internal)?;
+                let mut id = None;
+                let wanted = teach.term.to_lowercase();
+                for term in rows {
+                    let (term_id, text) = term.map_err(internal)?;
+                    if text.to_lowercase() == wanted {
+                        id = Some(GlossaryTermId::new(term_id));
+                        break;
+                    }
+                }
+                let (_, _, corrected) = noter_db::apply_mutation(tx, &mutation)?;
+                let Some(id) = id else {
+                    let id = GlossaryTermId::new(crate::people::new_id("gls"));
+                    let new =
+                        crate::glossary::term_mutation(id.clone(), teach.term.clone(), &teach);
+                    let (_, _, taught) = noter_db::apply_mutation(tx, &new)?;
+                    return Ok(((id, true), vec![corrected, taught]));
+                };
+                Ok(((id, false), vec![corrected]))
+            })?;
+            let ((id, taught), changes) = (written.value, written.change_ids);
+            if taught {
+                self.glossary_written()?;
+            }
+            let change = changes
+                .into_iter()
+                .next()
+                .ok_or_else(|| internal("missing term change"))?;
+            (Some(id), change)
+        } else {
+            // Keep the existing local glossary write and notification sequence.
+            let term_id = if args.add_to_glossary {
+                Some(self.teach(ctx, &args.replacement, &original, &batch)?)
+            } else {
+                None
+            };
+            (term_id, self.store().write(mutation, meta)?.change_id)
+        };
         // @cpt-end:cpt-noter-flow-core-speakers-audio-term:p1:inst-term-write
         // @cpt-begin:cpt-noter-flow-core-speakers-audio-term:p1:inst-term-publish
         self.publish_corrected(&args.call_id, std::slice::from_ref(&args.segment_id))?;
@@ -560,7 +620,7 @@ impl Core {
         // @cpt-begin:cpt-noter-flow-core-speakers-audio-term:p1:inst-term-return
         Ok(FixTermResult {
             segment,
-            change_id: written.change_id,
+            change_id,
             glossary_term_id: term_id,
             proposal_queued,
         })
@@ -585,27 +645,7 @@ impl Core {
         if let Some(id) = find(&self.glossary()?) {
             return Ok(id);
         }
-        let cyrillic = heard.chars().any(|c| ('\u{400}'..='\u{4ff}').contains(&c));
-        let variants = vec![heard.to_string()];
-        let (latin, cyr) = if cyrillic {
-            (vec![], variants)
-        } else {
-            (variants, vec![])
-        };
-        let list = self.upsert_term_in(
-            ctx,
-            GlossaryUpsertArgs {
-                id: None,
-                rev: None,
-                term: term.to_string(),
-                variants_latin: latin,
-                variants_cyrillic: cyr,
-                spoken_forms: vec![],
-                lang: None,
-                always_apply: false,
-            },
-            Some(batch.clone()),
-        )?;
+        let list = self.upsert_term_in(ctx, taught_term(term, heard), Some(batch.clone()))?;
         find(&list).ok_or_else(|| internal("the taught term is missing"))
     }
 

@@ -142,6 +142,10 @@ impl Llm {
         }))
     }
 
+    pub fn external_gate(&self, grant: noter_protocol::ExternalGrantId) -> crate::ExternalGate {
+        self.0.gate.external_session(grant)
+    }
+
     /// noter-mcp for runs that ask for tools: the host registers each run and revokes it, the
     /// adapters start `binary` under the run's lockdown config. Without it runs have no tools.
     pub fn with_tool_host(self, host: Arc<dyn ToolHost>, binary: PathBuf) -> Self {

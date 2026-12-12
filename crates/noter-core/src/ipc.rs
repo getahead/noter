@@ -148,6 +148,14 @@ impl CoreApi for Core {
         Ok(handle)
     }
 
+    async fn transcript_snapshot(
+        &self,
+        _ctx: &CommandCtx,
+        args: CallIdArgs,
+    ) -> Result<TranscriptSnapshot, CoreError> {
+        self.read_transcript_snapshot(&args.call_id)
+    }
+
     async fn transcript_span(
         &self,
         _ctx: &CommandCtx,
@@ -291,8 +299,8 @@ impl CoreApi for Core {
         self.start_ask(ctx, args, channel)
     }
 
-    async fn ask_stop(&self, _ctx: &CommandCtx, args: AskTurnArgs) -> Result<Ack, CoreError> {
-        self.stop_ask(args)
+    async fn ask_stop(&self, ctx: &CommandCtx, args: AskTurnArgs) -> Result<Ack, CoreError> {
+        self.stop_ask(ctx, args)
     }
 
     async fn copilot_catch_up(
@@ -552,18 +560,18 @@ impl CoreApi for Core {
 
     async fn people_list(
         &self,
-        _ctx: &CommandCtx,
+        ctx: &CommandCtx,
         args: PeopleListArgs,
     ) -> Result<PeopleList, CoreError> {
-        self.list_people(args)
+        self.list_people(ctx, args)
     }
 
     async fn person_get(
         &self,
-        _ctx: &CommandCtx,
+        ctx: &CommandCtx,
         args: PersonIdArgs,
     ) -> Result<PersonPage, CoreError> {
-        self.get_person(args)
+        self.get_person(ctx, args)
     }
 
     async fn person_create(
@@ -732,10 +740,10 @@ impl CoreApi for Core {
 
     async fn handoff_cancel(
         &self,
-        _ctx: &CommandCtx,
+        ctx: &CommandCtx,
         args: ItemIdArgs,
     ) -> Result<HandoffView, CoreError> {
-        self.cancel_handoff(args)
+        self.cancel_handoff(ctx, args)
     }
 
     async fn handoff_edit(
@@ -1106,10 +1114,10 @@ impl CoreApi for Core {
 
     async fn capture_mark_moment(
         &self,
-        _ctx: &CommandCtx,
+        ctx: &CommandCtx,
         args: MarkMomentArgs,
     ) -> Result<MarkView, CoreError> {
-        self.mark_moment(args).await
+        self.mark_moment(ctx, args).await
     }
 
     async fn capture_continue(
@@ -1531,10 +1539,10 @@ impl CoreApi for Core {
 
     async fn card_rate(
         &self,
-        _ctx: &CommandCtx,
+        ctx: &CommandCtx,
         args: CardRateArgs,
     ) -> Result<CardMutation, CoreError> {
-        self.rate_card(args)
+        self.rate_card(ctx, args)
     }
 
     async fn perf_overview(

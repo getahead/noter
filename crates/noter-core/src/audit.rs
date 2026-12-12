@@ -21,7 +21,8 @@ const MAX_PAGE: u32 = 500;
 const EXPORT_BATCH: u32 = 500;
 
 const COLUMNS: &str = "a.id, a.ts, a.kind, a.what, a.destination, a.runtime_choice, a.call_id, \
-    a.llm_run_id, a.bytes_out, a.redaction_map_id, c.title, c.started_at, c.call_type";
+    a.llm_run_id, a.bytes_out, a.redaction_map_id, c.title, c.started_at, c.call_type, \
+    a.recipient_kind, a.grant_id, a.command_or_tool_name";
 
 fn parse<T: DeserializeOwned>(text: String) -> Result<T, CoreError> {
     serde_json::from_value(Value::String(text)).map_err(crate::internal)
@@ -39,6 +40,13 @@ fn entry(r: &noter_db::rusqlite::Row<'_>) -> noter_db::rusqlite::Result<RawEntry
         llm_run_id: r.get(7)?,
         bytes_out: r.get(8)?,
         redacted: r.get::<_, Option<String>>(9)?.is_some(),
+        external: match (r.get::<_, Option<String>>(13)?, r.get(14)?, r.get(15)?) {
+            (Some(kind), Some(grant_id), Some(command)) if kind == "external" => {
+                Some(ExternalRecipient { grant_id, command })
+            }
+            (None, None, None) => None,
+            _ => return Err(noter_db::rusqlite::Error::InvalidQuery),
+        },
         call: match (r.get(10)?, r.get(11)?, r.get(12)?) {
             (Some(title), Some(at), Some(ty)) => Some((title, at, ty)),
             _ => None,
@@ -46,7 +54,18 @@ fn entry(r: &noter_db::rusqlite::Row<'_>) -> noter_db::rusqlite::Result<RawEntry
     })
 }
 
+struct ExternalRecipient {
+    grant_id: String,
+    command: String,
+}
+
+struct AuditedEntry {
+    entry: AuditEntry,
+    external: Option<ExternalRecipient>,
+}
+
 struct RawEntry {
+    external: Option<ExternalRecipient>,
     id: String,
     ts: i64,
     kind: String,
@@ -62,7 +81,7 @@ struct RawEntry {
 
 impl RawEntry {
     // @cpt-begin:cpt-noter-flow-core-credentials-privacy-audit:p1:inst-audit-return
-    fn into_entry(self) -> Result<AuditEntry, CoreError> {
+    fn into_entry(self) -> Result<AuditedEntry, CoreError> {
         let call = match (self.call_id, self.call) {
             (Some(id), Some((title, at, ty))) => Some(CallRef {
                 id: CallId::new(id),
@@ -72,7 +91,7 @@ impl RawEntry {
             }),
             _ => None,
         };
-        Ok(AuditEntry {
+        let entry = AuditEntry {
             id: AuditId::new(self.id),
             kind: parse(self.kind)?,
             llm_run_id: self.llm_run_id.map(LlmRunId::new),
@@ -83,6 +102,10 @@ impl RawEntry {
             what: parse(self.what)?,
             bytes_out: u32::try_from(self.bytes_out).unwrap_or(u32::MAX),
             redacted: self.redacted,
+        };
+        Ok(AuditedEntry {
+            entry,
+            external: self.external,
         })
     }
     // @cpt-end:cpt-noter-flow-core-credentials-privacy-audit:p1:inst-audit-return
@@ -141,7 +164,7 @@ impl Core {
         call: Option<&CallId>,
         after: Option<(i64, String)>,
         limit: u32,
-    ) -> Result<Vec<AuditEntry>, CoreError> {
+    ) -> Result<Vec<AuditedEntry>, CoreError> {
         let (mut clauses, mut binds) = range(from, to, call);
         if let Some((ts, id)) = after {
             clauses.push("(a.ts, a.id) > (?, ?)".into());
@@ -186,9 +209,11 @@ impl Core {
         // @cpt-end:cpt-noter-flow-core-credentials-privacy-audit:p1:inst-audit-read
         let more = rows.len() > limit as usize;
         rows.truncate(limit as usize);
-        let next_cursor = more.then(|| rows.last().map(cursor_of)).flatten();
+        let next_cursor = more
+            .then(|| rows.last().map(|row| cursor_of(&row.entry)))
+            .flatten();
         Ok(Page {
-            rows,
+            rows: rows.into_iter().map(|row| row.entry).collect(),
             next_cursor,
             total: Some(total),
         })
@@ -238,18 +263,29 @@ impl Core {
                 for row in &rows {
                     if json {
                         let sep = if first { "\n" } else { ",\n" };
-                        let mut value = serde_json::to_value(row).map_err(crate::internal)?;
-                        value["at_iso"] = self.local_time().iso(row.at.0).into();
+                        let mut value =
+                            serde_json::to_value(&row.entry).map_err(crate::internal)?;
+                        value["at_iso"] = self.local_time().iso(row.entry.at.0).into();
+                        if let Some(external) = &row.external {
+                            value["recipient_kind"] = "external".into();
+                            value["grant_id"] = external.grant_id.clone().into();
+                            value["command_or_tool_name"] = external.command.clone().into();
+                        }
                         let body = serde_json::to_string(&value).map_err(crate::internal)?;
                         write!(out, "{sep}{body}").map_err(io)?;
                     } else {
-                        writeln!(out, "{}", markdown_row(row, self.local_time())).map_err(io)?;
+                        writeln!(
+                            out,
+                            "{}",
+                            markdown_row(&row.entry, row.external.as_ref(), self.local_time())
+                        )
+                        .map_err(io)?;
                     }
                     first = false;
                 }
                 match rows.last() {
                     Some(last) if rows.len() == EXPORT_BATCH as usize => {
-                        cursor = Some((last.at.0, last.id.as_str().to_owned()));
+                        cursor = Some((last.entry.at.0, last.entry.id.as_str().to_owned()));
                     }
                     _ => break,
                 }
@@ -278,7 +314,11 @@ fn escape_markdown(title: &str) -> String {
     out
 }
 
-fn markdown_row(r: &AuditEntry, local: crate::local_time::LocalTime) -> String {
+fn markdown_row(
+    r: &AuditEntry,
+    external: Option<&ExternalRecipient>,
+    local: crate::local_time::LocalTime,
+) -> String {
     let runtime = r
         .runtime
         .and_then(|r| serde_json::to_value(r).ok())
@@ -294,6 +334,16 @@ fn markdown_row(r: &AuditEntry, local: crate::local_time::LocalTime) -> String {
         r.destination,
         r.bytes_out
     );
+    if let Some(external) = external {
+        line = format!(
+            "- {} · {} → External client: {} · grant {} · {} bytes",
+            local.date_time(r.at.0),
+            escape_markdown(&external.command),
+            escape_markdown(&r.destination),
+            escape_markdown(&external.grant_id),
+            r.bytes_out,
+        );
+    }
     if r.redacted {
         line.push_str(" · redacted");
     }

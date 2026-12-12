@@ -5,7 +5,9 @@ use noter_protocol::ipc::NativeSurface;
 use noter_protocol::model::Actor;
 use noter_protocol::{BatchId, ChangeId, CoreError, ErrorCode, ErrorDetail, EvidenceId, Rev};
 use rusqlite::types::{Value as Sql, ValueRef};
-use rusqlite::{params, params_from_iter, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{
+    params, params_from_iter, Connection, OptionalExtension, Transaction, TransactionBehavior,
+};
 use serde_json::{Map, Value};
 
 use crate::{internal, now_ms, Store};
@@ -273,51 +275,68 @@ impl Store {
 
     fn write_logged<T: Send + 'static>(
         &self,
-        mut meta: ChangeMeta,
+        meta: ChangeMeta,
         proposal: Option<&'static str>,
         f: impl FnOnce(&Transaction<'_>, &mut ChangeMeta) -> Result<(T, Vec<Logged>), CoreError>
             + Send
             + 'static,
     ) -> Result<Custom<T>, CoreError> {
-        self.on_writer(move |conn| {
-            // @cpt-begin:cpt-noter-algo-core-storage-custom-write:p1:inst-begin
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(internal)?;
-            // @cpt-end:cpt-noter-algo-core-storage-custom-write:p1:inst-begin
-            // @cpt-begin:cpt-noter-algo-core-storage-custom-write:p1:inst-run-write
-            let (value, logged) = f(&tx, &mut meta)?;
-            // @cpt-end:cpt-noter-algo-core-storage-custom-write:p1:inst-run-write
-            // @cpt-begin:cpt-noter-algo-core-storage-custom-write:p1:inst-if-unlogged
-            if logged.is_empty() {
-                // @cpt-begin:cpt-noter-algo-core-storage-custom-write:p1:inst-return-unlogged
-                return Err(internal("a write must log what it changed"));
-                // @cpt-end:cpt-noter-algo-core-storage-custom-write:p1:inst-return-unlogged
-            }
-            // @cpt-end:cpt-noter-algo-core-storage-custom-write:p1:inst-if-unlogged
-            // @cpt-begin:cpt-noter-algo-core-storage-custom-write:p1:inst-batch-id
-            if logged.len() > 1 {
-                meta.batch_id
-                    .get_or_insert_with(|| BatchId::new(format!("bat_{}", ulid::Ulid::generate())));
-            }
-            // @cpt-end:cpt-noter-algo-core-storage-custom-write:p1:inst-batch-id
-            // @cpt-begin:cpt-noter-algo-core-storage-custom-write:p1:inst-insert-changes
-            let change_ids = logged
-                .iter()
-                .map(|change| insert_change(&tx, &meta, change, proposal))
-                .collect::<Result<Vec<_>, _>>()?;
-            // @cpt-end:cpt-noter-algo-core-storage-custom-write:p1:inst-insert-changes
-            // @cpt-begin:cpt-noter-algo-core-storage-custom-write:p1:inst-commit
-            tx.commit().map_err(internal)?;
-            // @cpt-end:cpt-noter-algo-core-storage-custom-write:p1:inst-commit
-            // @cpt-begin:cpt-noter-algo-core-storage-custom-write:p1:inst-return-custom
-            Ok(Custom {
-                value,
-                change_ids,
-                batch_id: meta.batch_id,
-            })
-            // @cpt-end:cpt-noter-algo-core-storage-custom-write:p1:inst-return-custom
+        self.on_writer(move |conn| Self::commit_logged(conn, meta, proposal, f))
+    }
+
+    /// Commit a logged write from within an already-authorized writer job. The job
+    /// can coordinate in-memory effects with this write before the next job runs.
+    pub fn write_with_on_connection<T>(
+        conn: &mut Connection,
+        meta: ChangeMeta,
+        f: impl FnOnce(&Transaction<'_>) -> Result<(T, Vec<Logged>), CoreError>,
+    ) -> Result<Custom<T>, CoreError> {
+        Self::commit_logged(conn, meta, None, |tx, _| f(tx))
+    }
+
+    fn commit_logged<T>(
+        conn: &mut Connection,
+        mut meta: ChangeMeta,
+        proposal: Option<&'static str>,
+        f: impl FnOnce(&Transaction<'_>, &mut ChangeMeta) -> Result<(T, Vec<Logged>), CoreError>,
+    ) -> Result<Custom<T>, CoreError> {
+        // @cpt-begin:cpt-noter-algo-core-storage-custom-write:p1:inst-begin
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(internal)?;
+        // @cpt-end:cpt-noter-algo-core-storage-custom-write:p1:inst-begin
+        // @cpt-begin:cpt-noter-algo-core-storage-custom-write:p1:inst-run-write
+        let (value, logged) = f(&tx, &mut meta)?;
+        // @cpt-end:cpt-noter-algo-core-storage-custom-write:p1:inst-run-write
+        // @cpt-begin:cpt-noter-algo-core-storage-custom-write:p1:inst-if-unlogged
+        if logged.is_empty() {
+            // @cpt-begin:cpt-noter-algo-core-storage-custom-write:p1:inst-return-unlogged
+            return Err(internal("a write must log what it changed"));
+            // @cpt-end:cpt-noter-algo-core-storage-custom-write:p1:inst-return-unlogged
+        }
+        // @cpt-end:cpt-noter-algo-core-storage-custom-write:p1:inst-if-unlogged
+        // @cpt-begin:cpt-noter-algo-core-storage-custom-write:p1:inst-batch-id
+        if logged.len() > 1 {
+            meta.batch_id
+                .get_or_insert_with(|| BatchId::new(format!("bat_{}", ulid::Ulid::generate())));
+        }
+        // @cpt-end:cpt-noter-algo-core-storage-custom-write:p1:inst-batch-id
+        // @cpt-begin:cpt-noter-algo-core-storage-custom-write:p1:inst-insert-changes
+        let change_ids = logged
+            .iter()
+            .map(|change| insert_change(&tx, &meta, change, proposal))
+            .collect::<Result<Vec<_>, _>>()?;
+        // @cpt-end:cpt-noter-algo-core-storage-custom-write:p1:inst-insert-changes
+        // @cpt-begin:cpt-noter-algo-core-storage-custom-write:p1:inst-commit
+        tx.commit().map_err(internal)?;
+        // @cpt-end:cpt-noter-algo-core-storage-custom-write:p1:inst-commit
+        // @cpt-begin:cpt-noter-algo-core-storage-custom-write:p1:inst-return-custom
+        Ok(Custom {
+            value,
+            change_ids,
+            batch_id: meta.batch_id,
         })
+        // @cpt-end:cpt-noter-algo-core-storage-custom-write:p1:inst-return-custom
     }
 
     /// Insert capture data in one transaction without change rows (Backend Teamlead M1-D1, M1-D5:
@@ -412,7 +431,21 @@ impl Store {
         entity_type: &'static str,
         table: &'static str,
         ids: Vec<String>,
+        meta: ChangeMeta,
+    ) -> Result<Vec<(String, ChangeId)>, CoreError> {
+        self.delete_checked(entity_type, table, ids, meta, |_, _| Ok(()), |_, _| Ok(()))
+    }
+
+    pub fn delete_checked(
+        &self,
+        entity_type: &'static str,
+        table: &'static str,
+        ids: Vec<String>,
         mut meta: ChangeMeta,
+        check: impl FnOnce(&Transaction<'_>, &[String]) -> Result<(), CoreError> + Send + 'static,
+        record: impl FnOnce(&Transaction<'_>, &[(String, ChangeId)]) -> Result<(), CoreError>
+            + Send
+            + 'static,
     ) -> Result<Vec<(String, ChangeId)>, CoreError> {
         if !ident(table) {
             return Err(internal(format!("invalid delete from {table:?}")));
@@ -424,6 +457,7 @@ impl Store {
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(internal)?;
             // @cpt-end:cpt-noter-algo-core-storage-delete:p1:inst-begin
+            check(&tx, &ids)?;
             let mut deleted = Vec::new();
             // @cpt-begin:cpt-noter-algo-core-storage-delete:p1:inst-for-id
             for id in ids {
@@ -449,6 +483,7 @@ impl Store {
                 // @cpt-end:cpt-noter-algo-core-storage-delete:p1:inst-if-deleted
             }
             // @cpt-end:cpt-noter-algo-core-storage-delete:p1:inst-for-id
+            record(&tx, &deleted)?;
             // @cpt-begin:cpt-noter-algo-core-storage-delete:p1:inst-commit
             tx.commit().map_err(internal)?;
             // @cpt-end:cpt-noter-algo-core-storage-delete:p1:inst-commit

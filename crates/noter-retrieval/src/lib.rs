@@ -18,9 +18,9 @@ mod topics;
 use noter_db::Migration;
 
 pub use ask::{
-    ask_query, begin_turn, check_answer, check_start, delete_thread, evidence_id, finish_turn,
-    only_weak, prior_turns, rate_turn, sensitive, thread, threads, Checked, Ending, NewTurn, Prior,
-    ASK_HITS, NOT_FOUND_MD,
+    ask_query, begin_turn, check_answer, check_start, delete_thread, delete_thread_rows,
+    evidence_id, finish_turn, only_weak, prior_turns, rate_turn, sensitive, thread, threads,
+    Checked, Ending, NewTurn, Prior, ASK_HITS, NOT_FOUND_MD,
 };
 pub use index::{embed_query, missing, rebuild, stale, Embedder, Index, Readiness, Run, DIMS};
 pub use normalize::{estimate_tokens, normalize, terms};

@@ -11,7 +11,7 @@ use noter_db::{Insert, Logged, Mutation};
 use noter_jobs::{CaptureGuardState, Request, Trigger};
 use noter_protocol::engine::{AsrBackend, EngineCommand, EngineEvent, GlossaryEntry, StartSession};
 use noter_protocol::error::ValidationRule;
-use noter_protocol::ipc::{event_names, CommandCtx};
+use noter_protocol::ipc::{event_names, Caller, CommandCtx};
 use noter_protocol::model::*;
 use noter_protocol::*;
 use serde_json::{json, Value};
@@ -893,7 +893,11 @@ impl Core {
         // @cpt-end:cpt-noter-flow-core-capture-session-pause-mark:p1:inst-return-pause
     }
 
-    pub(crate) async fn mark_moment(&self, args: MarkMomentArgs) -> Result<MarkView, CoreError> {
+    pub(crate) async fn mark_moment(
+        &self,
+        ctx: &CommandCtx,
+        args: MarkMomentArgs,
+    ) -> Result<MarkView, CoreError> {
         let session = self.capture.lock().await;
         let state = self.capture_now();
         // Pause drops the audio, so a paused call has no moment to mark (owner, 21 Nov, issue 1042).
@@ -907,7 +911,7 @@ impl Core {
             at_ms: OffsetMs(ms(session.offset(self.deps.clock.now().0))),
             note: args.note,
         };
-        self.store().insert_batch(vec![Insert {
+        let row = Insert {
             table: "marks",
             values: vec![
                 ("id", json!(mark.id.as_str())),
@@ -915,7 +919,28 @@ impl Core {
                 ("at_ms", json!(mark.at_ms.0)),
                 ("note", json!(mark.note)),
             ],
-        }])?;
+        };
+        if matches!(ctx.caller, Caller::External { .. }) {
+            let mut meta = self.change_meta(ctx, "Marked a moment".into(), "capture_mark_moment");
+            meta.undoable = false;
+            let call_id = mark.call_id.to_string();
+            self.store().write_with(meta, move |tx| {
+                row.execute(tx)?;
+                Ok((
+                    (),
+                    vec![Logged {
+                        entity_type: "call",
+                        entity_id: call_id,
+                        field: Some("marks".into()),
+                        before: None,
+                        after: None,
+                        delta: None,
+                    }],
+                ))
+            })?;
+        } else {
+            self.store().insert_batch(vec![row])?;
+        }
         self.capture_event(CaptureEvent::Mark(mark.clone()));
         // @cpt-end:cpt-noter-flow-core-capture-session-pause-mark:p1:inst-insert-mark
         Ok(mark)

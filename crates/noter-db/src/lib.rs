@@ -21,7 +21,7 @@ mod replay;
 use std::fs::{DirBuilder, OpenOptions};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::{mpsc, Mutex, MutexGuard, OnceLock};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard, OnceLock};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -31,6 +31,7 @@ use rusqlite::{Connection, ErrorCode as SqliteCode, OpenFlags};
 pub use change::{
     apply_mutation, log_change, to_sql, ChangeMeta, Custom, Insert, Logged, Mutation, Written,
 };
+pub use external_grants::active_grant;
 pub use migrate::{Migration, MIGRATIONS};
 pub use replay::{call_tags_text, redoable, replayable, Direction, Handle, Reversed};
 pub use rusqlite;
@@ -128,6 +129,28 @@ impl From<std::io::Error> for OpenError {
 }
 
 type Job = Box<dyn FnOnce(&mut Connection) + Send>;
+
+pub type WriterCheck = Arc<dyn Fn(&Connection) -> Result<(), CoreError> + Send + Sync>;
+
+thread_local! {
+    static WRITER_CHECK: std::cell::RefCell<Option<WriterCheck>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Make writes submitted by this poll conditional on a check run on the single writer.
+pub fn with_writer_check<T>(check: WriterCheck, run: impl FnOnce() -> T) -> T {
+    struct Reset(Option<WriterCheck>);
+
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            WRITER_CHECK.with(|slot| {
+                slot.replace(self.0.take());
+            });
+        }
+    }
+
+    let _reset = Reset(WRITER_CHECK.with(|slot| slot.replace(Some(check))));
+    run()
+}
 
 /// The open database: the writer task owns the only read-write connection.
 pub struct Store {
@@ -294,11 +317,12 @@ impl Store {
     }
 
     /// Run `f` on the writer task and wait for its result.
-    fn on_writer<T: Send + 'static>(
+    pub fn on_writer<T: Send + 'static>(
         &self,
         f: impl FnOnce(&mut Connection) -> Result<T, CoreError> + Send + 'static,
     ) -> Result<T, CoreError> {
         let (reply, result) = mpsc::sync_channel(1);
+        let check = WRITER_CHECK.with(|slot| slot.borrow().clone());
         {
             let queue = lock(&self.queue);
             let queue = queue
@@ -306,7 +330,10 @@ impl Store {
                 .ok_or_else(|| internal("the store is not open"))?;
             queue
                 .send(Box::new(move |conn| {
-                    let _ = reply.send(f(conn));
+                    let result = check
+                        .map_or(Ok(()), |check| check(conn))
+                        .and_then(|()| f(conn));
+                    let _ = reply.send(result);
                 }))
                 .map_err(|_| internal("the writer task stopped"))?;
         }

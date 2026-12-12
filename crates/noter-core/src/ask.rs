@@ -8,11 +8,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use noter_db::ChangeMeta;
+use noter_db::rusqlite::params;
+use noter_db::{ChangeMeta, Logged, Store};
 use noter_llm::{
     Cancel, Failure, Packet, PacketContext, PacketItem, RunRequest, Skill, SourceClass, TaskKind,
 };
-use noter_protocol::ipc::{CommandCtx, Sink};
+use noter_protocol::ipc::{Caller, CommandCtx, Sink};
 use noter_protocol::model::settings::AuditWhat;
 use noter_protocol::model::*;
 use noter_protocol::skills::AskAnswerOutput;
@@ -91,11 +92,20 @@ struct Active {
     partial: String,
     /// The citations streamed so far, kept with it.
     citations: Vec<Citation>,
+    /// Installed before any answer text is streamed.
+    evidence: Option<Box<AskEvidence>>,
+}
+
+struct AskEvidence {
+    scope: AskScope,
+    citations: Vec<Citation>,
+    hits: Vec<Provenance>,
+    prior: Vec<AskTurnId>,
 }
 
 /// The running turns, by turn id.
 #[derive(Default)]
-pub(crate) struct Turns(Mutex<HashMap<String, Active>>, AtomicU64);
+pub(crate) struct Turns(Arc<Mutex<HashMap<String, Active>>>, AtomicU64);
 
 /// Why a worker ended without an answer.
 enum Ended {
@@ -191,6 +201,7 @@ impl Core {
             cancel: cancel.clone(),
             partial: String::new(),
             citations: Vec::new(),
+            evidence: None,
         };
         lock(&self.ask.0).insert(turn.as_str().to_owned(), active);
         let hub = self.ask_hub();
@@ -270,11 +281,13 @@ impl Core {
             mode: effective,
         };
         self.emit(&job.turn, started)?;
+        let mut prior = Vec::new();
         let (out, run) = if hits.is_empty() {
             // Nothing permitted to cite: no model run, never an answer from model knowledge.
             (None, None)
         } else {
-            let (packet, calls) = self.ask_packet(job, &hits)?;
+            let (packet, calls, earlier) = self.ask_packet(job, &hits)?;
+            prior = earlier;
             let rx = self.run_privacy(calls)?;
             let mut req =
                 RunRequest::new(Skill::AskAnswer, SKILL_VERSION, packet, TaskKind::Ask, rx);
@@ -348,6 +361,15 @@ impl Core {
         // @cpt-end:cpt-noter-flow-core-retrieval-ask-answer:p1:inst-ask-validate-answer
         // @cpt-begin:cpt-noter-flow-core-retrieval-ask-answer:p1:inst-ask-finish
         // Until everything is delivered Stop wins and keeps what arrived; then the answer does.
+        lock(&self.ask.0)
+            .get_mut(job.turn.as_str())
+            .ok_or(Ended::Cancelled)?
+            .evidence = Some(Box::new(AskEvidence {
+            scope: job.scope.clone(),
+            citations: answer.citations.clone(),
+            hits: hits.iter().map(|hit| hit.provenance.clone()).collect(),
+            prior,
+        }));
         for line in answer.answer_md.split_inclusive('\n') {
             self.emit(&job.turn, AskEvent::Delta { text: line.into() })?;
             self.ask_pace().await;
@@ -410,7 +432,11 @@ impl Core {
 
     /// The evidence, the thread's earlier turns and the question. Sensitive evidence and turns
     /// are marked so: the gate never lets them reach a cloud runtime.
-    fn ask_packet(&self, job: &Job, hits: &[Hit]) -> Result<(Packet, Vec<CallId>), CoreError> {
+    fn ask_packet(
+        &self,
+        job: &Job,
+        hits: &[Hit],
+    ) -> Result<(Packet, Vec<CallId>, Vec<AskTurnId>), CoreError> {
         let class = |sensitive: bool| {
             if sensitive {
                 SourceClass::Sensitive
@@ -450,7 +476,9 @@ impl Core {
         // shortcut: the last 5 turns only, so a long thread stays within the deadline and the
         // model's context; a summary of older turns is for when threads grow long.
         let recent = prior.len().saturating_sub(PRIOR_TURNS);
+        let mut prior_ids = Vec::new();
         for p in prior.into_iter().skip(recent) {
+            prior_ids.push(p.turn_id.clone());
             if !p.sensitive {
                 calls.extend(p.calls);
             }
@@ -478,6 +506,7 @@ impl Core {
                 context: PacketContext::default(),
             },
             calls,
+            prior_ids,
         ))
     }
 
@@ -588,7 +617,10 @@ impl Core {
 
     /// Publishes the result after a claimed final write, then closes its channel.
     fn finish_claimed(&self, turn: &AskTurnId, terminal: impl Into<Option<AskEvent>>) {
-        lock(&self.ask.0).remove(turn.as_str());
+        let mut turns = lock(&self.ask.0);
+        if turns.remove(turn.as_str()).is_none() {
+            return;
+        }
         let hub = self.ask_hub();
         if let Some(event) = terminal.into() {
             hub.publish(turn.as_str(), AskMsg { seq: Seq(0), event });
@@ -598,11 +630,14 @@ impl Core {
 
     // @cpt-flow:cpt-noter-flow-core-retrieval-ask-threads:p1
     /// `ask_stop`: the turn and its runtime are cancelled, its partial answer kept as stopped.
-    pub(crate) fn stop_ask(&self, args: AskTurnArgs) -> Result<Ack, CoreError> {
+    pub(crate) fn stop_ask(&self, ctx: &CommandCtx, args: AskTurnArgs) -> Result<Ack, CoreError> {
         // @cpt-begin:cpt-noter-flow-core-retrieval-ask-threads:p1:inst-thread-stop
         let stopped = AskEvent::Failed {
             error: CoreError::new(ErrorCode::AnswerStopped, "the answer was stopped"),
         };
+        if matches!(ctx.caller, Caller::External { .. }) {
+            return self.stop_external_ask(ctx, args.turn_id, stopped);
+        }
         let active = match self.settle_stop(&args.turn_id, stopped) {
             StopOutcome::Done => return Ok(Ack {}),
             StopOutcome::Stopped(active) => active,
@@ -619,7 +654,7 @@ impl Core {
                 return if known > 0 {
                     Ok(Ack {})
                 } else {
-                    Err(CoreError::new(ErrorCode::NotFound, "no such Ask turn"))
+                    Err(no_such_ask_turn())
                 };
             }
         };
@@ -644,7 +679,10 @@ impl Core {
         let now = self.deps.clock.now();
         let kept = noter_retrieval::finish_turn(
             self.store(),
-            ask_meta(),
+            ChangeMeta {
+                actor: self.change_meta(ctx, String::new(), "ask_stop").actor,
+                ..ask_meta()
+            },
             &active.thread,
             &partial,
             None,
@@ -657,6 +695,70 @@ impl Core {
             Err(e) => Err(e),
         }
         // @cpt-end:cpt-noter-flow-core-retrieval-ask-threads:p1:inst-thread-stop
+    }
+
+    fn stop_external_ask(
+        &self,
+        ctx: &CommandCtx,
+        turn: AskTurnId,
+        terminal: AskEvent,
+    ) -> Result<Ack, CoreError> {
+        let turns = self.ask.0.clone();
+        let hub = self.ask_hub();
+        let runtime = serde_json::to_value(self.ask_route().runtime).map_err(internal)?;
+        let now = self.deps.clock.now();
+        let mut meta = self.change_meta(ctx, "Ask stopped".into(), "ask_stop");
+        meta.undoable = false;
+
+        // The socket's writer check runs before this job. Persist under the
+        // active-turn lock so final-answer settlement cannot race the stop.
+        self.store().on_writer(move |conn| {
+            let mut turns = lock(&turns);
+            let id = turn.as_str();
+            let Some(active) = turns.get(id) else {
+                let known = conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM ask_turns WHERE id = ?1)",
+                    [id],
+                    |row| row.get::<_, bool>(0),
+                ).map_err(internal)?;
+                return if known { Ok(Ack {}) } else { Err(no_such_ask_turn()) };
+            };
+            if active.state == TurnState::Done {
+                return Ok(Ack {});
+            }
+            let citations = serde_json::to_string(&active.citations).map_err(internal)?;
+            Store::write_with_on_connection(conn, meta, |tx| {
+                verify_active_evidence(tx, active)?;
+                let written = tx.execute(
+                    "UPDATE ask_turns SET answer_md = ?2, citations = ?3, found = NULL, runtime = ?4,
+                         llm_run_id = NULL, sensitive_skipped = 0, keyword_only = 0, only_weak = 0,
+                         meta = NULL
+                     WHERE id = ?1 AND thread_id = ?5",
+                    params![id, active.partial, citations, runtime.as_str(), active.thread.as_str()],
+                ).map_err(internal)?;
+                if written == 0 {
+                    return Err(no_such_ask_turn());
+                }
+                tx.execute(
+                    "UPDATE ask_threads SET updated_at = ?2 WHERE id = ?1",
+                    params![active.thread.as_str(), now.0],
+                ).map_err(internal)?;
+                Ok(((), vec![Logged {
+                    entity_type: "ask_turn",
+                    entity_id: id.to_owned(),
+                    field: Some("stopped".into()),
+                    before: None,
+                    after: None,
+                    delta: None,
+                }]))
+            })?;
+            active.cancel.cancel();
+            turns.remove(id);
+            drop(turns);
+            hub.publish(id, AskMsg { seq: Seq(0), event: terminal });
+            hub.close(id);
+            Ok(Ack {})
+        })
     }
 
     /// `ask_threads_list`.
@@ -672,8 +774,7 @@ impl Core {
             .read(|c| Ok(noter_retrieval::thread(c, &args.thread_id)))?
     }
 
-    /// `ask_thread_delete`: its running turns are cancelled first, then the thread and its turns
-    /// go together; a late answer finds nothing to write.
+    /// `ask_thread_delete`: remove the thread and its turns and settle their live work.
     pub(crate) fn delete_ask_thread(
         &self,
         ctx: &CommandCtx,
@@ -681,6 +782,43 @@ impl Core {
     ) -> Result<Ack, CoreError> {
         self.ready()?;
         // @cpt-begin:cpt-noter-flow-core-retrieval-ask-threads:p1:inst-thread-delete
+        let mut meta = self.change_meta(ctx, "Deleted an Ask thread".into(), "ask_thread_delete");
+        meta.undoable = false;
+        if matches!(ctx.caller, Caller::External { .. }) {
+            let turns = self.ask.0.clone();
+            let hub = self.ask_hub();
+            let thread = args.thread_id;
+            return self.store().on_writer(move |conn| {
+                let mut turns = lock(&turns);
+                Store::write_with_on_connection(conn, meta, |tx| {
+                    for active in turns.values().filter(|active| active.thread == thread) {
+                        verify_active_evidence(tx, active)?;
+                    }
+                    noter_retrieval::delete_thread_rows(tx, &thread)
+                })?;
+                turns.retain(|id, active| {
+                    if active.thread != thread {
+                        return true;
+                    }
+                    active.cancel.cancel();
+                    hub.publish(
+                        id,
+                        AskMsg {
+                            seq: Seq(0),
+                            event: AskEvent::Failed {
+                                error: CoreError::new(
+                                    ErrorCode::Cancelled,
+                                    "the thread was deleted",
+                                ),
+                            },
+                        },
+                    );
+                    hub.close(id);
+                    false
+                });
+                Ok(Ack {})
+            });
+        }
         let running: Vec<String> = lock(&self.ask.0)
             .iter()
             .filter(|(_, a)| a.thread == args.thread_id && a.state != TurnState::Done)
@@ -692,8 +830,6 @@ impl Core {
             };
             self.settle(&AskTurnId::new(turn), TurnState::Cancelled, cancelled);
         }
-        let mut meta = self.change_meta(ctx, "Deleted an Ask thread".into(), "ask_thread_delete");
-        meta.undoable = false;
         if !noter_retrieval::delete_thread(self.store(), meta, &args.thread_id)? {
             return Err(CoreError::new(ErrorCode::NotFound, "no such Ask thread"));
         }
@@ -709,6 +845,22 @@ impl Core {
             active.cancel.cancel();
         }
     }
+}
+
+fn verify_active_evidence(
+    conn: &noter_db::rusqlite::Connection,
+    active: &Active,
+) -> Result<(), CoreError> {
+    let evidence = active.evidence.as_deref().ok_or_else(|| {
+        CoreError::new(ErrorCode::PermissionDenied, "live Ask evidence unavailable")
+    })?;
+    crate::mcp::external_policy::verify_ask_evidence(
+        conn,
+        &evidence.scope,
+        &evidence.citations,
+        &evidence.hits,
+        &evidence.prior,
+    )
 }
 
 fn new_id() -> String {
@@ -733,6 +885,10 @@ fn segment_speaker(
         Some(person) => crate::people::chip_of(c, &person),
         None => Ok(None),
     }
+}
+
+fn no_such_ask_turn() -> CoreError {
+    CoreError::new(ErrorCode::NotFound, "no such Ask turn")
 }
 
 /// A turn ended by the user (stopped), or answered without a model run.
@@ -766,5 +922,43 @@ fn failure(f: Failure) -> CoreError {
     match f {
         Failure::Unavailable(e) | Failure::Storage(e) => e,
         _ => CoreError::new(code, "the answer could not be written"),
+    }
+}
+
+#[cfg(test)]
+impl Core {
+    pub(crate) fn seed_ask_evidence_for_test(
+        &self,
+        turn: &str,
+        citations: Vec<Citation>,
+        hits: Vec<Provenance>,
+    ) {
+        lock(&self.ask.0).get_mut(turn).unwrap().evidence = Some(Box::new(AskEvidence {
+            scope: AskScope::default(),
+            citations,
+            hits,
+            prior: vec![],
+        }));
+    }
+
+    pub(crate) fn seed_running_ask_for_test(&self, turn: &str, thread: &str) -> Cancel {
+        let cancel = Cancel::default();
+        lock(&self.ask.0).insert(
+            turn.to_owned(),
+            Active {
+                thread: AskThreadId::new(thread),
+                state: TurnState::Answering,
+                cancel: cancel.clone(),
+                partial: "A partial answer".into(),
+                citations: vec![],
+                evidence: Some(Box::new(AskEvidence {
+                    scope: AskScope::default(),
+                    citations: vec![],
+                    hits: vec![],
+                    prior: vec![],
+                })),
+            },
+        );
+        cancel
     }
 }

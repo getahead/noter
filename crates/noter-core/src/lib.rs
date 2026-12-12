@@ -323,7 +323,9 @@ pub struct Core {
     /// Post-call sections being written, or failed, that have no committed row yet.
     postcall: postcall::Sections,
     /// Handoff prompts being written, and each item's wanted target.
-    handoffs: noter_handoff::Generations,
+    handoffs: Arc<noter_handoff::Generations>,
+    /// Orders handoff settlement before it enters the database writer.
+    handoff_settlement: Mutex<()>,
     /// Knowledge sources: folder watchers and their sync runs.
     sources: knowledge::Sources,
     /// The noter-mcp runs and the socket they reach the core on.
@@ -497,6 +499,12 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 23,
         name: "evidence",
         sql: include_str!("../migrations/0023_evidence.sql"),
+    },
+    Migration {
+        owner: "noter-core",
+        version: 24,
+        name: "segment revisions for external views",
+        sql: include_str!("../migrations/0024_external_segment_revision.sql"),
     },
 ];
 
@@ -724,7 +732,8 @@ impl Core {
             playback: playback::Playback::new(),
             transcript: transcript::Transcript::new(),
             postcall: postcall::Sections::default(),
-            handoffs: noter_handoff::Generations::default(),
+            handoffs: Arc::default(),
+            handoff_settlement: Mutex::new(()),
             sources: knowledge::Sources::default(),
             mcp,
             index: noter_retrieval::Index::default(),
@@ -959,8 +968,22 @@ impl Core {
             Caller::Native { surface } => Some(surface),
             Caller::Window { .. } | Caller::External { .. } => None,
         };
+        let actor = match &ctx.caller {
+            Caller::External { grant_id } => Actor::External {
+                grant_id: grant_id.clone(),
+                // Socket dispatch verified and loaded this identity before entering the service.
+                // History resolves the durable label from the grant even after revocation.
+                client_label: self
+                    .store()
+                    .active_external_grant(grant_id)
+                    .ok()
+                    .flatten()
+                    .map_or_else(String::new, |grant| grant.client_label),
+            },
+            _ => Actor::You,
+        };
         ChangeMeta {
-            actor: Actor::You,
+            actor,
             summary,
             reason: reason.into(),
             evidence_ids: vec![],

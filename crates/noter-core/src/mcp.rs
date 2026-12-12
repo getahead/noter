@@ -20,6 +20,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 mod external;
+pub(crate) mod external_policy;
+mod external_views;
 #[path = "mcp_tools.rs"]
 mod tools;
 
@@ -213,6 +215,19 @@ fn new_token() -> Result<String, CoreError> {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(internal)?;
     Ok(noter_db::hex(&bytes))
+}
+
+trait ReleaseTarget<'a, Payload> {
+    type Output;
+    fn release(self, core: &'a Core, payload: Payload) -> Self::Output;
+}
+
+impl ReleaseTarget<'_, Value> for &Trusted {
+    type Output = Result<Value, Rpc>;
+
+    fn release(self, core: &Core, payload: Value) -> Self::Output {
+        core.release_run(self, payload)
+    }
 }
 
 impl Core {
@@ -550,8 +565,15 @@ impl Core {
         // @cpt-end:cpt-noter-flow-core-mcp-read:p1:inst-read-gate
     }
 
+    fn release<'a, Target, Payload>(&'a self, target: Target, payload: Payload) -> Target::Output
+    where
+        Target: ReleaseTarget<'a, Payload>,
+    {
+        target.release(self, payload)
+    }
+
     // @cpt-algo:cpt-noter-algo-core-mcp-release-result:p1
-    fn release(&self, t: &Trusted, value: Value) -> Result<Value, Rpc> {
+    fn release_run(&self, t: &Trusted, value: Value) -> Result<Value, Rpc> {
         // @cpt-begin:cpt-noter-algo-core-mcp-release-result:p1:inst-release-secrets
         // No tool assembles these, and none may: a field that names one is a bug, not a result.
         if holds_secret(&value) {
@@ -568,9 +590,11 @@ impl Core {
         if !self.mcp_live(&t.run_id) || self.names_sensitive_call(&value) {
             return Err(FORBIDDEN);
         }
-        let released =
-            self.llm
-                .release_tool_result(&LlmRunId::new(&t.run_id), &people_in(&value), value);
+        let released = self.llm.release_tool_result(
+            &LlmRunId::new(&t.run_id),
+            &people_in(&value, false),
+            value,
+        );
         released.map_err(|failure| match failure {
             // Privacy no longer allows the run: forbidden. No result gate for the run (not
             // started through the router) or no audit row: nothing is released.
@@ -1377,35 +1401,45 @@ fn call_ids(value: &Value, out: &mut Vec<String>) {
     }
 }
 
-/// The people's names a result holds (`display_name`, `owner`, `speaker`), for the gate to give
-/// the run's pseudonyms; "You", "Guest" and numbered speakers are not names.
-fn people_in(value: &Value) -> Vec<String> {
-    fn walk(value: &Value, out: &mut Vec<String>) {
+/// The names a result holds, for the gate to assign pseudonyms.
+fn people_in(value: &Value, include_invitees: bool) -> Vec<String> {
+    fn remember(name: &str, out: &mut Vec<String>) {
+        let numbered = name
+            .strip_prefix("Speaker ")
+            .is_some_and(|n| n.parse::<u32>().is_ok());
+        if !numbered
+            && !crate::speakers::is_generic_speaker_name(name)
+            && !out.iter().any(|known| known == name)
+        {
+            out.push(name.to_owned());
+        }
+    }
+
+    fn walk(value: &Value, include_invitees: bool, out: &mut Vec<String>) {
         match value {
             Value::Object(map) => {
-                for (k, v) in map {
-                    match (k.as_str(), v) {
-                        ("display_name" | "owner" | "speaker", Value::String(n)) => {
-                            let numbered = n
-                                .strip_prefix("Speaker ")
-                                .is_some_and(|d| d.parse::<u32>().is_ok());
-                            if !numbered
-                                && !crate::speakers::is_generic_speaker_name(n)
-                                && !out.contains(n)
-                            {
-                                out.push(n.clone());
+                for (key, entry) in map {
+                    match (key.as_str(), entry) {
+                        ("display_name" | "owner" | "speaker", Value::String(name)) => {
+                            remember(name, out);
+                        }
+                        ("invited_guests", Value::Array(names)) if include_invitees => {
+                            for name in names.iter().filter_map(Value::as_str) {
+                                remember(name, out);
                             }
                         }
-                        _ => walk(v, out),
+                        _ => walk(entry, include_invitees, out),
                     }
                 }
             }
-            Value::Array(items) => items.iter().for_each(|v| walk(v, out)),
+            Value::Array(entries) => entries
+                .iter()
+                .for_each(|entry| walk(entry, include_invitees, out)),
             _ => {}
         }
     }
     let mut out = vec![];
-    walk(value, &mut out);
+    walk(value, include_invitees, &mut out);
     out
 }
 
@@ -1429,7 +1463,8 @@ fn respond(id: u64, result: Result<Value, Rpc>) -> CoreSocketResponse {
 }
 
 async fn connection(core: Weak<Core>, stream: UnixStream) {
-    let (read, mut write) = stream.into_split();
+    let (read, write) = stream.into_split();
+    let mut write = Arc::new(write);
     let mut read = BufReader::new(read);
     let mut bound: Option<Trusted> = None;
     let mut external_bound: Option<external::ExternalSession> = None;
@@ -1453,6 +1488,7 @@ async fn connection(core: Weak<Core>, stream: UnixStream) {
             () = ended => return,
             n = got => if !matches!(n, Ok(n) if n > 0 && n as u64 <= MAX_FRAME) { return },
         }
+        let received = tokio::time::Instant::now();
         let Some(core) = core.upgrade() else { return };
         let route = external::SocketRoute::parse(&line);
         let external_method = route.as_ref().is_some_and(external::SocketRoute::external);
@@ -1474,7 +1510,14 @@ async fn connection(core: Weak<Core>, stream: UnixStream) {
             } else if mixed {
                 respond(id, Err(external::AUTH_FAILED))
             } else {
-                core.answer_external(&line, id, &mut external_bound).await
+                match core
+                    .answer_external(&line, id, &mut external_bound, write.clone(), received)
+                    .await
+                {
+                    external::Delivery::Reply(reply) => reply,
+                    external::Delivery::Sent => continue,
+                    external::Delivery::Close => return,
+                }
             }
         } else {
             core.answer(&line, &mut bound).await
@@ -1483,13 +1526,31 @@ async fn connection(core: Weak<Core>, stream: UnixStream) {
         bytes.push(b'\n');
         let written = if let Some(session) = external_bound.as_mut() {
             // @cpt-begin:cpt-noter-flow-core-external-mcp-revoke:p1:inst-revoke-refuse
+            let deadline = received + external::RESPONSE_BUDGET;
+            if tokio::time::Instant::now() > deadline {
+                // A queued release can still hold this socket Arc. It can no longer hand
+                // off payload bytes, and the deadline error is small enough to try once.
+                let _ = write.try_write(&bytes);
+                return;
+            }
+            let Some(write) = Arc::get_mut(&mut write) else {
+                return;
+            };
             tokio::select! {
                 biased;
                 _ = session.revoked.changed() => return,
-                result = write.write_all(&bytes) => result,
+                result = tokio::time::timeout_at(external::deadline_timer(deadline), write.write_all(&bytes)) => {
+                    match result {
+                        Ok(result) => result,
+                        Err(_) => return,
+                    }
+                },
             }
             // @cpt-end:cpt-noter-flow-core-external-mcp-revoke:p1:inst-revoke-refuse
         } else {
+            let Some(write) = Arc::get_mut(&mut write) else {
+                return;
+            };
             write.write_all(&bytes).await
         };
         if written.is_err() {

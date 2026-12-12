@@ -1753,87 +1753,103 @@ impl Core {
         let _files = lock(&self.agent_skill_files);
         let row = self.agent_row(&agent_id)?;
         let file = self.skill_file(&row)?;
-        settle_skill_file(&file, row.skill_rev)?;
         // @cpt-begin:cpt-noter-algo-core-agents-skill-write:p1:inst-file-rev
         if rev.is_some_and(|r| r.0 != row.skill_rev) {
             return Err(conflict(row.skill_rev));
         }
         // @cpt-end:cpt-noter-algo-core-agents-skill-write:p1:inst-file-rev
-        // @cpt-begin:cpt-noter-algo-core-agents-skill-write:p1:inst-file-stage
-        let staged = file.with_extension("md.tmp");
-        file.parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| stage_file(&staged, body.as_bytes()))
-            .map_err(internal)?;
-        // @cpt-end:cpt-noter-algo-core-agents-skill-write:p1:inst-file-stage
         let summary = summary.unwrap_or_else(|| format!("Edited the {} skill", row.name));
         let meta = self.change_meta(ctx, summary, "agent_skill_save");
-        let (id, after, from, to) = (row.id.clone(), body.clone(), staged.clone(), file.clone());
+        let (id, after) = (row.id.clone(), body.clone());
         let now = self.deps.clock.now().0;
         // @cpt-begin:cpt-noter-algo-core-agents-skill-write:p1:inst-file-commit
-        let committed = self.store().write_with(meta, move |tx| {
-            let current: Option<(u32, String)> = tx
-                .query_row(
-                    "SELECT skill_rev, skill_md FROM agents WHERE id = ?1",
-                    [&id],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
+        let (committed, recovery_error, cleanup_failed) = self.store().on_writer(move |conn| {
+            let staged = file.with_extension("md.tmp");
+            let journal_stage = file.with_extension("md.pending.tmp");
+            let mut staged_files = Vec::new();
+            let mut stage = |path, bytes: &[u8]| {
+                let mut file = std::fs::File::create(path)?;
+                staged_files.push(path);
+                file.write_all(bytes)?;
+                file.sync_all()
+            };
+            let mut journal_for = None;
+            let committed = noter_db::Store::write_with_on_connection(conn, meta, |tx| {
+                let current: Option<(u32, String)> = tx
+                    .query_row(
+                        "SELECT skill_rev, skill_md FROM agents WHERE id = ?1",
+                        [&id],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .optional()
+                    .map_err(internal)?;
+                let (current, before) = current.ok_or_else(not_found)?;
+                if rev.is_some_and(|r| r.0 != current) {
+                    return Err(conflict(current));
+                }
+                // @cpt-begin:cpt-noter-algo-core-agents-skill-write:p1:inst-file-stage
+                settle_skill_file(&file, current)?;
+                file.parent()
+                    .map_or(Ok(()), std::fs::create_dir_all)
+                    .and_then(|()| stage(&staged, after.as_bytes()))
+                    .map_err(internal)?;
+                // @cpt-end:cpt-noter-algo-core-agents-skill-write:p1:inst-file-stage
+                tx.execute(
+                    "UPDATE agents SET skill_md = ?2, skill_rev = skill_rev + 1 WHERE id = ?1",
+                    [&id, &after],
                 )
-                .optional()
                 .map_err(internal)?;
-            let (current, before) = current.ok_or_else(not_found)?;
-            if rev.is_some_and(|r| r.0 != current) {
-                return Err(conflict(current));
+                put_version(tx, &id, current + 1, kind, &after, now)?;
+                let previous = optional_file(&file).map_err(internal)?;
+                let pending = PendingSkill {
+                    rev: current,
+                    previous,
+                };
+                let journal = serde_json::to_vec(&pending).map_err(internal)?;
+                stage(&journal_stage, &journal).map_err(internal)?;
+                std::fs::rename(&journal_stage, file.with_extension("md.pending"))
+                    .map_err(internal)?;
+                // On restart the database revision says whether the replacement committed.
+                journal_for = Some(current);
+                std::fs::rename(&staged, &file).map_err(internal)?;
+                let logged = Logged {
+                    entity_type: "agent",
+                    entity_id: id,
+                    field: None,
+                    before: None,
+                    after: None,
+                    delta: Some(json!({
+                        "skill_md": [before, after],
+                        "skill_rev": [current, current + 1],
+                    })),
+                };
+                Ok((current + 1, vec![logged]))
+            });
+            // @cpt-end:cpt-noter-algo-core-agents-skill-write:p1:inst-file-commit
+            // @cpt-begin:cpt-noter-algo-core-agents-skill-write:p1:inst-file-failure
+            let recovery_error = journal_for.and_then(|previous| {
+                let rev = committed.as_ref().map_or(previous, |saved| saved.value);
+                settle_skill_file(&file, rev).err()
+            });
+            let mut cleanup_failed = false;
+            if committed.is_err() {
+                for path in staged_files {
+                    if let Err(e) = std::fs::remove_file(path) {
+                        cleanup_failed |= e.kind() != ErrorKind::NotFound;
+                    }
+                }
             }
-            tx.execute(
-                "UPDATE agents SET skill_md = ?2, skill_rev = skill_rev + 1 WHERE id = ?1",
-                [&id, &after],
-            )
-            .map_err(internal)?;
-            put_version(tx, &id, current + 1, kind, &after, now)?;
-            let previous = optional_file(&to).map_err(internal)?;
-            let pending = PendingSkill {
-                rev: current,
-                previous,
-            };
-            let journal = serde_json::to_vec(&pending).map_err(internal)?;
-            let journal_stage = to.with_extension("md.pending.tmp");
-            stage_file(&journal_stage, &journal).map_err(internal)?;
-            std::fs::rename(&journal_stage, to.with_extension("md.pending")).map_err(internal)?;
-            // On restart the database revision says whether the replacement committed.
-            std::fs::rename(&from, &to).map_err(internal)?;
-            let logged = Logged {
-                entity_type: "agent",
-                entity_id: id,
-                field: None,
-                before: None,
-                after: None,
-                delta: Some(json!({
-                    "skill_md": [before, after],
-                    "skill_rev": [current, current + 1],
-                })),
-            };
-            Ok((current + 1, vec![logged]))
-        });
-        // @cpt-end:cpt-noter-algo-core-agents-skill-write:p1:inst-file-commit
-        // @cpt-begin:cpt-noter-algo-core-agents-skill-write:p1:inst-file-failure
-        let rev = committed
-            .as_ref()
-            .map_or(row.skill_rev, |saved| saved.value);
-        if let Err(e) = settle_skill_file(&file, rev) {
+            Ok((committed, recovery_error, cleanup_failed))
+        })?;
+        if let Some(e) = recovery_error {
             self.log(crate::object(json!({
                 "level": "warn", "module": "agents", "step": "recover_skill", "code": e.code
             })));
         }
-        if committed.is_err() {
-            for path in [staged, file.with_extension("md.pending.tmp")] {
-                if let Err(e) = std::fs::remove_file(path) {
-                    if e.kind() != ErrorKind::NotFound {
-                        self.log(crate::object(json!({
-                            "level": "warn", "module": "agents", "step": "clean_skill_stage"
-                        })));
-                    }
-                }
-            }
+        if cleanup_failed {
+            self.log(crate::object(json!({
+                "level": "warn", "module": "agents", "step": "clean_skill_stage"
+            })));
         }
         let committed = committed?;
         // @cpt-end:cpt-noter-algo-core-agents-skill-write:p1:inst-file-failure

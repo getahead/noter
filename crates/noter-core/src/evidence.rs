@@ -22,7 +22,7 @@ pub(crate) fn span_ref(line: &Utterance) -> String {
     format!("{}@{}-{}", line.call_id, line.t0_ms.0, line.t1_ms.0)
 }
 
-fn span_of(reference: &str) -> Option<TimeSpan> {
+pub(crate) fn span_of(reference: &str) -> Option<TimeSpan> {
     let (call, range) = reference.split_once('@')?;
     let (t0, t1) = range.split_once('-')?;
     Some(TimeSpan {

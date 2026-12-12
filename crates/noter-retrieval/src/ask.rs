@@ -234,29 +234,37 @@ pub fn finish_turn(
 // @cpt-begin:cpt-noter-flow-core-retrieval-ask-threads:p1:inst-thread-delete
 /// Deletes a thread and its turns together, one tombstone each; `false` when it was not stored.
 pub fn delete_thread(store: &Store, meta: ChangeMeta, id: &AskThreadId) -> Result<bool, CoreError> {
-    let id = id.as_str().to_owned();
-    let deleted = store.write_with(meta, move |tx| {
-        let turns: Vec<String> = tx
-            .prepare("SELECT id FROM ask_turns WHERE thread_id = ?1")
-            .and_then(|mut st| st.query_map([&id], |r| r.get(0))?.collect())
-            .map_err(internal)?;
-        tx.execute("DELETE FROM ask_turns WHERE thread_id = ?1", [&id])
-            .map_err(internal)?;
-        let n = tx
-            .execute("DELETE FROM ask_threads WHERE id = ?1", [&id])
-            .map_err(internal)?;
-        if n == 0 {
-            return Err(not_found("Ask thread"));
-        }
-        let mut rows = vec![logged("ask_thread", &id, "deleted")];
-        rows.extend(turns.iter().map(|t| logged("ask_turn", t, "deleted")));
-        Ok(((), rows))
-    });
+    let id = id.clone();
+    let deleted = store.write_with(meta, move |tx| delete_thread_rows(tx, &id));
+
     match deleted {
         Ok(_) => Ok(true),
         Err(e) if e.code == ErrorCode::NotFound => Ok(false),
         Err(e) => Err(e),
     }
+}
+
+/// Delete the thread inside the caller's logged writer transaction.
+pub fn delete_thread_rows(
+    tx: &noter_db::rusqlite::Transaction<'_>,
+    id: &AskThreadId,
+) -> Result<((), Vec<Logged>), CoreError> {
+    let id = id.as_str();
+    let turns: Vec<String> = tx
+        .prepare("SELECT id FROM ask_turns WHERE thread_id = ?1")
+        .and_then(|mut st| st.query_map([id], |r| r.get(0))?.collect())
+        .map_err(internal)?;
+    tx.execute("DELETE FROM ask_turns WHERE thread_id = ?1", [id])
+        .map_err(internal)?;
+    let n = tx
+        .execute("DELETE FROM ask_threads WHERE id = ?1", [id])
+        .map_err(internal)?;
+    if n == 0 {
+        return Err(not_found("Ask thread"));
+    }
+    let mut rows = vec![logged("ask_thread", id, "deleted")];
+    rows.extend(turns.iter().map(|t| logged("ask_turn", t, "deleted")));
+    Ok(((), rows))
 }
 // @cpt-end:cpt-noter-flow-core-retrieval-ask-threads:p1:inst-thread-delete
 

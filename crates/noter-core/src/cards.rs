@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use noter_db::rusqlite::{params, Connection, OptionalExtension, Row};
-use noter_db::Logged;
+use noter_db::{Logged, Mutation};
 use noter_protocol::error::{invalid, ValidationRule};
 use noter_protocol::ipc::{CommandCtx, Sink};
 use noter_protocol::model::*;
@@ -1456,25 +1456,43 @@ impl Core {
 
     pub(crate) fn dismiss_card(
         &self,
-        _ctx: &CommandCtx,
+        ctx: &CommandCtx,
         args: CardArgs,
     ) -> Result<CardMutation, CoreError> {
         self.copilot_on()?;
         let mut stacks = self.stacks();
         let (stack, card) = self.visible_target(&mut stacks, &args.card_id)?;
         let call_id = card.view.call_id.clone();
-        let result = self.dismiss_locked(stack, card.view);
+        let result = self.dismiss_locked(ctx, stack, card.view);
         self.finish_cards(&call_id, stacks);
         result
     }
 
     // @cpt-begin:cpt-noter-flow-core-copilot-card-actions:p1:inst-action-dismiss
     // @cpt-begin:cpt-noter-state-core-copilot-card:p1:inst-st-dismiss
-    fn dismiss_locked(&self, stack: &mut Stack, view: CardView) -> Result<CardMutation, CoreError> {
-        self.update_card(
-            "UPDATE cards SET state = 'dismissed', outcome = 'dismissed' WHERE id = ?1",
-            vec![json!(view.id.as_str())],
-        )?;
+    fn dismiss_locked(
+        &self,
+        ctx: &CommandCtx,
+        stack: &mut Stack,
+        view: CardView,
+    ) -> Result<CardMutation, CoreError> {
+        if matches!(ctx.caller, noter_protocol::ipc::Caller::External { .. }) {
+            self.external_card_change(
+                ctx,
+                &view,
+                "card_dismiss",
+                "Dismissed a card",
+                vec![
+                    ("state", json!("dismissed")),
+                    ("outcome", json!("dismissed")),
+                ],
+            )?;
+        } else {
+            self.update_card(
+                "UPDATE cards SET state = 'dismissed', outcome = 'dismissed' WHERE id = ?1",
+                vec![json!(view.id.as_str())],
+            )?;
+        }
         stack.free(&view.id);
         stack.last = Some((view.id.clone(), Undoable::Dismiss, self.deps.clock.now().0));
         self.send_card(
@@ -1526,7 +1544,10 @@ impl Core {
         // @cpt-end:cpt-noter-flow-core-copilot-card-actions:p1:inst-action-resolve-key
         let card = self.stored_card(&id)?;
         let (mutation, outcome) = if dismiss {
-            (self.dismiss_locked(stack, card.view), KeyOutcome::Dismissed)
+            (
+                self.dismiss_locked(ctx, stack, card.view),
+                KeyOutcome::Dismissed,
+            )
         } else {
             (
                 self.pin_locked(ctx, Some(stack), card, true),
@@ -1790,19 +1811,71 @@ impl Core {
     }
     // @cpt-end:cpt-noter-flow-core-copilot-card-actions:p1:inst-action-hold
 
+    fn external_card_change(
+        &self,
+        ctx: &CommandCtx,
+        card: &CardView,
+        command: &str,
+        summary: &str,
+        values: Vec<(&'static str, Value)>,
+    ) -> Result<(), CoreError> {
+        let mut meta = self.change_meta(ctx, summary.into(), command);
+        meta.undoable = false;
+        let call = card.call_id.0.clone();
+        let card = card.id.0.clone();
+        self.store().write_with(meta, move |tx| {
+            let exists: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM cards WHERE id = ?1 AND call_id = ?2)",
+                    [&card, &call],
+                    |row| row.get(0),
+                )
+                .map_err(internal)?;
+            if !exists {
+                return Err(CoreError::new(ErrorCode::CardGone, "card is gone"));
+            }
+            let (_, _, mut change) = noter_db::apply_mutation(
+                tx,
+                &Mutation {
+                    entity_type: "call",
+                    table: "cards",
+                    id: card,
+                    base_rev: None,
+                    bump_rev: false,
+                    values,
+                },
+            )?;
+            change.entity_id = call;
+            Ok(((), vec![change]))
+        })?;
+        Ok(())
+    }
+
     // @cpt-flow:cpt-noter-flow-core-copilot-feedback:p1
-    pub(crate) fn rate_card(&self, args: CardRateArgs) -> Result<CardMutation, CoreError> {
+    pub(crate) fn rate_card(
+        &self,
+        ctx: &CommandCtx,
+        args: CardRateArgs,
+    ) -> Result<CardMutation, CoreError> {
         self.copilot_on()?;
         let card = self.stored_card(&args.card_id)?;
         // @cpt-begin:cpt-noter-flow-core-copilot-feedback:p1:inst-feedback-rate
         // @cpt-begin:cpt-noter-algo-core-copilot-stack:p1:inst-stack-feedback
-        self.update_card(
-            "UPDATE cards SET rating = ?2 WHERE id = ?1",
-            vec![
-                json!(args.card_id.as_str()),
-                json!(args.rating.map(|r| name(&r))),
-            ],
-        )?;
+        let rating = json!(args.rating.map(|r| name(&r)));
+        if matches!(ctx.caller, noter_protocol::ipc::Caller::External { .. }) {
+            self.external_card_change(
+                ctx,
+                &card.view,
+                "card_rate",
+                "Rated a card",
+                vec![("rating", rating)],
+            )?;
+        } else {
+            self.update_card(
+                "UPDATE cards SET rating = ?2 WHERE id = ?1",
+                vec![json!(args.card_id.as_str()), rating],
+            )?;
+        }
         // @cpt-end:cpt-noter-algo-core-copilot-stack:p1:inst-stack-feedback
         // @cpt-end:cpt-noter-flow-core-copilot-feedback:p1:inst-feedback-rate
         // @cpt-begin:cpt-noter-flow-core-copilot-feedback:p1:inst-feedback-return
