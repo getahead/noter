@@ -11,6 +11,7 @@ const PANES: [SettingsPane, string][] = [
   ["general", "General"],
   ["audio_and_transcription", "Audio & Transcription"],
   ["models_and_runtimes", "Models & Runtimes"],
+  ["external_agents", "External Agents"],
   ["privacy", "Privacy"],
   ["call_screen_and_menu_bar", "Call Screen & Menu Bar"],
   ["hotkeys", "Hotkeys"],

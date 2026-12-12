@@ -9,11 +9,12 @@ export interface PaneEntry {
   keywords: string;
 }
 
-/** The 11 panes in DESIGN's fixed order. */
+/** The 12 panes in DESIGN's fixed order. */
 export const PANES: readonly PaneEntry[] = [
   { id: "general", label: "General", keywords: "launch login record notifications apps language storage calendars horizon ranking setup" },
   { id: "audio_and_transcription", label: "Audio & Transcription", keywords: "microphone output devices headphones speakers transcription archive languages glossary permission self-test models whisper" },
   { id: "models_and_runtimes", label: "Models & Runtimes", keywords: "api key anthropic codex claude chatgpt account sign in login ollama local runtime spend" },
+  { id: "external_agents", label: "External Agents", keywords: "claude code codex token grant client mcp agent access permission revoke" },
   { id: "privacy", label: "Privacy", keywords: "privacy mode redaction retention audio calendar talk-time silent voice profiles left mac audit share screen test zoom teams" },
   { id: "call_screen_and_menu_bar", label: "Call Screen & Menu Bar", keywords: "display layout floating automatically latency text size menu bar title quick actions zoom" },
   { id: "hotkeys", label: "Hotkeys", keywords: "shortcut hotkey card keys pin dismiss undo restore" },

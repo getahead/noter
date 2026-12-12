@@ -3,8 +3,9 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 import { laterNote, paneLabel, PANES, searchPanes } from "./search";
 
 describe("searchPanes", () => {
-  it("lists all 11 panes in their fixed order for empty or blank text", () => {
-    expect(PANES).toHaveLength(11);
+  it("lists all 12 panes in their fixed order for empty or blank text", () => {
+    expect(PANES).toHaveLength(12);
+    expect(PANES[3]!.id).toBe("external_agents"); // after Models & Runtimes
     expect(searchPanes("")).toEqual({ kind: "all", panes: PANES });
     expect(searchPanes("   ")).toEqual({ kind: "all", panes: PANES });
   });
@@ -19,6 +20,11 @@ describe("searchPanes", () => {
     // the prototype's keyword lists put "login" in General and Models & Runtimes
     expect(searchPanes("login").panes.map((p) => p.id)).toEqual(["general", "models_and_runtimes"]);
     expect(searchPanes("zoom").panes.map((p) => p.id)).toEqual(["privacy", "call_screen_and_menu_bar"]);
+  });
+
+  it("finds External Agents by its name and its keywords", () => {
+    expect(searchPanes("external").panes.map((p) => p.id)).toEqual(["external_agents"]);
+    expect(searchPanes("codex token grant").panes.map((p) => p.id)).toEqual(["external_agents"]);
   });
 
   it("matches a text that spans a name and its keywords, as the prototype joins them", () => {

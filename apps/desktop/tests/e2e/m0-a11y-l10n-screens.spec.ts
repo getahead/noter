@@ -252,7 +252,7 @@ test.describe("cpt-noter-dod-ui-accessibility-l10n-strings — pseudo-localisati
       const panes = page.locator('[data-region="ST-R1"] [role="listbox"] > [role="option"]');
       await expect(panes.first()).toBeVisible();
       const count = await panes.count();
-      expect(count).toBe(11);
+      expect(count).toBe(SETTINGS_PANES.length);
       for (let i = 0; i < count; i++) {
         await panes.nth(i).click();
         const truncated = await truncatedLabels(page);
