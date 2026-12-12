@@ -145,7 +145,9 @@ describe("cpt-noter-seq-people-name-unnamed-speaker", () => {
     const target = await make("Dmitri Original");
     ok(await main.personUpdate({ person_id: source.id, rev: source.rev, patch: { aliases: ["Dimka"] } }));
     ok(await main.transcriptNameSpeakers({ call_id: PAST_CALL, assignments: [name(source.id)] }));
-    const item = ok(await main.itemCreate({ call_id: PAST_CALL, kind: "action_item", text: "Ping the duplicate", owner: { type: "existing", person_id: source.id } })).item;
+    // The item is on the live call: the live call's carry (on its first segment, at any time) moves the open items of
+    // earlier calls with the same people, and an item it moved would be kept by the undo as edited later (#1672).
+    const item = ok(await main.itemCreate({ call_id: LIVE_CALL, kind: "action_item", text: "Ping the duplicate", owner: { type: "existing", person_id: source.id } })).item;
 
     const merged = ok(await main.peopleMerge({ source: source.id, target: target.id }));
     expect(merged.person.aliases).toEqual(expect.arrayContaining(["Dima Duplicate", "Dimka"]));
