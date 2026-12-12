@@ -19,11 +19,13 @@ interface Options {
   query?: string;
   /** Calls of the window that fail, in order. */
   fail?: { cmd: CommandName; code: ErrorCode }[];
+  /** The fixture's clock: an undo stamps its time on the row (**Undone by you at 10:53**). */
+  fixedClock?: boolean;
 }
 
-async function activity(page: Page, width: number, seed: ActivitySeed, { mutate = () => {}, query = "", fail }: Options = {}) {
+async function activity(page: Page, width: number, seed: ActivitySeed, { mutate = () => {}, query = "", fail, fixedClock }: Options = {}) {
   await page.setViewportSize({ width, height: 800 });
-  await openWindow(page, `main${query}`, { world: (w: World) => (fakeActivityFixture(w as never, seed), mutate(w)), fail });
+  await openWindow(page, `main${query}`, { world: (w: World) => (fakeActivityFixture(w as never, seed), mutate(w)), fail, fixedClock });
   await expect(async () => {
     await page.keyboard.press("Meta+Digit6");
     await expect(page.locator('[data-component="cpt-noter-component-screen-activity"]')).toBeVisible({ timeout: 1000 });
@@ -128,7 +130,7 @@ test.describe("cpt-noter-component-screen-activity Activity states at wide, more
   });
 
   test("batch undone: the strip and the row's Redo", async ({ page }) => {
-    await activity(page, WIDTHS.wide, "activity-batch-37");
+    await activity(page, WIDTHS.wide, "activity-batch-37", { fixedClock: true });
     await jobsFilter(page);
     await batchRow(page).press("u");
     await expect(strip(page)).toContainText(/undone 37 changes/i);
@@ -136,7 +138,7 @@ test.describe("cpt-noter-component-screen-activity Activity states at wide, more
   });
 
   test("partial undo: two kept because you edited them later", async ({ page }) => {
-    await activity(page, WIDTHS.wide, "activity-batch-37-edited");
+    await activity(page, WIDTHS.wide, "activity-batch-37-edited", { fixedClock: true });
     await jobsFilter(page);
     await batchRow(page).press("u");
     await expect(strip(page)).toContainText(/undone 35 of 37/i);
