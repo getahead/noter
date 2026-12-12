@@ -11,7 +11,7 @@ const DECISION_FIELD = "proposal_decision";
 
 // Undo of a decision row: a rejection puts its proposal back (and the counts follow), an acceptance undoes its batch.
 function undoDecision(world: World, row: ChangeRow, emit: Core.HandlerCtx<"change_undo">["emit"], fake: Core.FakeCore, publish: Core.HandlerCtx<"change_undo">["publish"]) {
-  const saved = JSON.parse(row.before ?? "{}") as Partial<ProposalRow> & { batch_id?: string; words?: { call_id: string; t0_ms: number; text: string }[] };
+  const saved = JSON.parse(row.before ?? "{}") as Partial<ProposalRow> & { batch_id?: string; words?: { call_id: string; t0_ms: number; text: string }[]; rule_change_id?: string; proposal?: ProposalRow };
   let undone = 1;
   if (row.after === "rejected") {
     if (!world.proposals.some((p) => p.id === saved.id)) world.proposals.unshift(saved as ProposalRow);
@@ -19,6 +19,14 @@ function undoDecision(world: World, row: ChangeRow, emit: Core.HandlerCtx<"chang
     publish("proposals:counts");
   } else {
     const batch = world.changes.filter((c) => c.batch_id && c.batch_id === saved.batch_id && c.status !== "undone");
+    const rule = world.changes.find((c) => c.id === saved.rule_change_id);
+    if (saved.rule_change_id) {
+      if (!rule || !saved.proposal) throw coreError("not_found");
+      if (rule.status === "undone" || !batch.length) throw coreError("already_undone");
+      if (world.changes.some((c) => c.batch_id === saved.batch_id && c.status === "undone")) throw coreError("conflict");
+      const term = world.glossary.terms.find((t) => t.id === rule.entity.id);
+      if (!term || String(term.always_apply) !== rule.after || batch.some((r) => shared.editedLater(world, r))) throw coreError("edited_later");
+    }
     batch.forEach((r) => Object.assign(r, { status: "undone", undoable: false, redoable: false, undone_at: world.now }));
     shared.replayChanges(world, batch, "before", emit, fake);
     undone += batch.length;
@@ -30,12 +38,20 @@ function undoDecision(world: World, row: ChangeRow, emit: Core.HandlerCtx<"chang
         fake.push("transcript_subscribe", { event: { type: "segments_updated", segments: [seg] } });
       }
     }
+    // #1645: Always for This Term returns to the state before it: its rule row goes back and the proposal waits again.
+    if (rule && saved.proposal) {
+      Object.assign(rule, { status: "undone", undoable: false, redoable: false, undone_at: world.now });
+      shared.replayChanges(world, [rule], "before", emit, fake);
+      if (!world.proposals.some((p) => p.id === saved.proposal!.id)) world.proposals.unshift(saved.proposal);
+      world.app.proposals.waiting = world.proposals.length;
+      publish("proposals:counts");
+    }
   }
   Object.assign(row, { status: "undone", undoable: false, redoable: false, undone_at: world.now });
   return { undone, skipped_edited_later: 0, skipped_change_ids: [] };
 }
 
-function decideProposal(fake: Core.FakeCore, world: World, p: ProposalRow, decision: ProposalDecision, emit: Core.HandlerCtx<"proposal_decide">["emit"]) {
+function decideProposal(fake: Core.FakeCore, world: World, p: ProposalRow, decision: ProposalDecision, emit: Core.HandlerCtx<"proposal_decide">["emit"], rule?: string) {
   if (decision === "accept" && p.kind === "close_item") {
     // Guarded apply, all or nothing: a missing target or one edited since (its rev moved) refuses and keeps the proposal.
     const item = world.items.find((i) => i.id === p.target.id);
@@ -64,7 +80,7 @@ function decideProposal(fake: Core.FakeCore, world: World, p: ProposalRow, decis
   // The records an accept changed are its batch; the decision itself is one more row, undoable while applied: a rejection
   // keeps the proposal to put back, an acceptance the batch it wrote. It is not part of the batch and cannot be redone.
   if (accepted) for (let i = 0; i < Math.min(p.count, 200); i++) shared.logChange(fake, world, { entity: p.target, summary: p.title, reason: DECISION_REASON, undoable: true, batch_id });
-  shared.logChange(fake, world, { entity: p.target, summary: `${accepted ? "Accepted" : "Rejected"}: ${p.title}`, reason: DECISION_REASON, field: DECISION_FIELD, before: JSON.stringify(accepted ? { batch_id, words } : p), after: accepted ? "accepted" : "rejected", undoable: true });
+  shared.logChange(fake, world, { entity: p.target, summary: `${accepted ? "Accepted" : "Rejected"}: ${p.title}`, reason: DECISION_REASON, field: DECISION_FIELD, before: JSON.stringify(accepted ? { batch_id, words, ...(rule ? { rule_change_id: rule, proposal: p } : {}) } : p), after: accepted ? "accepted" : "rejected", undoable: true });
   const rows = world.changes.filter((c) => c.batch_id === batch_id);
   rows.forEach((r) => (r.batch_size = rows.length));
   const status = accepted ? ("applied" as const) : ("rejected" as const);
@@ -154,9 +170,11 @@ export function historyHandlers(fake: Core.FakeCore): Core.Handlers {
       term = { id: newId("gls"), rev: 1, term: p.term, variants_latin: [], variants_cyrillic: [], spoken_forms: [], lang: null, always_apply: false, added_from: null };
       world.glossary.terms.push(term);
     }
+    // The rule is its own change row, which undoing the decision replays (#1645).
+    const rule = shared.logChange(fake, world, { entity: { kind: "glossary", id: term.id, label: term.term }, summary: "Saved the rule for the term", field: "always_apply", before: String(term.always_apply), after: String(a.always) });
     term.always_apply = a.always;
     term.rev += 1;
-    const accepted = decideProposal(fake, world, p, "accept", emit);
+    const accepted = decideProposal(fake, world, p, "accept", emit, rule);
     publish("proposals:counts");
     return { ...term, accepted };
   },
