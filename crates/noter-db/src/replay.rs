@@ -120,7 +120,12 @@ impl Store {
 
     /// Undoes a rejection: the handle's `rejected` rows wait again and the user's `decision` row
     /// is `undone`, together. Refuses when no row is still rejected. Returns the rows restored.
-    pub fn unreject_proposed(&self, handle: Handle, decision: &str) -> Result<u32, CoreError> {
+    pub fn unreject_proposed(
+        &self,
+        handle: Handle,
+        decision: &str,
+        now: i64,
+    ) -> Result<u32, CoreError> {
         let decision = decision.to_string();
         self.on_writer(move |conn| {
             let tx = conn
@@ -143,8 +148,9 @@ impl Store {
                 return Err(CoreError::new(ErrorCode::Conflict, "the proposal moved"));
             }
             tx.execute(
-                "UPDATE changes SET status = 'undone' WHERE id = ?1 AND status = 'applied'",
-                [decision],
+                "UPDATE changes SET status = 'undone', undone_at = ?2
+                 WHERE id = ?1 AND status = 'applied'",
+                params![decision, now],
             )
             .map_err(internal)?;
             tx.commit().map_err(internal)?;
@@ -152,14 +158,15 @@ impl Store {
         })
     }
 
-    /// Marks one change `undone` (the only column a change row may move besides its place in a
-    /// batch): the user's decision row, after the batch it decided was undone.
-    pub fn mark_undone(&self, id: &str) -> Result<(), CoreError> {
+    /// Marks one change `undone` at `now` (status and its undo time are the only columns a change
+    /// row may move): the user's decision row, after the batch it decided was undone.
+    pub fn mark_undone(&self, id: &str, now: i64) -> Result<(), CoreError> {
         let id = id.to_string();
         self.on_writer(move |conn| {
             conn.execute(
-                "UPDATE changes SET status = 'undone' WHERE id = ?1 AND status = 'applied'",
-                [id],
+                "UPDATE changes SET status = 'undone', undone_at = ?2
+                 WHERE id = ?1 AND status = 'applied'",
+                params![id, now],
             )
             .map(|_| ())
             .map_err(internal)
@@ -410,8 +417,8 @@ fn reverse_tx(
                 // @cpt-begin:cpt-noter-state-core-evidence-proposals-change:p1:inst-state-undo
                 // @cpt-begin:cpt-noter-state-core-history-undo-change:p1:inst-st-undo
                 tx.execute(
-                    "UPDATE changes SET status = 'undone' WHERE id = ?1",
-                    [&latest.id],
+                    "UPDATE changes SET status = 'undone', undone_at = ?2 WHERE id = ?1",
+                    params![&latest.id, now],
                 )
                 .map_err(internal)?;
                 // @cpt-end:cpt-noter-state-core-history-undo-change:p1:inst-st-undo

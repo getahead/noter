@@ -352,6 +352,33 @@ async fn undo_and_redo_much_later_with_the_same_handle_publish_the_whole_call() 
     );
 }
 
+// #1588: an undone row says when it was undone, on the core's clock; a row that is not undone
+// (the change before its undo, and the applied redo row) says nothing.
+#[tokio::test]
+async fn an_undone_row_says_when_it_was_undone() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, _) = open(dir.path());
+    seed(&core, &["call_a"]);
+    let done = rename(&core, "call_a", 1, "Renamed").await.unwrap();
+    let handle = target_change(&done.change_id);
+    let page = history(&core, list_args(HistoryTarget::All)).await;
+    assert_eq!(page.rows[0].undone_at, None);
+
+    undo(&core, handle.clone()).await.unwrap();
+    let page = history(&core, list_args(HistoryTarget::All)).await;
+    assert_eq!(page.rows[0].status, ChangeStatus::Undone);
+    assert_eq!(page.rows[0].undone_at, Some(TimestampMs(NOW)));
+
+    redo(&core, handle).await.unwrap();
+    let page = history(&core, list_args(HistoryTarget::All)).await;
+    for row in &page.rows {
+        match row.status {
+            ChangeStatus::Undone => assert_eq!(row.undone_at, Some(TimestampMs(NOW))),
+            _ => assert_eq!(row.undone_at, None, "{}", row.id.as_str()),
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_batch_with_one_row_edited_later_reverses_two_and_counts_one() {
     let dir = tempfile::tempdir().unwrap();
