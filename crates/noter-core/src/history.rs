@@ -46,6 +46,8 @@ pub(crate) struct Raw {
     gone: bool,
     redoable: bool,
     label: Option<String>,
+    /// When the row was undone; NULL until an undo writes it.
+    undone_at: Option<i64>,
 }
 
 fn unreadable(e: impl std::fmt::Display) -> CoreError {
@@ -397,7 +399,7 @@ pub(crate) fn select_sql(filter: &str, tail: &str) -> String {
                                            WHEN 'per_participant' THEN 'Per participant' WHEN 'role_reviews' THEN 'Role reviews'
                                            WHEN 'risks' THEN 'Risks' ELSE 'Extras' END
                                          FROM summaries WHERE id = c.entity_id)
-                END, eg.client_label
+                END, eg.client_label, c.undone_at
          FROM changes c
          LEFT JOIN jobs j ON c.actor = 'job:' || j.id
          LEFT JOIN llm_runs lr ON c.actor = 'llm_run:' || lr.id
@@ -448,6 +450,7 @@ pub(crate) fn raw_rows(
                     && noter_db::redoable(c, &id),
                 label: label
                     .or_else(|| (entity_type == "call" && gone).then(|| "Deleted call".into())),
+                undone_at: r.get(23)?,
                 id,
                 status,
                 entity_type,
@@ -625,8 +628,12 @@ pub(crate) fn change_row(r: Raw) -> Result<ChangeRow, CoreError> {
         status,
         undoable: r.undoable && replayable && status == ChangeStatus::Applied,
         redoable: r.redoable,
-        // shortcut: the undo time is not stored yet; the core follow-up of #1588 records it.
-        undone_at: None,
+        // The contract sends it only while the row is undone. No write moves an undone row back
+        // today (a redo appends a new row), so this guards a future one.
+        undone_at: r
+            .undone_at
+            .filter(|_| status == ChangeStatus::Undone)
+            .map(TimestampMs),
     })
 }
 

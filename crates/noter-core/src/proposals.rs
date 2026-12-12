@@ -449,14 +449,17 @@ impl Core {
             let done = self.reverse_rows(Direction::Undo, target).await?;
             // shortcut: the decision row is marked in a second write; a crash between the two
             // leaves it applied over an undone batch (its next undo says already_undone).
-            self.store().mark_undone(id.as_str())?;
+            self.store()
+                .mark_undone(id.as_str(), self.deps.clock.now().0)?;
             return Ok(Some(done));
         }
         let handle = match decided.batch_id {
             Some(batch_id) => Handle::Batch(BatchId::new(batch_id)),
             None => Handle::Change(ChangeId::new(decided.change_id)),
         };
-        let undone = self.store().unreject_proposed(handle, id.as_str())?;
+        let undone =
+            self.store()
+                .unreject_proposed(handle, id.as_str(), self.deps.clock.now().0)?;
         self.proposals_changed();
         Ok(Some(UndoResult {
             undone,
