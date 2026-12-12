@@ -9,6 +9,7 @@ pub mod e2e_log;
 mod footprint;
 mod keychain;
 mod machine;
+mod mcp_boot;
 mod native;
 #[cfg(target_os = "macos")]
 mod objc_exceptions;
@@ -22,7 +23,7 @@ pub mod updater;
 pub mod webview_watch;
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::sync::{Arc, OnceLock};
@@ -348,9 +349,11 @@ fn boot<R: Runtime>(
     };
     // The engine sits next to the app binary (Contents/MacOS) or at NOTER_ENGINE_PATH in
     // development.
-    let bundled = std::env::current_exe()
-        .ok()
-        .and_then(|exe| Some(exe.parent()?.join("noter-engine")))
+    let exe = std::env::current_exe().ok();
+    let bundled = exe
+        .as_deref()
+        .and_then(Path::parent)
+        .map(|dir| dir.join("noter-engine"))
         .unwrap_or_else(|| "noter-engine".into());
     let engine = ProcessLauncher::from_env(bundled).data_dir(&group);
     // The app's version (this crate's, as tauri.conf.json), for app_snapshot.
@@ -374,10 +377,11 @@ fn boot<R: Runtime>(
         footprint: Arc::new(footprint::MacFootprint::new()),
         ..CoreDeps::new(Arc::new(SystemClock), events)
     };
-    match Core::open(&dir, deps) {
+    let runtime = tauri::async_runtime::handle();
+    match mcp_boot::open_core(&dir, deps, exe.as_deref(), runtime.inner(), |core| {
+        surfaces.attach(core);
+    }) {
         Ok(core) => {
-            let core = Arc::new(core);
-            surfaces.attach(&core);
             // On the async runtime, which first run keeps for macOS's notices (other threads).
             tauri::async_runtime::block_on(async { core.start_first_run() });
             if let Some(main) = objc2::MainThreadMarker::new() {
