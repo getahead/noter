@@ -122,7 +122,7 @@ The core feature owns grant storage, command authorization, the result gate, aud
 
 ### Change a grant's level
 
-- [ ] `p7` - **ID**: `cpt-noter-flow-ui-external-agents-change-level`
+- [x] `p7` - **ID**: `cpt-noter-flow-ui-external-agents-change-level`
 
 **Actor**: Primary user
 
@@ -135,16 +135,16 @@ The core feature owns grant storage, command authorization, the result gate, aud
 - A refusal leaves the last confirmed level in place while the pane reports the typed error. On a stale revision the pane reloads current grant metadata and requires a new user selection.
 
 **Steps**:
-1. [ ] - `p7` - User selects a different level on an active grant row - `inst-select-level`
-2. [ ] - `p7` - API: `external_grant_set_level` with the grant ID, selected level and confirmed `rev` - `inst-api-set-level`
-3. [ ] - `p7` - Keep the confirmed level visible while the request runs and disable another change on that row - `inst-await-level`
-4. [ ] - `p7` - **IF** the core refuses the change - `inst-if-level-refused`
-   1. [ ] - `p7` - **RETURN** the active row with the localized typed error. For `conflict` with `detail.current_rev`, reload grant metadata, store its revision and show the latest confirmed level before another selection. Never resubmit the rejected choice automatically - `inst-show-level-error`
-5. [ ] - `p7` - **RETURN** the active row with the confirmed level and new `rev` - `inst-return-level`
+1. [x] - `p7` - User selects a different level on an active grant row - `inst-select-level`
+2. [x] - `p7` - API: `external_grant_set_level` with the grant ID, selected level and confirmed `rev` - `inst-api-set-level`
+3. [x] - `p7` - Keep the confirmed level visible while the request runs and disable another change on that row - `inst-await-level`
+4. [x] - `p7` - **IF** the core refuses the change - `inst-if-level-refused`
+   1. [x] - `p7` - **RETURN** the active row with the localized typed error. For `conflict` with `detail.current_rev`, reload grant metadata, store its revision and show the latest confirmed level before another selection. Never resubmit the rejected choice automatically - `inst-show-level-error`
+5. [x] - `p7` - **RETURN** the active row with the confirmed level and new `rev` - `inst-return-level`
 
 ### Revoke a grant
 
-- [ ] `p7` - **ID**: `cpt-noter-flow-ui-external-agents-revoke`
+- [x] `p7` - **ID**: `cpt-noter-flow-ui-external-agents-revoke`
 
 **Actor**: Primary user
 
@@ -159,15 +159,15 @@ The core feature owns grant storage, command authorization, the result gate, aud
 - A revoke refusal keeps the row and shows the typed error.
 
 **Steps**:
-1. [ ] - `p7` - User selects **Revoke…** on the active row - `inst-choose-revoke`
-2. [ ] - `p7` - Show a native alert naming the grant and explaining that future access ends and the client may keep data it already received - `inst-confirm-revoke`
-3. [ ] - `p7` - **IF** the user cancels - `inst-if-revoke-cancelled`
-   1. [ ] - `p7` - **RETURN** focus to the row without an IPC call - `inst-restore-row-focus`
-4. [ ] - `p7` - API: `external_grant_revoke` with the grant ID after confirmation - `inst-api-revoke`
-5. [ ] - `p7` - **IF** the core refuses revocation - `inst-if-revoke-refused`
-   1. [ ] - `p7` - **RETURN** the active row with the localized typed error - `inst-show-revoke-error`
-6. [ ] - `p7` - Remove the active row after confirmation and announce revocation - `inst-remove-row`
-7. [ ] - `p7` - **RETURN** the active grant list with focus on the next available row or **Add Grant…** - `inst-return-grants`
+1. [x] - `p7` - User selects **Revoke…** on the active row - `inst-choose-revoke`
+2. [x] - `p7` - Show a native alert naming the grant and explaining that future access ends and the client may keep data it already received - `inst-confirm-revoke`
+3. [x] - `p7` - **IF** the user cancels - `inst-if-revoke-cancelled`
+   1. [x] - `p7` - **RETURN** focus to the row without an IPC call - `inst-restore-row-focus`
+4. [x] - `p7` - API: `external_grant_revoke` with the grant ID after confirmation - `inst-api-revoke`
+5. [x] - `p7` - **IF** the core refuses revocation - `inst-if-revoke-refused`
+   1. [x] - `p7` - **RETURN** the active row with the localized typed error - `inst-show-revoke-error`
+6. [x] - `p7` - Remove the active row after confirmation and announce revocation - `inst-remove-row`
+7. [x] - `p7` - **RETURN** the active grant list with focus on the next available row or **Add Grant…** - `inst-return-grants`
 
 ## 3. Processes / Business Logic (CDSL)
 
@@ -213,20 +213,20 @@ Both templates tell the user to keep Noter running and use the installed path to
 
 ### Grant list
 
-- [ ] `p7` - **ID**: `cpt-noter-state-ui-external-agents-grant-list`
+- [x] `p7` - **ID**: `cpt-noter-state-ui-external-agents-grant-list`
 
 **States**: LOADING, EMPTY, READY, LOAD_ERROR
 
 **Initial State**: LOADING
 
 **Transitions**:
-1. [ ] - `p7` - **FROM** LOADING **TO** EMPTY **WHEN** both reads succeed and the list has no active grants - `inst-load-empty`
-2. [ ] - `p7` - **FROM** LOADING **TO** READY **WHEN** both reads succeed and the list has active grants - `inst-load-ready`
-3. [ ] - `p7` - **FROM** LOADING **TO** LOAD_ERROR **WHEN** either read fails - `inst-load-error`
-4. [ ] - `p7` - **FROM** LOAD_ERROR **TO** LOADING **WHEN** the user retries - `inst-retry-load`
-5. [ ] - `p7` - **FROM** EMPTY or READY **TO** LOADING **WHEN** the user returns to check last use - `inst-reload-grants`
-6. [ ] - `p7` - **FROM** EMPTY **TO** READY **WHEN** the core creates the first active grant - `inst-add-first-grant`
-7. [ ] - `p7` - **FROM** READY **TO** EMPTY **WHEN** the core confirms revocation of the final active grant - `inst-revoke-last-grant`
+1. [x] - `p7` - **FROM** LOADING **TO** EMPTY **WHEN** both reads succeed and the list has no active grants - `inst-load-empty`
+2. [x] - `p7` - **FROM** LOADING **TO** READY **WHEN** both reads succeed and the list has active grants - `inst-load-ready`
+3. [x] - `p7` - **FROM** LOADING **TO** LOAD_ERROR **WHEN** either read fails - `inst-load-error`
+4. [x] - `p7` - **FROM** LOAD_ERROR **TO** LOADING **WHEN** the user retries - `inst-retry-load`
+5. [x] - `p7` - **FROM** EMPTY or READY **TO** LOADING **WHEN** the user returns to check last use - `inst-reload-grants`
+6. [x] - `p7` - **FROM** EMPTY **TO** READY **WHEN** the core creates the first active grant - `inst-add-first-grant`
+7. [x] - `p7` - **FROM** READY **TO** EMPTY **WHEN** the core confirms revocation of the final active grant - `inst-revoke-last-grant`
 
 ### Grant creation view
 
@@ -247,20 +247,20 @@ Both templates tell the user to keep Noter running and use the installed path to
 
 ### Active grant row
 
-- [ ] `p7` - **ID**: `cpt-noter-state-ui-external-agents-grant-row`
+- [x] `p7` - **ID**: `cpt-noter-state-ui-external-agents-grant-row`
 
 **States**: ACTIVE, CHANGING_LEVEL, CONFIRMING_REVOKE, REVOKING, REMOVED
 
 **Initial State**: ACTIVE
 
 **Transitions**:
-1. [ ] - `p7` - **FROM** ACTIVE **TO** CHANGING_LEVEL **WHEN** the user chooses a different level - `inst-start-level-change`
-2. [ ] - `p7` - **FROM** CHANGING_LEVEL **TO** ACTIVE **WHEN** the core confirms or refuses the change - `inst-settle-level-change`
-3. [ ] - `p7` - **FROM** ACTIVE **TO** CONFIRMING_REVOKE **WHEN** the user selects **Revoke…** - `inst-open-revoke-alert`
-4. [ ] - `p7` - **FROM** CONFIRMING_REVOKE **TO** ACTIVE **WHEN** the user cancels - `inst-cancel-revoke`
-5. [ ] - `p7` - **FROM** CONFIRMING_REVOKE **TO** REVOKING **WHEN** the user confirms - `inst-submit-revoke`
-6. [ ] - `p7` - **FROM** REVOKING **TO** ACTIVE **WHEN** the core refuses revocation - `inst-retain-grant`
-7. [ ] - `p7` - **FROM** REVOKING **TO** REMOVED **WHEN** the core confirms revocation - `inst-complete-revoke`
+1. [x] - `p7` - **FROM** ACTIVE **TO** CHANGING_LEVEL **WHEN** the user chooses a different level - `inst-start-level-change`
+2. [x] - `p7` - **FROM** CHANGING_LEVEL **TO** ACTIVE **WHEN** the core confirms or refuses the change - `inst-settle-level-change`
+3. [x] - `p7` - **FROM** ACTIVE **TO** CONFIRMING_REVOKE **WHEN** the user selects **Revoke…** - `inst-open-revoke-alert`
+4. [x] - `p7` - **FROM** CONFIRMING_REVOKE **TO** ACTIVE **WHEN** the user cancels - `inst-cancel-revoke`
+5. [x] - `p7` - **FROM** CONFIRMING_REVOKE **TO** REVOKING **WHEN** the user confirms - `inst-submit-revoke`
+6. [x] - `p7` - **FROM** REVOKING **TO** ACTIVE **WHEN** the core refuses revocation - `inst-retain-grant`
+7. [x] - `p7` - **FROM** REVOKING **TO** REMOVED **WHEN** the core confirms revocation - `inst-complete-revoke`
 
 ## 5. Definitions of Done
 

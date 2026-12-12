@@ -79,6 +79,14 @@ describe("connection instructions (cpt-noter-algo-ui-external-agents-copy-instru
     }
     expect(instructionsFor("codex", "tok-1")).toContain('args = ["--external"');
   });
+  it("renders a private Claude stdio entry and Codex TOML with a quoted executable path", () => {
+    expect(instructionsFor("claude_code", "tok-1")).toContain(
+      'claude mcp add --scope user --env NOTER_MCP_TOKEN=tok-1 --transport stdio noter -- "/absolute/path/to/noter-mcp" --external\n',
+    );
+    expect(instructionsFor("codex", "tok-1")).toContain(
+      '[mcp_servers.noter]\ncommand = "/absolute/path/to/noter-mcp"\nargs = ["--external"]\n[mcp_servers.noter.env]\nNOTER_MCP_TOKEN = "tok-1"',
+    );
+  });
   it("copies that client's instructions once; a clipboard failure is reported, never thrown", async () => {
     const write = vi.fn(async () => undefined);
     expect(await copyInstructions("codex", "tok-2", write)).toBe("copied");

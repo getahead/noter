@@ -1,7 +1,7 @@
 // The pure part of Settings › External Agents: the grant list and creation-view state machines, a grant's last use and
 // the per-client connection instructions (docs/features/ui/external-agents.md).
 import type { ExternalGrant, ExternalGrantLevel, ExternalGrantList, UiPrefs } from "../../core/bindings";
-import type { MsgKey } from "../../i18n/en";
+import { en, type MsgKey } from "../../i18n/en";
 import { clock, dayOf, shortDay, t } from "../../i18n/format";
 
 export const LEVELS: ExternalGrantLevel[] = ["read", "edit", "delete"];
@@ -13,11 +13,20 @@ export const CLIENTS: Client[] = ["claude_code", "codex"];
 export const CLIENT_KEY = { claude_code: "external.client.claude_code", codex: "external.client.codex" } as const satisfies Record<Client, MsgKey>;
 const INSTRUCTIONS_KEY = { claude_code: "external.instructions.claude_code", codex: "external.instructions.codex" } as const satisfies Record<Client, MsgKey>;
 
+const COMMAND_KEY = { claude_code: "external.command.claude_code", codex: "external.command.codex" } as const satisfies Record<Client, MsgKey>;
+
 export type ListState = { phase: "LOADING" } | { phase: "EMPTY" } | { phase: "READY"; grants: ExternalGrant[] } | { phase: "LOAD_ERROR" };
 /** The list state a read leaves: null is a failed read. */
+// @cpt-state:cpt-noter-state-ui-external-agents-grant-list:p7
 export function listState(read: ExternalGrantList | null): ListState {
+  // @cpt-begin:cpt-noter-state-ui-external-agents-grant-list:p7:inst-load-error
   if (!read) return { phase: "LOAD_ERROR" };
+  // @cpt-end:cpt-noter-state-ui-external-agents-grant-list:p7:inst-load-error
+  // @cpt-begin:cpt-noter-state-ui-external-agents-grant-list:p7:inst-load-empty
+  // @cpt-begin:cpt-noter-state-ui-external-agents-grant-list:p7:inst-load-ready
   return read.grants.length ? { phase: "READY", grants: read.grants } : { phase: "EMPTY" };
+  // @cpt-end:cpt-noter-state-ui-external-agents-grant-list:p7:inst-load-ready
+  // @cpt-end:cpt-noter-state-ui-external-agents-grant-list:p7:inst-load-empty
 }
 
 /** **Never used** until the core reports a last use, then **last used today 14:32** or **last used** with its day and time. */
@@ -82,7 +91,11 @@ export function creationStep(s: Creation, e: CreationEvent): Creation {
 }
 
 /** One client's connection instructions with this view's token substituted. */
-export const instructionsFor = (client: Client, token: string): string => t(INSTRUCTIONS_KEY[client], { token, path: t("external.path"), socket: t("external.socket"), socket_note: t("external.socket_note") });
+export const instructionsFor = (client: Client, token: string): string => t(INSTRUCTIONS_KEY[client], {
+  // Executable snippets are literal text even when the surrounding steps are pseudo-localized.
+  command: en[COMMAND_KEY[client]].replace("{token}", () => token),
+  socket_note: t("external.socket_note"),
+});
 
 // @cpt-algo:cpt-noter-algo-ui-external-agents-copy-instructions:p7
 /** Copies the chosen client's instructions; a rejected write is reported, never thrown. */

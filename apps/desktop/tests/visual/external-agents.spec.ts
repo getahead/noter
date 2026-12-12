@@ -3,12 +3,12 @@
 // against the fake core (its token is a fixed test-only string). Baselines come from the update-screenshots workflow only.
 import { expect, test, type Page } from "@playwright/test";
 
-import type { CommandName, ErrorCode } from "../../src/core/bindings";
-import { openWindow } from "../e2e/support/app";
+import { openWindow, type CorePlan } from "../e2e/support/app";
+import { alertText, alerts, answerAlerts, watchAlerts } from "../e2e/support/native-alert";
 import { settled } from "./freeze";
 
-async function pane(page: Page, fail?: { cmd: CommandName; code: ErrorCode }[]) {
-  const steer = await openWindow(page, "settings", { fail });
+async function pane(page: Page, plan?: CorePlan) {
+  const steer = await openWindow(page, "settings", plan);
   await page.getByRole("navigation", { name: "Settings panes" }).getByRole("option").filter({ hasText: "External Agents" }).first().click();
   await expect(page.locator('[data-region="ST-R2"]').getByRole("heading", { name: "External Agents", exact: true })).toBeVisible();
   return steer;
@@ -43,7 +43,7 @@ test.describe("cpt-noter-component-ui-external-agents-pane External Agents", () 
       await page.getByRole("button", { name: "Done" }).click();
     }
     await expect(page.getByText("Never used")).toHaveCount(3);
-    await expect(page.getByText("Read, Edit and Delete", { exact: true })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Level for Scratch agent" })).toHaveValue("delete");
     await shot(page, "external-agents-list");
   });
 
@@ -96,8 +96,71 @@ test.describe("cpt-noter-component-ui-external-agents-pane External Agents", () 
     await shot(page, "external-agents-token-copy-failed");
   });
 
+  for (const action of ["level change", "revocation"] as const) {
+    test(`${action} in progress`, async ({ page }) => {
+      await watchAlerts(page);
+      const changing = action === "level change";
+      await pane(page, { latency: 4000, latencyFor: changing ? "external_grant_set_level" : "external_grant_revoke" });
+      await add(page, "Claude Code laptop");
+      await page.getByRole("button", { name: "Create" }).click();
+      await page.getByRole("button", { name: "Done" }).click();
+      const level = page.getByRole("combobox", { name: "Level for Claude Code laptop" });
+      const revoke = page.getByRole("button", { name: "Revoke…" });
+      if (changing) {
+        await level.selectOption("edit");
+      } else {
+        await answerAlerts(page, "confirm");
+        await revoke.click();
+      }
+      await expect(level).toHaveValue("read");
+      await expect(level).toBeDisabled();
+      await expect(revoke).toBeDisabled();
+      await shot(page, changing ? "external-agents-level-pending" : "external-agents-revoke-pending");
+    });
+  }
+
+  test("level change refusal", async ({ page }) => {
+    const steer = await pane(page);
+    await add(page, "Claude Code laptop");
+    await page.getByRole("button", { name: "Create" }).click();
+    await page.getByRole("button", { name: "Done" }).click();
+    await steer.failNext("external_grant_set_level", "internal");
+    await page.getByRole("combobox", { name: "Level for Claude Code laptop" }).selectOption("edit");
+    await expect(page.getByText("Couldn't change the grant level.")).toBeVisible();
+    await shot(page, "external-agents-level-refused");
+  });
+
+  test("native revoke confirmation is requested and cancel returns to the row", async ({ page }) => {
+    await watchAlerts(page);
+    await pane(page);
+    await add(page, "Claude Code laptop");
+    await page.getByRole("button", { name: "Create" }).click();
+    await page.getByRole("button", { name: "Done" }).click();
+    const revoke = page.getByRole("button", { name: "Revoke…" });
+    await revoke.click();
+    await expect.poll(() => alerts(page)).toHaveLength(1);
+    expect(alertText((await alerts(page))[0]!)).toContain("The client may keep data it already received.");
+    await expect(revoke).toBeFocused();
+    // The OS owns the alert surface. This browser capture shows the row after Cancel.
+    await settled(page);
+    await expect(page).toHaveScreenshot("external-agents-revoke-cancel.png", { fullPage: true });
+  });
+
+  test("revocation refusal", async ({ page }) => {
+    await watchAlerts(page);
+    const steer = await pane(page);
+    await add(page, "Claude Code laptop");
+    await page.getByRole("button", { name: "Create" }).click();
+    await page.getByRole("button", { name: "Done" }).click();
+    await answerAlerts(page, "confirm");
+    await steer.failNext("external_grant_revoke", "internal");
+    await page.getByRole("button", { name: "Revoke…" }).click();
+    await expect(page.getByText("Couldn't revoke the grant.")).toBeVisible();
+    await shot(page, "external-agents-revoke-refused");
+  });
+
   test("load error", async ({ page }) => {
-    await pane(page, [{ cmd: "external_grant_list", code: "internal" }]);
+    await pane(page, { fail: [{ cmd: "external_grant_list", code: "internal" }] });
     await expect(page.getByText("Couldn't load external agents")).toBeVisible();
     // ST-R3: the banner is above the pane title
     const banner = await page.getByText("Couldn't load external agents").boundingBox();
