@@ -48,6 +48,53 @@ final class DialogsTests: NoterTestCase {
         alert.buttons["Cancel"].click()
     }
 
+    func test_cpt_noter_seq_settings_revoke_external_agent__native_confirmation() {
+        func expect(_ element: XCUIElement, _ message: String, line: UInt = #line) {
+            XCTAssertTrue(element.waitForExistence(timeout: 10), message, line: line)
+        }
+
+        launch("idle")
+        app.typeKey(",", modifierFlags: .command)
+        let settings = window("Settings")
+        let pane = settings.staticTexts["External Agents"].firstMatch
+        expect(pane, "Settings offers the External Agents pane")
+        pane.click()
+
+        let addGrant = settings.buttons["Add Grant…"].firstMatch
+        expect(addGrant, "External Agents offers grant creation")
+        addGrant.click()
+        let name = settings.textFields["Name"].firstMatch
+        expect(name, "Add Grant asks for a name")
+        name.click()
+        name.typeText("Claude Code laptop")
+        settings.buttons["Create"].click()
+        let done = settings.buttons["Done"]
+        expect(done, "The created grant is ready")
+        done.click()
+
+        let rowButton = settings.buttons["Revoke…"]
+        expect(rowButton, "The created grant can be revoked")
+        rowButton.click()
+        let confirmation = alert.buttons["Revoke"]
+        expect(confirmation, "AppKit shows the Revoke confirmation")
+        XCTAssertTrue(alert.buttons["Cancel"].isEnabled)
+        XCTAssertTrue(alert.staticTexts["Revoke \"Claude Code laptop\"?"].exists)
+        XCTAssertTrue(alert.staticTexts["Future access ends right away. The client may keep data it already received."].exists)
+
+        let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        capture.name = "external-agents-native-revoke-confirmation"
+        capture.lifetime = .keepAlways
+        add(capture)
+
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5), "Return closes the native alert")
+        XCTAssertTrue(waitUntil(5) { rowButton.exists && rowButton.isEnabled }, "Return chose Cancel and kept the grant")
+        rowButton.click()
+        expect(confirmation, "Revocation requires a new native confirmation")
+        confirmation.click()
+        XCTAssertTrue(rowButton.waitForNonExistence(timeout: 5), "Revoke removes the grant")
+    }
+
     func test_cpt_noter_seq_dialogs_delete_call__error_return_pressed_by_habit() {
         // Nothing recording: the live call's window would cover the library (its fixture display is not this Mac's).
         launch("idle")

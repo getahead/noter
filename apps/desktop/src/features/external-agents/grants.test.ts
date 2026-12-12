@@ -79,10 +79,21 @@ describe("connection instructions (cpt-noter-algo-ui-external-agents-copy-instru
     }
     expect(instructionsFor("codex", "tok-1")).toContain('args = ["--external"');
   });
-  it("renders a private Claude stdio entry and Codex TOML with a quoted executable path", () => {
-    expect(instructionsFor("claude_code", "tok-1")).toContain(
-      'claude mcp add --scope user --env NOTER_MCP_TOKEN=tok-1 --transport stdio noter -- "/absolute/path/to/noter-mcp" --external\n',
-    );
+  it("puts the Claude token only in the user-scope JSON entry", () => {
+    const text = instructionsFor("claude_code", "tok-1");
+    const entryLine = text.split("\n").find((line) => line.includes("tok-1"))!;
+    expect(JSON.parse(`{${entryLine}}`)).toEqual({
+      noter: { type: "stdio", command: "/absolute/path/to/noter-mcp", args: ["--external"], env: { NOTER_MCP_TOKEN: "tok-1" } },
+    });
+    expect(text).toContain("top-level mcpServers object in ~/.claude.json");
+    expect(text).toContain("replace its existing entry");
+    expect(text).toContain("choose a unique name");
+    expect(text).not.toContain("claude mcp add");
+  });
+  it("updates the existing Codex table for a replacement and renames both tables for an additional grant", () => {
+    const text = instructionsFor("codex", "tok-1");
+    expect(text).toContain("replace the existing [mcp_servers.noter] and [mcp_servers.noter.env] tables");
+    expect(text).toContain("choose a unique name in both table headings");
     expect(instructionsFor("codex", "tok-1")).toContain(
       '[mcp_servers.noter]\ncommand = "/absolute/path/to/noter-mcp"\nargs = ["--external"]\n[mcp_servers.noter.env]\nNOTER_MCP_TOKEN = "tok-1"',
     );

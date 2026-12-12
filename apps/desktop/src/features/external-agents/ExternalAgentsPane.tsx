@@ -196,15 +196,24 @@ export function ExternalAgentsPane({ bridge, settings }: PaneProps) {
   const [, setNow] = useState(0);
   const [rows, setRows] = useState<Record<string, GrantRowState>>({});
   const [announcement, announce] = useState("");
-  const focusTarget = useRef<string | null>(null);
+  const focusTarget = useRef<string | { preceding: ReadonlySet<ExternalGrant["id"]> } | null>(null);
   const pending = useRef(new Set<ExternalGrant["id"]>());
   const reading = useRef(false);
   useEffect(() => {
-    if (focusTarget.current) {
-      const target = document.getElementById(focusTarget.current);
-      (target ?? document.getElementById(ADD_GRANT_ID))?.focus();
-    }
+    const request = focusTarget.current;
+    if (!request) return;
     focusTarget.current = null;
+
+    let target: HTMLElement | null | undefined;
+    if (typeof request === "string") {
+      target = document.getElementById(request);
+    } else if (state.phase === "READY") {
+      target = state.grants
+        .filter((row) => !request.preceding.has(row.id))
+        .map((row) => document.getElementById(revokeId(row.id)))
+        .find((button) => button instanceof HTMLButtonElement && !button.disabled);
+    }
+    (target ?? document.getElementById(ADD_GRANT_ID))?.focus();
   }, [state, rows]);
   const [slot, setSlot] = useState<Element | null>(null);
   useEffect(() => {
@@ -401,8 +410,9 @@ export function ExternalAgentsPane({ bridge, settings }: PaneProps) {
     // @cpt-end:cpt-noter-flow-ui-external-agents-revoke:p7:inst-remove-row
     // @cpt-begin:cpt-noter-flow-ui-external-agents-revoke:p7:inst-return-grants
     const grants = state.phase === "READY" ? state.grants : [];
-    const next = grants.slice(grants.findIndex((row) => row.id === id) + 1).find((row) => !pending.current.has(row.id));
-    focusTarget.current = next ? revokeId(next.id) : ADD_GRANT_ID;
+    const throughRevoked = grants.slice(0, grants.findIndex((row) => row.id === id) + 1);
+    // Keep the row's position, then choose from the buttons that actually render after removal.
+    focusTarget.current = { preceding: new Set(throughRevoked.map((row) => row.id)) };
     // @cpt-end:cpt-noter-flow-ui-external-agents-revoke:p7:inst-return-grants
   };
 

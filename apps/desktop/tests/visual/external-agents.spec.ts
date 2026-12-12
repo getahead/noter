@@ -130,7 +130,7 @@ test.describe("cpt-noter-component-ui-external-agents-pane External Agents", () 
     await shot(page, "external-agents-level-refused");
   });
 
-  test("native revoke confirmation is requested and cancel returns to the row", async ({ page }) => {
+  test("revoke alert request and return to the row after Cancel", async ({ page }) => {
     await watchAlerts(page);
     await pane(page);
     await add(page, "Claude Code laptop");
@@ -141,7 +141,7 @@ test.describe("cpt-noter-component-ui-external-agents-pane External Agents", () 
     await expect.poll(() => alerts(page)).toHaveLength(1);
     expect(alertText((await alerts(page))[0]!)).toContain("The client may keep data it already received.");
     await expect(revoke).toBeFocused();
-    // The OS owns the alert surface. This browser capture shows the row after Cancel.
+    // DialogsTests captures the AppKit alert on macOS. This capture checks the focused row after Cancel.
     await settled(page);
     await expect(page).toHaveScreenshot("external-agents-revoke-cancel.png", { fullPage: true });
   });

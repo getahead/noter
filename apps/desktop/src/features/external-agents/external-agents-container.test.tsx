@@ -163,7 +163,9 @@ describe("ExternalAgentsPane grant management", () => {
   it("requires confirmation for each revocation attempt and retains the grant on refusal", async () => {
     const { controls, grant } = await setup();
     const revoke = vi.spyOn(bridge.core, "externalGrantRevoke");
-    vi.mocked(askAlert).mockResolvedValueOnce(false).mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+    vi.mocked(askAlert).mockReset()
+      .mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     await controls.revoke(grant);
     expect(revoke).not.toHaveBeenCalled();
     expect(askAlert).toHaveBeenLastCalledWith({
@@ -178,6 +180,12 @@ describe("ExternalAgentsPane grant management", () => {
     await controls.revoke(grant);
     expect(await bridge.core.externalGrantList({})).toMatchObject({ data: { grants: [grant] } });
     await controls.revoke(grant);
+    expect(askAlert).toHaveBeenCalledTimes(3);
+    expect(revoke).toHaveBeenCalledExactlyOnceWith({ grant_id: grant.id });
+    expect(await bridge.core.externalGrantList({})).toMatchObject({ data: { grants: [grant] } });
+
+    await controls.revoke(grant);
+    expect(askAlert).toHaveBeenCalledTimes(4);
     expect(revoke.mock.calls).toEqual([[{ grant_id: grant.id }], [{ grant_id: grant.id }]]);
     expect(await bridge.core.externalGrantList({})).toMatchObject({ data: { grants: [] } });
   });

@@ -10,10 +10,27 @@ import { command } from "./support/activity-story";
 import { alerts, alertText, answerAlerts, watchAlerts } from "./support/native-alert";
 import { expect, test } from "./support/fixtures";
 
+// Token and clipboard views are deliberately exercised here.
+test.use({ trace: "off", screenshot: "off", video: "off" });
+
+test.beforeEach(({ trace, screenshot, video }) => {
+  expect({ trace, screenshot, video }).toEqual({ trace: "off", screenshot: "off", video: "off" });
+});
+
 const connect = "cpt-noter-seq-settings-connect-external-agent";
 
-async function openPane(page: Page) {
-  const steer = await openWindow(page, "settings", { fixedClock: true });
+const previewToken = "test-only-grant-preview";
+const realCore = process.env.NOTER_CORE === "stdio";
+
+async function openPane(page: Page, keepToken?: (token: string) => void) {
+  const steer = await openWindow(page, "settings", {
+    fixedClock: true,
+    // Failed assertions can attach an accessibility snapshot even with traces turned off.
+    externalGrantTokenForPage(token) {
+      keepToken?.(token);
+      return previewToken;
+    },
+  });
   await page.getByRole("option", { name: "External Agents" }).click();
   return steer;
 }
@@ -37,6 +54,7 @@ test(`${connect} — Create: Read by default, the token once, copy once, then on
   await page.getByRole("button", { name: "Create" }).click();
   const token = await page.getByRole("textbox", { name: "Token" }).inputValue();
   expect(token.length).toBeGreaterThan(8);
+  if (realCore) expect(token === previewToken).toBe(true);
   expect(await sent(page, "external_grant_create")).toEqual([{ client_label: "Claude Code", access_level: "read" }]);
   await clipboard(page);
   await expect(page.getByText(/other apps on this mac can read the clipboard/i)).toBeVisible();
@@ -88,14 +106,14 @@ test(`${connect} — Last use: returning to the window rereads the grants`, asyn
 
 test(`${connect} — Deep link: the pane sits fourth, after Models & Runtimes`, async ({ page }) => {
   await openWindow(page, "settings", { fixedClock: true });
-  const names = await page.getByRole("listbox", { name: "Settings panes" }).getByRole("option").allTextContents();
-  expect(names.map((n) => n.trim())[3]).toBe("External Agents");
-  expect(names).toHaveLength(12);
+  const panes = page.getByRole("listbox", { name: "Settings panes" }).getByRole("option");
+  await expect(panes).toHaveCount(12);
+  await expect(panes.nth(3)).toHaveText("External Agents");
 });
 
-async function createRow(page: Page) {
+async function createRow(page: Page, name = "Codex laptop") {
   await page.getByRole("button", { name: "Add Grant…" }).click();
-  await page.getByRole("textbox", { name: "Name" }).fill("Codex laptop");
+  await page.getByRole("textbox", { name: "Name" }).fill(name);
   await page.getByRole("button", { name: "Create" }).click();
   const token = await page.getByRole("textbox", { name: "Token" }).inputValue();
   await page.getByRole("button", { name: "Done" }).click();
@@ -128,10 +146,15 @@ const revoke = "cpt-noter-seq-settings-revoke-external-agent";
 
 test(`${revoke} — Cancel restores focus, refusal keeps the row, and confirmation ends an open client's access`, async ({ page }) => {
   await watchAlerts(page);
-  const steer = await openPane(page);
-  const token = await createRow(page);
+  let token: string | undefined;
+  const steer = await openPane(page, (secret) => { token = secret; });
+  const shownToken = await createRow(page);
   const { grants: [grant] } = await steer.invoke("external_grant_list", {}, "settings") as ExternalGrantList;
-  const socket = process.env.NOTER_CORE === "stdio"
+  if (realCore) {
+    expect(shownToken === previewToken).toBe(true);
+    expect(Boolean(token && token !== shownToken)).toBe(true);
+  }
+  const socket = realCore
     ? (await steer.invoke("harness.mcp_run", { tools: [] }) as { socket: string }).socket
     : undefined;
   const client = socket ? openExternalSocket(socket) : undefined;
@@ -155,7 +178,16 @@ test(`${revoke} — Cancel restores focus, refusal keeps the row, and confirmati
     await expect(button).toBeFocused();
     if (client) expect(await client.send("list_commands", {})).toHaveProperty("result");
 
+    await answerAlerts(page, "cancel");
     await button.click();
+    await expect.poll(() => alerts(page)).toHaveLength(3);
+    await expect(button).toBeFocused();
+    expect(await sent(page, "external_grant_revoke")).toEqual([{ grant_id: grant!.id }]);
+    await expect(page.getByText("Couldn't revoke the grant.")).toBeVisible();
+
+    await answerAlerts(page, "confirm");
+    await button.click();
+    await expect.poll(() => alerts(page)).toHaveLength(4);
     await expect(page.getByText("No external agents connected")).toBeVisible();
     await expect(page.getByRole("status").filter({ hasText: "Revoked Codex laptop" })).toHaveCount(1);
     await expect(page.getByRole("button", { name: "Add Grant…" })).toBeFocused();
@@ -173,6 +205,45 @@ test(`${revoke} — Cancel restores focus, refusal keeps the row, and confirmati
   } finally {
     client?.close();
   }
+});
+
+test(`${revoke} — Out-of-order replies focus the next remaining row`, async ({ page }) => {
+  await watchAlerts(page);
+  await openPane(page);
+  for (const name of ["Laptop A", "Laptop B", "Laptop C"]) await createRow(page, name);
+  await answerAlerts(page, "confirm");
+
+  const row = (name: string) => page.locator(".st-row").filter({ hasText: name });
+  const button = (name: string) => row(name).getByRole("button", { name: "Revoke…" });
+  // The first result reaches the UI only after the second row has been removed.
+  await page.evaluate(() => {
+    type Invoke = (...args: unknown[]) => Promise<unknown>;
+    const w = window as unknown as {
+      __noterInvoke?: Invoke;
+      __noterFake: { invoke: Invoke };
+      releaseRevoke: () => void;
+    };
+    const held = new Promise<void>((resolve) => { w.releaseRevoke = resolve; });
+    let holdNext = true;
+    const intercept = (invoke: Invoke, commandIndex: number): Invoke => async (...args) => {
+      const hold = holdNext && args[commandIndex] === "external_grant_revoke";
+      if (hold) holdNext = false;
+      const result = await invoke(...args);
+      if (hold) await held;
+      return result;
+    };
+    if (w.__noterInvoke) w.__noterInvoke = intercept(w.__noterInvoke, 1);
+    else w.__noterFake.invoke = intercept(w.__noterFake.invoke.bind(w.__noterFake), 0);
+  });
+
+  await button("Laptop A").click();
+  await expect.poll(async () => (await sent(page, "external_grant_revoke")).length).toBe(1);
+  await button("Laptop B").click();
+  await expect(row("Laptop B")).toHaveCount(0);
+  await expect(button("Laptop A")).toBeDisabled();
+  await page.evaluate(() => (window as unknown as { releaseRevoke: () => void }).releaseRevoke());
+  await expect(row("Laptop A")).toHaveCount(0);
+  await expect(button("Laptop C")).toBeFocused();
 });
 
 function openExternalSocket(path: string) {
