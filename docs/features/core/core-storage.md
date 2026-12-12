@@ -330,3 +330,4 @@ The system **MUST** have the `core_cold_start` scenario of `harness/perf.toml` (
 ## 7. Change Log
 
 - 2026-11-13: The writer exposes a bounded incremental-vacuum operation for source and call deletion flows.
+- 2026-12-12: A `changes` row's `ts` is the core's clock, not the wall clock: the core gives the store its clock at start (`Store::set_clock`), so read models that count days by the core clock (Activity on a fixed fixture day) list every change, a job run's included (#1577).

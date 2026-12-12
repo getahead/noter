@@ -568,6 +568,11 @@ impl Core {
                 return Err(BootError::Store(e));
             }
         };
+        // Change rows carry the core's time, as every read model counts days by it (#1577).
+        let stamp = deps.clock.clone();
+        store
+            .set_clock(move || stamp.now().0)
+            .map_err(BootError::Load)?;
         let mut snapshot = app::fresh_snapshot(&deps.app_version);
         snapshot.features = deps.features;
         let settings = settings::load(&store).map_err(BootError::Load)?;
