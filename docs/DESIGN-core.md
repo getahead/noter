@@ -352,7 +352,7 @@ For an external client, offsets in `transcript_split_segment` and `transcript_fi
 
 In M6 `history_list`, `history_export`, `activity_get`, `jobs_list`, `job_cancel` and `job_update` are `never`. `proposal_decide` is `never` because accepting a proposal can replay a staged batch whose effects cross access levels.
 
-The core uses the external result projection for `item_get`, `call_get`, `outputs_get` and `proposals_list` at Read access. It removes local-only fields before release, including whole change-log records (`ChangeRow`) at every embedding point, such as `ItemDetail.history`, proposal span before and after values, embedded job run records and embeddings. The projection preserves every other field for the full cloud gate. Commands that can return local-only fields require an approved projection to be eligible.
+The core uses the external result projection for `item_get`, `call_get`, `outputs_get`, `proposals_list` and `today_get` at Read access. It removes local-only fields before release, including whole change-log records (`ChangeRow`) at every embedding point, such as `ItemDetail.history`, proposal span before and after values, embedded job run records and embeddings. The projection preserves every other field for the full cloud gate. Commands that can return local-only fields require an approved projection to be eligible.
 
 #### External caller identity
 
