@@ -1613,6 +1613,62 @@ impl noter_core::Clock for Tick {
 }
 
 #[tokio::test]
+async fn audit_list_identifies_external_release_and_keeps_model_run_fields_null() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = Arc::new(
+        Core::open(
+            dir.path(),
+            CoreDeps {
+                llm: noter_core::Adapters::scripted(&noter_core::Scripted::new()),
+                ..deps()
+            },
+        )
+        .unwrap(),
+    );
+    transcript_fixture(&core);
+    let grant = create(&core, ExternalGrantLevel::Read).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &grant.token).await;
+    let reply = invoke(&mut socket, "call_get", json!({"call_id": "call_visible"})).await;
+    assert!(reply["result"]["result"].is_object(), "{reply}");
+    let run = noter_core::testing::llm_run(
+        &core,
+        noter_llm::Skill::PostCall.id(),
+        vec![("seg_1".into(), "Model run input".into())],
+    )
+    .await
+    .unwrap();
+
+    let page = dispatch_json(
+        &*core,
+        &window(WindowLabel::Settings),
+        "audit_list",
+        json!({"page": {}}),
+        None,
+    )
+    .await
+    .unwrap();
+    let rows = page["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    let external = rows
+        .iter()
+        .find(|row| row["kind"] == "tool_result")
+        .unwrap();
+    assert_eq!(external["destination"], grant.grant.client_label);
+    assert_eq!(external["recipient_kind"], "external");
+    assert_eq!(external["grant_id"], json!(grant.grant.id));
+    assert_eq!(external["command_or_tool_name"], "call_get");
+    assert_eq!(external.get("llm_run_id"), Some(&Value::Null));
+    assert_eq!(external.get("runtime"), Some(&Value::Null));
+
+    let model = rows.iter().find(|row| row["kind"] == "run").unwrap();
+    assert_eq!(model["llm_run_id"], run["llm_run_id"]);
+    for field in ["recipient_kind", "grant_id", "command_or_tool_name"] {
+        assert_eq!(model.get(field), Some(&Value::Null), "{field}");
+    }
+}
+
+#[tokio::test]
 async fn external_audit_export_keeps_grant_and_command_with_duplicate_labels() {
     let dir = tempfile::tempdir().unwrap();
     let core = Arc::new(

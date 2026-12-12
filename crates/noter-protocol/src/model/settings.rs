@@ -467,17 +467,22 @@ pub enum AuditWhat {
     CredentialCheck,
 }
 
-/// One row of `audit_log`: one per LLM run (the packet) plus, for a run on a cloud runtime,
-/// one per noter-mcp tool result, redacted before it left (O2).
+/// The kind of activity recorded in `audit_log`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum AuditKind {
     /// The packet a run started with.
     Run,
-    /// A noter-mcp tool result returned to a cloud run.
+    /// A noter-mcp tool result returned to a cloud run or an external client.
     ToolResult,
     /// A live lookup in one of the user's MCP sources (only in "Cloud allowed", D1).
     Lookup,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum AuditRecipientKind {
+    External,
 }
 
 /// "14:32 — 1.8 KB of transcript from the planning call went to Claude".
@@ -494,6 +499,15 @@ pub struct AuditEntry {
     pub what: AuditWhat,
     pub bytes_out: u32,
     pub redacted: bool,
+    /// The recipient kind for an external MCP release.
+    #[serde(default)]
+    pub recipient_kind: Option<AuditRecipientKind>,
+    /// The grant that authorized an external MCP release.
+    #[serde(default)]
+    pub grant_id: Option<ExternalGrantId>,
+    /// The command or tool whose result was released to the external client.
+    #[serde(default)]
+    pub command_or_tool_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]

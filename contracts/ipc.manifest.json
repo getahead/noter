@@ -2638,7 +2638,7 @@
       ]
     }
   ],
-  "contract_version": "2.49",
+  "contract_version": "2.50",
   "default_retryable": [
     "not_ready",
     "internal",

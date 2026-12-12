@@ -2123,6 +2123,9 @@ pub fn world() -> FakeWorld {
                 what: AuditWhat::TranscriptDelta,
                 bytes_out: 1843,
                 redacted: true,
+                recipient_kind: None,
+                grant_id: None,
+                command_or_tool_name: None,
             },
             AuditEntry {
                 id: AuditId(s("aud_2")),
@@ -2135,6 +2138,9 @@ pub fn world() -> FakeWorld {
                 what: AuditWhat::FullTranscript,
                 bytes_out: 612,
                 redacted: true,
+                recipient_kind: None,
+                grant_id: None,
+                command_or_tool_name: None,
             },
         ],
         performance: PerfOverview {

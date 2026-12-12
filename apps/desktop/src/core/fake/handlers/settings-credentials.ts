@@ -173,7 +173,16 @@ export function settingsHandlers(fake: Core.FakeCore): Core.Handlers {
   },
   audit_list: (a, { world }) => {
     const rows = world.audit.filter((r) => (a.from == null || r.at >= a.from) && (a.to == null || r.at <= a.to) && (a.call_id == null || r.call?.id === a.call_id));
-    return shared.pageRows(a.page, rows);
+    const page = shared.pageRows(a.page, rows);
+    return {
+      ...page,
+      rows: page.rows.map((row) => ({
+        ...row,
+        recipient_kind: row.recipient_kind ?? null,
+        grant_id: row.grant_id ?? null,
+        command_or_tool_name: row.command_or_tool_name ?? null,
+      })),
+    };
   },
   audit_export: (a) => ({ path: `~/Downloads/Noter privacy log.${a.format === "json" ? "json" : "md"}`, files: 1 }),
   share_test_run: (a, { world }) => ({
