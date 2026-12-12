@@ -547,3 +547,46 @@ async fn an_evidence_closed_item_reads_its_closing_evidence_until_it_is_reopened
         "a reopened item points at nothing"
     );
 }
+
+// #1577: a job run's change carries the core's clock, not the wall clock, so on a fixed clock
+// (the harness, the fixture day) today's Activity lists it.
+#[tokio::test]
+async fn a_run_s_closure_is_stamped_with_the_core_clock_and_listed_today() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, _) = open(dir.path());
+    seed(&core, "accepted", "open");
+    let CloseOutcome::Closed { change_id, .. } = core
+        .close_on_evidence("itm_1", Rev(3), jira_done(NOW - 1_000), run())
+        .unwrap()
+    else {
+        panic!("closes");
+    };
+    let id = change_id.clone();
+    let ts: i64 = core
+        .store()
+        .read(move |c| {
+            c.query_row("SELECT ts FROM changes WHERE id = ?", [id.as_str()], |r| {
+                r.get(0)
+            })
+        })
+        .unwrap();
+    assert_eq!(ts, NOW);
+    let today = core
+        .activity_get(
+            &main_window(),
+            ActivityArgs {
+                day: None,
+                actor: ActorFilter::All,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(
+        today
+            .groups
+            .iter()
+            .flat_map(|g| &g.changes)
+            .any(|c| c.id == change_id),
+        "{today:?}"
+    );
+}

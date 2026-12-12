@@ -207,6 +207,16 @@ impl Store {
         *lock(&self.state)
     }
 
+    /// Stamps every change row the writer logs from now on with `now` (ms) instead of the wall
+    /// clock: the core passes its own clock, so a fixed clock (tests, the harness's fixture day)
+    /// sees its changes on its own day (#1577).
+    pub fn set_clock(
+        &self,
+        now: impl Fn() -> i64 + Send + Sync + 'static,
+    ) -> Result<(), CoreError> {
+        self.on_writer(move |conn| register_clock(conn, now).map_err(internal))
+    }
+
     /// Read on a pooled read-only connection (read models).
     // @cpt-algo:cpt-noter-algo-core-storage-snapshot-read:p2
     pub fn read<T>(
@@ -364,7 +374,29 @@ fn open_writer(path: &Path) -> rusqlite::Result<Connection> {
     conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
     conn.busy_timeout(BUSY_TIMEOUT)?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
+    register_clock(&conn, now_ms)?;
     Ok(conn)
+}
+
+/// `noter_now()`: the time (ms) the writer stamps on a change row, the wall clock until the
+/// core sets its own (`Store::set_clock`).
+fn register_clock(
+    conn: &Connection,
+    now: impl Fn() -> i64 + Send + Sync + 'static,
+) -> rusqlite::Result<()> {
+    conn.create_scalar_function(
+        "noter_now",
+        0,
+        rusqlite::functions::FunctionFlags::SQLITE_UTF8,
+        move |_| Ok(now()),
+    )
+}
+
+/// The time to stamp on a change written on `conn`: the store's clock on the writer, the wall
+/// clock on a connection that has none.
+pub(crate) fn stamp(conn: &Connection) -> i64 {
+    conn.query_row("SELECT noter_now()", [], |r| r.get(0))
+        .unwrap_or_else(|_| now_ms())
 }
 
 fn open_reader(path: &Path) -> rusqlite::Result<Connection> {
@@ -473,5 +505,54 @@ mod tests {
         for (e, text) in cases {
             assert!(e.to_string().contains(text), "{e}");
         }
+    }
+
+    // #1577: change rows carry the store's clock once the core sets it; a connection without one
+    // (not the writer) stamps the wall clock.
+    #[test]
+    fn change_rows_carry_the_clock_the_store_was_given() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("noter.db"), &[MIGRATIONS]).unwrap();
+        let meta = || ChangeMeta {
+            actor: noter_protocol::model::Actor::You,
+            summary: "Changed a setting".into(),
+            reason: "test".into(),
+            evidence_ids: vec![],
+            batch_id: None,
+            undoable: false,
+            surface: None,
+        };
+        let logged = || Logged {
+            entity_type: "setting",
+            entity_id: "general.theme".into(),
+            field: None,
+            before: None,
+            after: None,
+            delta: None,
+        };
+        let ts = |store: &Store, id: String| -> i64 {
+            store
+                .read(move |c| {
+                    c.query_row("SELECT ts FROM changes WHERE id = ?1", [id], |r| r.get(0))
+                })
+                .unwrap()
+        };
+        let before = now_ms();
+        let wall = store
+            .write_with(meta(), move |_| Ok(((), vec![logged()])))
+            .unwrap();
+        assert!(ts(&store, wall.change_ids[0].as_str().into()) >= before);
+
+        store.set_clock(|| 1_700_000_000_000).unwrap();
+        let fixed = store
+            .write_with(meta(), move |_| Ok(((), vec![logged()])))
+            .unwrap();
+        assert_eq!(
+            ts(&store, fixed.change_ids[0].as_str().into()),
+            1_700_000_000_000
+        );
+
+        let plain = Connection::open_in_memory().unwrap();
+        assert!(stamp(&plain) >= before);
     }
 }
