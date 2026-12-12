@@ -50,7 +50,14 @@ describe.skipIf(isFake)("credentials slice 1 on the real core (2.25)", () => {
     for (let i = 0; i < 3; i++) await control("llm_run", { skill: "post-call", items: [{ id: "seg_1", text: PAYLOAD }] });
     const first = await call<Page<AuditEntry>>("settings", "audit_list", { page: { limit: 2 } });
     expect(first.rows).toHaveLength(2);
-    expect(first.rows[0]).toMatchObject({ kind: "run", what: "full_transcript", destination: expect.any(String) });
+    expect(first.rows[0]).toMatchObject({
+      kind: "run",
+      what: "full_transcript",
+      destination: expect.any(String),
+      recipient_kind: null,
+      grant_id: null,
+      command_or_tool_name: null,
+    });
     expect(first.next_cursor).not.toBeNull();
     const rest = await call<Page<AuditEntry>>("settings", "audit_list", { page: { cursor: first.next_cursor, limit: 2 } });
     expect(rest.rows).toHaveLength(1);

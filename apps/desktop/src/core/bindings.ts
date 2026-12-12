@@ -525,6 +525,12 @@ export type AuditEntry = {
 	what: AuditWhat,
 	bytes_out: number,
 	redacted: boolean,
+	/**  The recipient kind for an external MCP release. */
+	recipient_kind?: AuditRecipientKind | null,
+	/**  The grant that authorized an external MCP release. */
+	grant_id?: ExternalGrantId | null,
+	/**  The command or tool whose result was released to the external client. */
+	command_or_tool_name?: string | null,
 };
 
 export type AuditExportArgs = {
@@ -538,14 +544,11 @@ export type AuditExportArgs = {
 /**  Opaque identifier: a core-generated ULID with a type prefix (see `PREFIX`); the UI never parses it. */
 export type AuditId = string;
 
-/**
- *  One row of `audit_log`: one per LLM run (the packet) plus, for a run on a cloud runtime,
- *  one per noter-mcp tool result, redacted before it left (O2).
- */
+/**  The kind of activity recorded in `audit_log`. */
 export type AuditKind = 
 /**  The packet a run started with. */
 "run" | 
-/**  A noter-mcp tool result returned to a cloud run. */
+/**  A noter-mcp tool result returned to a cloud run or an external client. */
 "tool_result" | 
 /**  A live lookup in one of the user's MCP sources (only in "Cloud allowed", D1). */
 "lookup";
@@ -557,6 +560,8 @@ export type AuditListArgs = {
 	call_id?: CallId | null,
 	page: PageRequest,
 };
+
+export type AuditRecipientKind = "external";
 
 export type AuditWhat = "transcript_delta" | "full_transcript" | "outputs" | "document_excerpts" | "search_question" | "evidence_lookup" | "live_mcp_query" | "handoff_prompt" | 
 /**  The short test request of an API key or own-account check: none of the user's text. */
@@ -4185,7 +4190,7 @@ export type WriterInfo = {
 // ───────────────────────── contract surface ─────────────────────────
 
 // @cpt-interface:cpt-noter-interface-ui-core-ipc:p1
-export const CONTRACT_VERSION = "2.49";
+export const CONTRACT_VERSION = "2.50";
 
 export type Result<T, E = CoreError> = { status: "ok"; data: T } | { status: "error"; error: E };
 

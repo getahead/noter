@@ -3,6 +3,7 @@
 // an idempotent revoke that ends access, and a list in creation order without revoked grants.
 import { afterEach, describe, expect, it } from "vitest";
 
+import type { AuditEntry, Page } from "../bindings";
 import { FakeCore } from "./fake-core";
 import { authenticateExternal, seedExternalGrants } from "./handlers/external-grants";
 
@@ -97,5 +98,43 @@ describe("fake external grants (cpt-noter-flow-core-external-mcp-grant)", () => 
     const main = new FakeCore({ window: "main", world: first.world });
     cores.push(main);
     await expect(main.invoke("external_grant_list", {})).rejects.toMatchObject({ code: "window_not_allowed" });
+  });
+});
+
+describe("fake external audit", () => {
+  it("returns external audit metadata and normalizes legacy fake rows", async () => {
+    const fake = settings();
+    fake.setWorld((world) => {
+      const [model] = world.audit;
+      delete model.recipient_kind;
+      delete model.grant_id;
+      delete model.command_or_tool_name;
+      world.audit.push({
+        ...model,
+        id: "aud_external",
+        kind: "tool_result",
+        destination: "Editor",
+        llm_run_id: null,
+        runtime: null,
+        recipient_kind: "external",
+        grant_id: "grt_editor",
+        command_or_tool_name: "call_get",
+      });
+    });
+
+    const { rows } = await fake.invoke("audit_list", { page: {} }) as Page<AuditEntry>;
+    expect(rows.find((row) => row.kind === "run")).toMatchObject({
+      recipient_kind: null,
+      grant_id: null,
+      command_or_tool_name: null,
+    });
+    expect(rows.find((row) => row.id === "aud_external")).toMatchObject({
+      destination: "Editor",
+      llm_run_id: null,
+      runtime: null,
+      recipient_kind: "external",
+      grant_id: "grt_editor",
+      command_or_tool_name: "call_get",
+    });
   });
 });

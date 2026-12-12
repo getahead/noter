@@ -391,7 +391,7 @@
       "transcription_language": null,
       "version": 1
     },
-    "contract_version": "2.49",
+    "contract_version": "2.50",
     "copilot": {
       "agents": [
         {
@@ -762,10 +762,13 @@
         "started_at": 1792137600000,
         "title": "Planning: VHI 8.0 drawer redesign"
       },
+      "command_or_tool_name": null,
       "destination": "api.anthropic.com",
+      "grant_id": null,
       "id": "aud_1",
       "kind": "run",
       "llm_run_id": "llm_tick_14",
+      "recipient_kind": null,
       "redacted": true,
       "runtime": "claude_api_key",
       "what": "transcript_delta"
@@ -779,10 +782,13 @@
         "started_at": 1790949600000,
         "title": "Backend sync"
       },
+      "command_or_tool_name": null,
       "destination": "api.anthropic.com",
+      "grant_id": null,
       "id": "aud_2",
       "kind": "tool_result",
       "llm_run_id": "llm_tick_14",
+      "recipient_kind": null,
       "redacted": true,
       "runtime": "claude_api_key",
       "what": "full_transcript"

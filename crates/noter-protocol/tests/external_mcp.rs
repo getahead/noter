@@ -1,5 +1,7 @@
 use noter_protocol::ipc::{command, Caller, ExternalAccess, COMMANDS};
-use noter_protocol::model::{Actor, FixTermArgs, SegmentView, SettingsPane, SplitSegmentArgs};
+use noter_protocol::model::{
+    Actor, AuditEntry, FixTermArgs, SegmentView, SettingsPane, SplitSegmentArgs,
+};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -193,6 +195,30 @@ fn fixed_exclusions_are_never_exposed() {
 fn round_trip<T: DeserializeOwned + Serialize>(wire: Value) {
     let decoded: T = serde_json::from_value(wire.clone()).unwrap();
     assert_eq!(serde_json::to_value(decoded).unwrap(), wire);
+}
+
+#[test]
+fn legacy_audit_entry_round_trips_with_null_external_fields() {
+    let legacy = json!({
+        "id": "aud_legacy",
+        "kind": "run",
+        "llm_run_id": "llm_legacy",
+        "at": 1234,
+        "call": null,
+        "runtime": "claude_api_key",
+        "destination": "api.anthropic.com",
+        "what": "full_transcript",
+        "bytes_out": 100,
+        "redacted": true
+    });
+    let decoded: AuditEntry = serde_json::from_value(legacy.clone()).unwrap();
+
+    let mut expected = legacy;
+    expected["recipient_kind"] = Value::Null;
+    expected["grant_id"] = Value::Null;
+    expected["command_or_tool_name"] = Value::Null;
+    assert_eq!(serde_json::to_value(decoded).unwrap(), expected);
+    round_trip::<AuditEntry>(expected);
 }
 
 #[test]
