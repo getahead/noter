@@ -43,6 +43,7 @@ tauri-plugin-global-shortcut = "2"
 tauri-plugin-updater = "2"
 # NB10 (D-34): tag v2.1.1, pinned by rev; deny.toml allows this git source only.
 tauri-nspanel = { git = "https://github.com/ahkohd/tauri-nspanel", rev = "ef6e3090a6083c653955ca0b6e7f6c6ae1453d40" }
+tokio = { version = "1", features = ["rt"] }
 
 [dev-dependencies]
 # A throwaway key signs the local feed's update in tests; no key is ever committed.
@@ -50,3 +51,4 @@ base64 = "0.23"
 minisign = "0.10"
 tauri = { version = "2", features = ["test"] }
 tempfile = "3"
+tokio = { version = "1", features = ["macros", "time"] }

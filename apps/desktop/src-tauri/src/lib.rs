@@ -9,6 +9,7 @@ pub mod e2e_log;
 mod footprint;
 mod keychain;
 mod machine;
+mod mcp_boot;
 mod native;
 #[cfg(target_os = "macos")]
 mod objc_exceptions;
@@ -372,22 +373,15 @@ fn boot<R: Runtime>(
         secrets: Arc::new(keychain::Keychain),
         account_cli: Arc::new(accounts),
         mcp_source: Arc::new(HttpMcp::new(browser(surfaces.clone()))),
-        mcp_binary: exe.as_deref().and_then(bundled_mcp),
         machine: machine::read(),
         footprint: Arc::new(footprint::MacFootprint::new()),
         ..CoreDeps::new(Arc::new(SystemClock), events)
     };
-    match Core::open(&dir, deps) {
+    let runtime = tauri::async_runtime::handle();
+    match mcp_boot::open_core(&dir, deps, exe.as_deref(), runtime.inner(), |core| {
+        surfaces.attach(core);
+    }) {
         Ok(core) => {
-            let core = Arc::new(core);
-            surfaces.attach(&core);
-            let socket_core = core.clone();
-            // @cpt-flow:cpt-noter-flow-core-external-mcp-authenticate:p1
-            tauri::async_runtime::spawn(async move {
-                if socket_core.serve_socket().await.is_err() {
-                    eprintln!("noter: could not start the MCP socket");
-                }
-            });
             // On the async runtime, which first run keeps for macOS's notices (other threads).
             tauri::async_runtime::block_on(async { core.start_first_run() });
             if let Some(main) = objc2::MainThreadMarker::new() {
@@ -405,12 +399,6 @@ fn boot<R: Runtime>(
             Booted(Err(e.to_string()))
         }
     }
-}
-
-// @cpt-flow:cpt-noter-flow-core-mcp-start:p1
-fn bundled_mcp(exe: &Path) -> Option<PathBuf> {
-    let binary = exe.parent()?.join("noter-mcp");
-    binary.is_file().then_some(binary)
 }
 
 /// Opens an indexed MCP server's sign-in page in the user's browser.
@@ -758,22 +746,6 @@ mod tests {
     use noter_protocol::model::{StreamEndReason, WindowLabel};
     use noter_protocol::Seq;
     use std::sync::Mutex;
-
-    #[test]
-    fn bundled_mcp_requires_a_file_next_to_the_app_executable() {
-        let dir = tempfile::tempdir().unwrap();
-        let macos = dir.path().join("Noter.app/Contents/MacOS");
-        std::fs::create_dir_all(&macos).unwrap();
-        let exe = macos.join("Noter");
-        let mcp = macos.join("noter-mcp");
-
-        assert_eq!(bundled_mcp(&exe), None);
-        std::fs::create_dir(&mcp).unwrap();
-        assert_eq!(bundled_mcp(&exe), None);
-        std::fs::remove_dir(&mcp).unwrap();
-        std::fs::write(&mcp, []).unwrap();
-        assert_eq!(bundled_mcp(&exe), Some(mcp));
-    }
 
     #[test]
     fn startup_setup_target_follows_persisted_setup_completion() {
