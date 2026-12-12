@@ -10,7 +10,7 @@ use rusqlite::{
 };
 use serde_json::{Map, Value};
 
-use crate::{internal, now_ms, Store};
+use crate::{internal, Store};
 
 /// The wanted state of one row: `values` are the columns to set. `id` and `rev` are the store's.
 #[derive(Debug, Clone, PartialEq)]
@@ -545,7 +545,7 @@ fn insert_change(
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
         params![
             change_id.as_str(),
-            now_ms(),
+            crate::stamp(tx),
             actor_column(&meta.actor),
             change.entity_type,
             change.entity_id,
