@@ -122,7 +122,7 @@ Users can set or withdraw access for each client in Settings. The core applies t
 
 ### Authenticate a client connection
 
-- [ ] `p7` - **ID**: `cpt-noter-flow-core-external-mcp-authenticate`
+- [x] `p7` - **ID**: `cpt-noter-flow-core-external-mcp-authenticate`
 
 **Actor**: External client and its stdio bridge.
 
@@ -133,17 +133,17 @@ Users can set or withdraw access for each client in Settings. The core applies t
 - The bridge reports `not_ready` when the core is unavailable. The socket returns `-32602` for malformed socket parameters and `-32001` for missing, invalid or revoked credentials.
 
 **Steps**:
-1. [ ] - `p1` - Client starts the bundled `noter-mcp` binary in external mode with the grant token and connects to the existing mode 0600 `run/core.sock` - `inst-authenticate-connect`
-2. [ ] - `p1` - Core validates the external socket request before treating it as a grant request - `inst-authenticate-parse`
-3. [ ] - `p1` - Core hashes the supplied token and compares digests in constant time to verify an active grant - `inst-authenticate-verify`
-4. [ ] - `p1` - **IF** verification fails **RETURN** the generic authentication error without grant metadata - `inst-authenticate-refuse`
-5. [ ] - `p1` - Bind the connection to the verified grant for its lifetime and reject a switch to another grant or to per-run authentication - `inst-authenticate-bind`
-6. [ ] - `p1` - Open the external session in the shared result gate with an empty connection redaction map - `inst-authenticate-enter-gate`
-7. [ ] - `p1` - Mark the connection ready to process external discovery and invocation - `inst-authenticate-ready`
+1. [x] - `p1` - Client starts the bundled `noter-mcp` binary in external mode with the grant token and connects to the existing mode 0600 `run/core.sock` - `inst-authenticate-connect`
+2. [x] - `p1` - Core validates the external socket request before treating it as a grant request - `inst-authenticate-parse`
+3. [x] - `p1` - Core hashes the supplied token and compares digests in constant time to verify an active grant - `inst-authenticate-verify`
+4. [x] - `p1` - **IF** verification fails **RETURN** the generic authentication error without grant metadata - `inst-authenticate-refuse`
+5. [x] - `p1` - Bind the connection to the verified grant for its lifetime and reject a switch to another grant or to per-run authentication - `inst-authenticate-bind`
+6. [x] - `p1` - Open the external session in the shared result gate with an empty connection redaction map - `inst-authenticate-enter-gate`
+7. [x] - `p1` - Mark the connection ready to process external discovery and invocation - `inst-authenticate-ready`
 
 ### Discover allowed commands
 
-- [ ] `p7` - **ID**: `cpt-noter-flow-core-external-mcp-discover`
+- [x] `p7` - **ID**: `cpt-noter-flow-core-external-mcp-discover`
 
 **Actor**: External client.
 
@@ -154,11 +154,11 @@ Users can set or withdraw access for each client in Settings. The core applies t
 - A revoked grant cannot discover commands. A failed gate check or audit prevents delivery.
 
 **Steps**:
-1. [ ] - `p1` - Bridge answers MCP initialization and `tools/list` with the protocol-generated schemas for `list_commands` and `invoke_command` - `inst-discover-schemas`
-2. [ ] - `p1` - Client calls `list_commands` and the bridge forwards the call on the authenticated socket - `inst-discover-request`
-3. [ ] - `p1` - Core runs `cpt-noter-algo-core-external-mcp-authorize` to select the currently permitted registry entries - `inst-discover-filter`
-4. [ ] - `p1` - Core assembles the command names, argument and result type names, and access levels. Use the projected result type names for commands that return projected results - `inst-discover-metadata`
-5. [ ] - `p1` - Run `cpt-noter-algo-core-external-mcp-release` and **RETURN** the gated and audited result - `inst-discover-return`
+1. [x] - `p1` - Bridge answers MCP initialization and `tools/list` with the protocol-generated schemas for `list_commands` and `invoke_command` - `inst-discover-schemas`
+2. [x] - `p1` - Client calls `list_commands` and the bridge forwards the call on the authenticated socket - `inst-discover-request`
+3. [x] - `p1` - Core runs `cpt-noter-algo-core-external-mcp-authorize` to select the currently permitted registry entries - `inst-discover-filter`
+4. [x] - `p1` - Core assembles the command names, argument and result type names, and access levels. Use the projected result type names for commands that return projected results - `inst-discover-metadata`
+5. [x] - `p1` - Run `cpt-noter-algo-core-external-mcp-release` and **RETURN** the gated and audited result - `inst-discover-return`
 
 ### Read a whole transcript
 
