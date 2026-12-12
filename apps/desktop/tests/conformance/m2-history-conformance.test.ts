@@ -79,6 +79,47 @@ describe("change_undo and change_redo", () => {
     for (const r of ok(await list()).rows) if (r.status !== "undone") expect(r.undone_at ?? null).toBeNull();
   });
 
+  // #1647: a redo appends an applied row with the same summary and batch; the original stays undone with its undo
+  // time. The original's handle then acts on the newest row of its chain, and both rows read the chain's state.
+  it("a redo appends a row and the original handle acts on the newest row of its chain", async () => {
+    const id = await rename("Chain");
+    const at = ok(await list()).rows.find((r) => r.id === id)!;
+    const row = async (change_id: ChangeId) => ok(await list()).rows.find((r) => r.id === change_id)!;
+    ok(await main.changeUndo(byChange(id)));
+    const undoneAt = (await row(id)).undone_at;
+
+    expect(ok(await main.changeRedo(byChange(id)))).toMatchObject({ undone: 1, skipped_edited_later: 0 });
+    const redone = ok(await list()).rows[0]!;
+    expect(redone.id).not.toBe(id);
+    expect(redone).toMatchObject({ summary: at.summary, batch_id: at.batch_id, status: "applied", undoable: true, redoable: false });
+    expect(redone.undone_at ?? null).toBeNull();
+    expect(await row(id)).toMatchObject({ status: "undone", undoable: false, redoable: false, undone_at: undoneAt });
+    expect(refused(await main.changeRedo(byChange(id))).code).toBe("not_undone");
+
+    expect(ok(await main.changeUndo(byChange(id)))).toMatchObject({ undone: 1 });
+    expect(await row(redone.id)).toMatchObject({ status: "undone", undoable: false, redoable: true });
+    expect((await row(redone.id)).undone_at).toEqual(expect.any(Number));
+    expect(await row(id)).toMatchObject({ status: "undone", redoable: true, undone_at: undoneAt });
+    expect(refused(await main.changeUndo(byChange(redone.id))).code).toBe("already_undone");
+
+    expect(ok(await main.changeRedo(byChange(redone.id)))).toMatchObject({ undone: 1 });
+    const again = ok(await list()).rows[0]!;
+    expect(again).toMatchObject({ summary: at.summary, status: "applied", undoable: true });
+    for (const old of [id, redone.id]) expect(await row(old)).toMatchObject({ status: "undone", redoable: false });
+  });
+
+  it("a redone batch keeps its size and undoes again as one batch", async () => {
+    const set = ok(await main.callTagsSet({ call_ids: [LIVE_CALL, PAST_CALL], add: ["Chain"], remove: [] }));
+    const batch = { target: { type: "batch" as const, batch_id: set.batch_id! } };
+    ok(await main.changeUndo(batch));
+    expect(ok(await main.changeRedo(batch))).toMatchObject({ undone: 2, skipped_edited_later: 0 });
+    const rows = ok(await list({ batch_id: set.batch_id! })).rows;
+    expect(rows.map((r) => r.status).sort()).toEqual(["applied", "applied", "undone", "undone"]);
+    for (const r of rows) expect(r.batch_size).toBe(2);
+    expect(ok(await main.changeUndo(batch))).toMatchObject({ undone: 2, skipped_edited_later: 0 });
+    expect(ok(await list({ batch_id: set.batch_id! })).rows.every((r) => r.status === "undone")).toBe(true);
+  });
+
   it("a batch with one row edited later reverses the rest and counts the kept row", async () => {
     const set = ok(await main.callTagsSet({ call_ids: [LIVE_CALL, PAST_CALL], add: ["Launch"], remove: [] }));
     const batch = { target: { type: "batch" as const, batch_id: set.batch_id! } };

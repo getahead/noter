@@ -29,6 +29,7 @@ import type {
   SpeakerView,
   TimestampMs,
   TopicRow,
+  UndoTarget,
   TodayView,
   UpcomingCall,
 } from "../../bindings";
@@ -125,7 +126,8 @@ export function logChange(fake: FakeCore, world: World, row: ChangeInput): Chang
     batch_id: null,
     ...row,
     id,
-    at: now(),
+    // The world's clock, as the core stamps change rows on its own (#1663): a fixture day lists them.
+    at: world.now,
     batch_size: 1,
     evidence: [],
     confidence: null,
@@ -140,10 +142,41 @@ export function bump(item: ItemView): ItemView {
   return item;
 }
 
+/**
+ * A redo row's original, as the core's `redo_of` (#1647): a redo appends an applied row and the original stays undone.
+ * The contract does not carry the link, so the fake keeps it beside the rows.
+ */
+const redoOf = new WeakMap<ChangeRow, ChangeRow>();
+export const rootOf = (row: ChangeRow): ChangeRow => redoOf.get(row) ?? row;
+/** The newest row of a change's chain (`world.changes` is newest first): its status is the change's state. */
+export const latestOf = (world: World, root: ChangeRow): ChangeRow => world.changes.find((c) => c === root || redoOf.get(c) === root) ?? root;
+
+/** The chain roots a handle names: the change's own, or a batch's original rows. */
+export function rootsOf(world: World, target: UndoTarget): ChangeRow[] {
+  if (target.type === "batch") return world.changes.filter((c) => c.batch_id === target.batch_id && !redoOf.has(c));
+  const row = world.changes.find((c) => c.id === target.change_id);
+  return row ? [rootOf(row)] : [];
+}
+
+/** Redoes an undone row: a new applied row with its summary, actor and batch, linked to the chain's original. */
+export function appendRedo(fake: FakeCore, world: World, row: ChangeRow): void {
+  row.redoable = false;
+  const { entity, summary, actor, reason, field, before, after, batch_id } = row;
+  logChange(fake, world, { entity, summary, actor, reason, field, before, after, batch_id, undoable: true });
+  const redo = world.changes[0]!;
+  Object.assign(redo, { batch_size: row.batch_size, evidence: row.evidence, confidence: row.confidence });
+  redoOf.set(redo, rootOf(row));
+}
+
 // @cpt-flow:cpt-noter-flow-core-history-undo-read:p1
 export function historyRows(world: World, rows: ChangeRow[]): ChangeRow[] {
-  // Fixture rows can already summarize a batch; new batches have one stored row per item.
-  return rows.map((r) => r.batch_id ? { ...r, batch_size: Math.max(r.batch_size, world.changes.filter((c) => c.batch_id === r.batch_id).length) } : r);
+  return rows.map((r) => {
+    // Every row of a chain reads whether the change can be redone from its newest row, as the core does.
+    const latest = latestOf(world, rootOf(r));
+    const row = latest === r ? r : { ...r, redoable: latest.status === "undone" && latest.redoable };
+    // Fixture rows can already summarize a batch; new batches have one stored row per item, redo rows not counted.
+    return row.batch_id ? { ...row, batch_size: Math.max(row.batch_size, world.changes.filter((c) => c.batch_id === row.batch_id && !redoOf.has(c)).length) } : row;
+  });
 }
 
 export function namingState(world: World, callId: string) {
