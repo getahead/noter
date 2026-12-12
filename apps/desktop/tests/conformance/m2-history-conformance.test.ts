@@ -74,8 +74,7 @@ describe("change_undo and change_redo", () => {
     expect(applied.undone_at ?? null).toBeNull();
     ok(await main.changeUndo(byChange(id)));
     const undone = ok(await list()).rows.find((r) => r.id === id)!;
-    // The real core sends the time with the core follow-up of #1588; until then it may be absent.
-    if (s.target === "fake" || undone.undone_at != null) expect(undone.undone_at).toBeGreaterThanOrEqual(applied.at);
+    expect(undone.undone_at).toBeGreaterThanOrEqual(applied.at);
     ok(await main.changeRedo(byChange(id)));
     for (const r of ok(await list()).rows) if (r.status !== "undone") expect(r.undone_at ?? null).toBeNull();
   });

@@ -2760,10 +2760,11 @@ The change log; proposals are rows with status `proposed`. Change from the PRD: 
 | undoable | INTEGER | 0 for irreversible deletes and retention |
 | redo_of | TEXT NULL | For rows written by a redo: the undone row they re-apply |
 | surface | TEXT NULL | `menu`, `menu_bar`, `hotkey` or `notification` for `Caller::Native`. NULL for a window, job, model run or external caller. |
+| undone_at | INTEGER NULL | When an undo set `status` to `undone` (core clock). NULL for rows never undone and rows undone before migration 9 (#1588) |
 
 **PK**: id
 
-**Constraints**: Append-only: updates only to `status`
+**Constraints**: Append-only: updates only to `status` and, with an undo, `undone_at`
 
 **Additional info**: Indexes on (entity_type, entity_id, ts), batch_id, status. Redo has no token and no time window: it writes new rows with `redo_of`, and the undone rows keep their status
 
