@@ -1,5 +1,48 @@
 # Changelog
 
+## [0.34.0](https://github.com/getahead/noter/compare/v0.33.0...v0.34.0) (2026-12-12)
+
+
+### Features
+
+* **contract:** an undone change says when it was undone ([#1646](https://github.com/getahead/noter/issues/1646)) ([76d643a](https://github.com/getahead/noter/commit/76d643a96d3bff54d2ce7bc85652848b7472249c))
+* **contract:** audit entries name the external client, grant and command (M6) ([#1671](https://github.com/getahead/noter/issues/1671)) ([dcdc80d](https://github.com/getahead/noter/commit/dcdc80d43f8d1d32cd693578a7046af726472a5a))
+* **contract:** external MCP access levels, grants and release token (M6) ([#1625](https://github.com/getahead/noter/issues/1625)) ([49bb57f](https://github.com/getahead/noter/commit/49bb57f95aab52105023358af54aac5a9432f6bb))
+* **core:** an accepted correction survives archive reruns and keeps its term ranges ([#1581](https://github.com/getahead/noter/issues/1581)) ([c3a744c](https://github.com/getahead/noter/commit/c3a744c252fe9732318ee32f8255e73b49c6a5b1))
+* **core:** external agent grants, authentication and access checks (M6) ([#1627](https://github.com/getahead/noter/issues/1627)) ([6c4ead4](https://github.com/getahead/noter/commit/6c4ead44eb52922f3427ff874d4c3c6cda956504))
+* **core:** external agent reads, edits and deletes through the privacy gate (M6) ([#1664](https://github.com/getahead/noter/issues/1664)) ([b84dca3](https://github.com/getahead/noter/commit/b84dca33f707beb3e0dedd5d981038ba2dba8bdb))
+* **core:** judge the owner's later words with the local model and propose closing the item ([#1631](https://github.com/getahead/noter/issues/1631)) ([8054287](https://github.com/getahead/noter/commit/8054287483a75439826af48c6d1c87a5125f237a))
+* **core:** mark the proposals read and close-rule steps of the evidence-proposals spec ([#1585](https://github.com/getahead/noter/issues/1585)) ([06cf3fe](https://github.com/getahead/noter/commit/06cf3fe66a7853a8a04e390ca65aed2fb349c5ed))
+* **core:** read a call span from evidence and find the owner's words in later calls on the topic ([#1629](https://github.com/getahead/noter/issues/1629)) ([2a03d27](https://github.com/getahead/noter/commit/2a03d270f10facbc545cdc7c063ea496b74575f2))
+* **core:** record when a change is undone and send it as ChangeRow.undone_at ([#1667](https://github.com/getahead/noter/issues/1667)) ([0abcfae](https://github.com/getahead/noter/commit/0abcfae86e0ada11dc68f49e5b640634c4285f4f))
+* **desktop:** activity undo strip after a decision, readable settings rows, job last runs, span counts and more screenshots ([#1582](https://github.com/getahead/noter/issues/1582)) ([54d5520](https://github.com/getahead/noter/commit/54d552054dee0fa79509671629cc7215c46fb96c))
+* **desktop:** add the improvement brief sheet with copy, save, open in Claude Code or Codex and the Add Mapping prefill ([#1526](https://github.com/getahead/noter/issues/1526)) ([45313f1](https://github.com/getahead/noter/commit/45313f1a4169d9a5abce623f2ab19984cd7d63b2))
+* **desktop:** an undone change row says when you undid it ([#1669](https://github.com/getahead/noter/issues/1669)) ([a6607ef](https://github.com/getahead/noter/commit/a6607efd3722937a4b6a438b6e74c2be213666b3))
+* **desktop:** change a grant's level and revoke it in the external agents pane ([#1677](https://github.com/getahead/noter/issues/1677)) ([2e673b4](https://github.com/getahead/noter/commit/2e673b4172db78db83e4afa68c0a8bebb0e3c905))
+* **desktop:** close the performance feature with the roll-up retry, the visual spec and the exploratory fixes ([#1594](https://github.com/getahead/noter/issues/1594)) ([00bc597](https://github.com/getahead/noter/commit/00bc597d297ad7333c123f4e68c66f603f2fe261))
+* **desktop:** knowledge sources opens the details of the source a failed sync link names ([#1562](https://github.com/getahead/noter/issues/1562)) ([e0d4e9d](https://github.com/getahead/noter/commit/e0d4e9dd2a3e7474b316f974d0ab19fc5f078374))
+* **desktop:** the Activity proposal row shows its evidence before Accept or Reject ([#1640](https://github.com/getahead/noter/issues/1640)) ([b21341b](https://github.com/getahead/noter/commit/b21341b307862fc47cefeceec36faef96bf479fa))
+* **desktop:** the external agents pane lists grants and creates one with a one-time token ([#1651](https://github.com/getahead/noter/issues/1651)) ([c00c704](https://github.com/getahead/noter/commit/c00c70415c2e508d7da44c0c885540200f0918d4))
+* noter-mcp external mode forwards the two generic tools over the core socket ([#1652](https://github.com/getahead/noter/issues/1652)) ([25ff192](https://github.com/getahead/noter/commit/25ff19277b5f0b5814e16c24ddf5f826f796484b))
+* the reconciliation proposes issue links and voice names, and re-derive rebuilds chunks ([#1579](https://github.com/getahead/noter/issues/1579)) ([5b2a2a8](https://github.com/getahead/noter/commit/5b2a2a8b9aec43e3fbdd3880b7c17b24d427af30))
+
+
+### Bug fixes
+
+* **core:** an injected engine fact holds against the ambient meters ([#1654](https://github.com/getahead/noter/issues/1654)) ([70f6167](https://github.com/getahead/noter/commit/70f6167a4fe47af136a32690adf6a6273f740485))
+* **core:** the failed roll-up retry has measured calls and shows progress, and the reopen spec waits for the core ([#1596](https://github.com/getahead/noter/issues/1596)) ([aae482f](https://github.com/getahead/noter/commit/aae482fe31b8e1f80929f1041488576153c3be3a))
+* **desktop:** secondary text and Find matches meet 4.5:1 in dark and Increase Contrast ([#1546](https://github.com/getahead/noter/issues/1546)) ([935b36e](https://github.com/getahead/noter/commit/935b36e6a91f789940e0277eca1642c590edd0d5))
+* **desktop:** the Return key expands the focused batch row and the rule shot pins its scroll ([#1598](https://github.com/getahead/noter/issues/1598)) ([02fdaaa](https://github.com/getahead/noter/commit/02fdaaa7d6cd797557b10625d11ae4525567e426))
+* **engine:** a killed scripted engine takes no more injected events ([#1655](https://github.com/getahead/noter/issues/1655)) ([f4af7cc](https://github.com/getahead/noter/commit/f4af7cce70469e46316de28a7533871fee1b7e15))
+* **fake:** a redo appends a row as the core does, and change rows use the world clock ([#1670](https://github.com/getahead/noter/issues/1670)) ([603cb9c](https://github.com/getahead/noter/commit/603cb9cb55689f8cca85d0ad81f579ec0200f18a))
+* **host:** start the core socket and bundle noter-mcp in the Mac app ([#1678](https://github.com/getahead/noter/issues/1678)) ([929516f](https://github.com/getahead/noter/commit/929516f20d41c9c39a7fca9c43e206d330b6dc5a))
+
+
+### Performance
+
+* **core:** index transcript writes in linear time ([#1591](https://github.com/getahead/noter/issues/1591)) ([c6817ab](https://github.com/getahead/noter/commit/c6817ab99c7fa688c3e770fca5fecf0b596f3abe))
+* **desktop:** reread History once after a burst of call changes ([#1593](https://github.com/getahead/noter/issues/1593)) ([6169638](https://github.com/getahead/noter/commit/61696388c3e8cedf6db741a825dd6dedc50600c0))
+
 ## [0.33.0](https://github.com/getahead/noter/compare/v0.32.0...v0.33.0) (2026-12-10)
 
 
