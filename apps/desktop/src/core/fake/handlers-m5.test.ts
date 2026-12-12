@@ -494,31 +494,36 @@ describe("fake core correction proposals", () => {
 });
 
 // #1588: an undone row says when it was undone ("Undone by you at 10:53"); redo clears it.
+// #1588, #1647: change rows are stamped on the world's clock, as the core stamps them on its own (#1663), so a fixture
+// day lists them. A redo appends applied rows and the undone originals keep their undo time.
 describe("fake core undone-at time", () => {
-  it("stamps the undo time on every undone row and clears it on redo", async () => {
+  it("stamps the change and its undo on the world clock and keeps the undo time through a redo", async () => {
     const fake = core();
     const p = fake.world.proposals.find((x) => x.term) as ProposalRow;
     const outcome = (await fake.invoke("proposal_decide", { proposal_id: p.id, rev: p.rev, decision: "accept" })) as { batch_id: string };
     const batch = () => fake.world.changes.filter((c) => c.batch_id === outcome.batch_id);
-    expect(batch().every((c) => c.undone_at == null)).toBe(true);
+    const originals = batch();
+    expect(originals.every((c) => c.at === fake.world.now && c.undone_at == null)).toBe(true);
 
-    const before = Date.now();
     await fake.invoke("change_undo", { target: { type: "batch", batch_id: outcome.batch_id } });
-    expect(batch().every((c) => c.status === "undone" && (c.undone_at ?? 0) >= before)).toBe(true);
+    expect(originals.every((c) => c.status === "undone" && c.undone_at === fake.world.now)).toBe(true);
     const listed = (await fake.invoke("history_list", { target: { type: "all" }, actor: "all", batch_id: outcome.batch_id, page })) as { rows: ChangeRow[] };
-    expect(listed.rows.every((c) => c.undone_at != null)).toBe(true);
+    expect(listed.rows.every((c) => c.undone_at === fake.world.now)).toBe(true);
 
     await fake.invoke("change_redo", { target: { type: "batch", batch_id: outcome.batch_id } });
-    expect(batch().every((c) => c.status === "applied" && c.undone_at == null)).toBe(true);
+    expect(originals.every((c) => c.status === "undone" && c.undone_at === fake.world.now)).toBe(true);
+    const redone = batch().filter((c) => !originals.includes(c));
+    expect(redone).toHaveLength(originals.length);
+    expect(redone.every((c) => c.status === "applied" && c.at === fake.world.now && c.undone_at == null)).toBe(true);
   });
 
-  it("stamps an undone decision row too", async () => {
+  it("stamps an undone decision row on the world clock too", async () => {
     const fake = core();
     const p = fake.world.proposals[0]!;
     await fake.invoke("proposal_decide", { proposal_id: p.id, rev: p.rev, decision: "reject" });
     const row = fake.world.changes.find((c) => c.field === "proposal_decision")!;
     await fake.invoke("change_undo", { target: { type: "change", change_id: row.id } });
-    expect(row).toMatchObject({ status: "undone", undone_at: expect.any(Number) });
+    expect(row).toMatchObject({ status: "undone", undone_at: fake.world.now });
   });
 });
 
