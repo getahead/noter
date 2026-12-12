@@ -8,7 +8,7 @@ use noter_db::rusqlite::types::{Value as Sql, ValueRef};
 use noter_db::rusqlite::{params, params_from_iter, Connection, OptionalExtension, Transaction};
 use noter_db::Logged;
 use noter_protocol::error::ValidationRule;
-use noter_protocol::ipc::CommandCtx;
+use noter_protocol::ipc::{Caller, CommandCtx};
 use noter_protocol::model::*;
 use noter_protocol::*;
 use serde_json::{json, Map, Value};
@@ -22,10 +22,10 @@ type Db<T> = noter_db::rusqlite::Result<T>;
 const MAX_NAME: usize = 200;
 
 /// Open work: accepted or suggested, not rejected, not finished.
-const OPEN: &str = "i.status IN ('open', 'carried') AND i.review_state != 'rejected'";
+pub(crate) const OPEN: &str = "i.status IN ('open', 'carried') AND i.review_state != 'rejected'";
 
 /// The calls a person was on, by participation or by a speaker named as them (`?1`).
-const THEIR_CALLS: &str =
+pub(crate) const THEIR_CALLS: &str =
     "SELECT call_id FROM call_attendance WHERE NOT invited_only AND person_id = ?1
      UNION SELECT call_id FROM speakers WHERE person_id = ?1";
 
@@ -623,13 +623,20 @@ impl Core {
 
     // @cpt-dod:cpt-noter-dod-core-people-pages:p4
     // @cpt-flow:cpt-noter-flow-core-people-read:p1
-    pub(crate) fn list_people(&self, args: PeopleListArgs) -> Result<PeopleList, CoreError> {
+    pub(crate) fn list_people(
+        &self,
+        ctx: &CommandCtx,
+        args: PeopleListArgs,
+    ) -> Result<PeopleList, CoreError> {
         self.ready()?;
         // @cpt-begin:cpt-noter-flow-core-people-read:p1:inst-read-list
         let query = args.query.as_deref().map(norm).filter(|q| !q.is_empty());
         // @cpt-end:cpt-noter-flow-core-people-read:p1:inst-read-list
         // @cpt-begin:cpt-noter-flow-core-people-read:p1:inst-read-people
+        let external = matches!(ctx.caller, Caller::External { .. });
         let mut list = self.store().read(move |c| {
+            let snapshot = external.then(|| c.unchecked_transaction()).transpose()?;
+            let c = snapshot.as_deref().unwrap_or(c);
             let mut people = rows_of(c, None)?;
             if let Some(q) = &query {
                 people.retain(|p| {
@@ -640,11 +647,20 @@ impl Core {
                 });
             }
             people.sort_by_cached_key(|p| (!p.is_you, norm(&p.display_name)));
-            Ok(PeopleList {
+            if external {
+                for person in &people {
+                    if let Err(error) =
+                        crate::mcp::external_policy::verify_person_calls(c, person.id.as_str())
+                    {
+                        return Ok(Err(error));
+                    }
+                }
+            }
+            Ok(Ok(PeopleList {
                 people,
                 unnamed: unnamed_of(c)?,
-            })
-        })?;
+            }))
+        })??;
         let speakers: Vec<String> = list
             .unnamed
             .iter()
@@ -657,16 +673,28 @@ impl Core {
         // @cpt-end:cpt-noter-flow-core-people-read:p1:inst-read-people
     }
 
-    pub(crate) fn get_person(&self, args: PersonIdArgs) -> Result<PersonPage, CoreError> {
+    pub(crate) fn get_person(
+        &self,
+        ctx: &CommandCtx,
+        args: PersonIdArgs,
+    ) -> Result<PersonPage, CoreError> {
         self.ready()?;
         // @cpt-begin:cpt-noter-flow-core-people-read:p1:inst-read-page
         let id = args.person_id.as_str().to_string();
         let metrics = crate::settings::load(self.store())?
             .privacy
             .behaviour_metrics;
+        let external = matches!(ctx.caller, Caller::External { .. });
         let page = self.store().read(move |c| {
+            let snapshot = external.then(|| c.unchecked_transaction()).transpose()?;
+            let c = snapshot.as_deref().unwrap_or(c);
+            if external {
+                if let Err(error) = crate::mcp::external_policy::verify_person_calls(c, &id) {
+                    return Ok(Err(error));
+                }
+            }
             let Some(person) = rows_of(c, Some(&id))?.into_iter().next() else {
-                return Ok(None);
+                return Ok(Ok(None));
             };
             // @cpt-begin:cpt-noter-algo-core-people-page:p1:inst-page-joins
             let ids: Vec<String> = c
@@ -713,7 +741,7 @@ impl Core {
             } else {
                 cadence(&meetings_of(c, &id)?)
             };
-            Ok(Some((
+            Ok(Ok(Some((
                 person,
                 ids,
                 owns_open,
@@ -723,8 +751,8 @@ impl Core {
                 talk_share,
                 languages,
                 cadence,
-            )))
-        })?;
+            ))))
+        })??;
         // @cpt-end:cpt-noter-flow-core-people-read:p1:inst-read-page
         // @cpt-begin:cpt-noter-flow-core-people-read:p1:inst-read-return
         // @cpt-begin:cpt-noter-algo-core-people-page:p1:inst-page-empty

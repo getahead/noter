@@ -8,8 +8,10 @@ impl Store {
     pub fn external_grants(&self) -> Result<Vec<ExternalGrant>, CoreError> {
         self.read(|conn| {
             let mut query = conn.prepare(
-                "SELECT id, client_label, access_level, rev, created_at
-                 FROM external_mcp_grants WHERE revoked_at IS NULL ORDER BY created_at, id",
+                "SELECT g.id, g.client_label, g.access_level, g.rev, g.created_at,
+                        (SELECT MAX(a.ts) FROM audit_log a WHERE a.grant_id = g.id
+                         AND a.recipient_kind = 'external' AND a.kind = 'tool_result')
+                 FROM external_mcp_grants g WHERE g.revoked_at IS NULL ORDER BY g.created_at, g.id",
             )?;
             let rows = query.query_map([], grant_row)?;
             rows.collect()
@@ -135,12 +137,12 @@ impl Store {
     }
 }
 
-fn active_grant(
+pub fn active_grant(
     conn: &Connection,
     id: &ExternalGrantId,
 ) -> rusqlite::Result<Option<ExternalGrant>> {
     conn.query_row(
-        "SELECT id, client_label, access_level, rev, created_at
+        "SELECT id, client_label, access_level, rev, created_at, NULL
          FROM external_mcp_grants WHERE id = ?1 AND revoked_at IS NULL",
         [id.as_str()],
         grant_row,
@@ -162,7 +164,7 @@ fn grant_row(row: &Row<'_>) -> rusqlite::Result<ExternalGrant> {
         access_level,
         rev: Rev(row.get(3)?),
         created_at: TimestampMs(row.get(4)?),
-        last_used_at: None,
+        last_used_at: row.get::<_, Option<i64>>(5)?.map(TimestampMs),
     })
 }
 
