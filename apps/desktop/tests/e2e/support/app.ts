@@ -11,7 +11,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
 import fixture from "../../../../../contracts/fixtures/world.json" with { type: "json" };
-import { COMMANDS, type ChannelCommand, type CommandName, type ErrorCode, type ErrorDetail, type HotkeyAction, type WindowLabel } from "../../../src/core/bindings";
+import { COMMANDS, type ChannelCommand, type CommandName, type ErrorCode, type ErrorDetail, type ExternalGrantCreated, type HotkeyAction, type WindowLabel } from "../../../src/core/bindings";
 import type { ChannelBody } from "../../../src/core/fake/fake-core";
 import type { EngineFact, World } from "../../support/scenario";
 import { StdioCore } from "../../support/stdio-transport";
@@ -27,6 +27,8 @@ export interface CorePlan {
   latencyFor?: CommandName;
   /** Page Date and the real core use the fixture's clock; browser timers still run. */
   fixedClock?: boolean;
+  /** Replace the real core's grant credential before serializing its reply to the browser. */
+  externalGrantTokenForPage?: (token: string) => string;
   power?: "battery" | "ac";
   /** The real core's scripted host refuses this initially bound chord. */
   hotkeyConflict?: { action: HotkeyAction; shortcut: string; owner: string };
@@ -226,6 +228,10 @@ async function connectRealCore(page: Page, label: string, plan: CorePlan, shared
     try {
       const ok = await core.invoke(win, cmd, args, onMessage);
       pageExercised.add(cmd);
+      if (cmd === "external_grant_create" && plan.externalGrantTokenForPage) {
+        const created = ok as ExternalGrantCreated;
+        return { ok: { ...created, token: plan.externalGrantTokenForPage(created.token) } };
+      }
       // The test plays a core of another contract version.
       return { ok: cmd === "app_snapshot" && plan.contractVersion ? { ...(ok as object), contract_version: plan.contractVersion } : ok };
     } catch (error) {
@@ -282,7 +288,7 @@ export async function openWindow(page: Page, label: WindowLabel | string, plan: 
   if (process.env.NOTER_CORE === "stdio") {
     steer = await connectRealCore(page, label, plan);
   } else {
-    const { world, ...wire } = plan;
+    const { world, externalGrantTokenForPage: _tokenForPage, ...wire } = plan;
     if (world) await page.exposeFunction("__noterSeed", (w: World) => (world(w), w));
     await page.addInitScript((p) => Object.assign(globalThis, { __noterPlan: p }), wire);
     await page.route(/\/src\/core\/fake\/fake-core\.ts(\?.*)?$/, async (route) => {

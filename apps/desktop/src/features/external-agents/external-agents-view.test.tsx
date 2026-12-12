@@ -7,8 +7,9 @@ import { creationStep, INITIAL_CREATION, listState, type Creation } from "./gran
 
 const prefs = { time_format: "h24", first_weekday: 1, time_zone: "UTC" } as never;
 const grant = (o: Partial<ExternalGrant> = {}): ExternalGrant => ({ id: "grt_1", client_label: "Claude Code", access_level: "read", rev: 1, created_at: 0, last_used_at: null, ...o });
+const management = { rows: {}, changeLevel: vi.fn(), revoke: vi.fn(), retryRefresh: vi.fn() };
 const view = (state: ExternalAgentsViewProps["state"], o: Partial<ExternalAgentsViewProps> = {}) =>
-  renderToString(<ExternalAgentsView state={state} mode="cloud_allowed" prefs={prefs} onAdd={vi.fn()} onRetry={vi.fn()} onPrivacy={vi.fn()} {...o} />);
+  renderToString(<ExternalAgentsView management={management} state={state} mode="cloud_allowed" prefs={prefs} onAdd={vi.fn()} onRetry={vi.fn()} onPrivacy={vi.fn()} {...o} />);
 
 describe("ExternalAgentsView (cpt-noter-component-ui-external-agents-pane)", () => {
   it("LOADING shows neither rows nor the empty state", () => {
@@ -25,13 +26,23 @@ describe("ExternalAgentsView (cpt-noter-component-ui-external-agents-pane)", () 
     for (const s of ["Claude Code", "Codex", "Read, Edit and Delete", "Local only", "Sensitive data blocked", "Never used", "Add Grant…", "What left this Mac"]) expect(out).toContain(s);
     expect(out).toMatch(/last used Dec 11 09:30|last used today 09:30/);
     expect(out).toContain("Every result an external agent received is listed in Settings");
-    expect(out).not.toContain("Revoke"); // revoking and level changes are the next slice
+    expect(out.match(/>Revoke…</g)).toHaveLength(2);
+    expect(out).toContain('aria-label="Level for Claude Code"');
+  });
+  it("a pending level change shows the confirmed value and disables both row actions", () => {
+    const out = view(listState({ grants: [grant({ access_level: "edit" })] }), {
+      management: { ...management, rows: { grt_1: { phase: "CHANGING_LEVEL" } } },
+    });
+    expect(out).toMatch(/<option value="edit" selected="">Read and Edit<\/option>/);
+    expect(out).toMatch(/<select[^>]*disabled=""/);
+    expect(out).toMatch(/<button[^>]*id="external-revoke-grt_1"[^>]*disabled=""/);
+    expect(out).toContain('class="np-spin"');
   });
   it("LOAD_ERROR is an error banner that says so, and Try Again retries", () => {
     const onRetry = vi.fn();
     expect(view({ phase: "LOAD_ERROR" })).toContain("Couldn&#x27;t load external agents");
     expect(view({ phase: "LOAD_ERROR" })).toContain('data-component="cpt-noter-component-ui-inline-banner"');
-    const tree = rendered(ExternalAgentsView, { state: { phase: "LOAD_ERROR" }, mode: "cloud_allowed", prefs, onAdd: vi.fn(), onRetry, onPrivacy: vi.fn() });
+    const tree = rendered(ExternalAgentsView, { management, state: { phase: "LOAD_ERROR" }, mode: "cloud_allowed", prefs, onAdd: vi.fn(), onRetry, onPrivacy: vi.fn() });
     const banner = find(tree, (p) => "banner" in p).props.banner as { actions: { label: string; onAction: () => void }[] };
     expect(banner.actions[0]!.label).toBe("Try Again");
     banner.actions[0]!.onAction();
@@ -40,7 +51,7 @@ describe("ExternalAgentsView (cpt-noter-component-ui-external-agents-pane)", () 
   it("the buttons call their handlers", () => {
     const onAdd = vi.fn();
     const onPrivacy = vi.fn();
-    const tree = rendered(ExternalAgentsView, { state: listState({ grants: [grant()] }), mode: "cloud_allowed", prefs, onAdd, onRetry: vi.fn(), onPrivacy });
+    const tree = rendered(ExternalAgentsView, { management, state: listState({ grants: [grant()] }), mode: "cloud_allowed", prefs, onAdd, onRetry: vi.fn(), onPrivacy });
     (find(tree, (p) => p.label === "Add Grant…").props.onAction as () => void)();
     (find(tree, (p) => p.label === "What left this Mac ›").props.onAction as () => void)();
     expect(onAdd).toHaveBeenCalledOnce();

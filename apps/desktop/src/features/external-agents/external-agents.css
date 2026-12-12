@@ -6,3 +6,5 @@
 .ee-steps { margin: 0 0 8px; min-width: 0; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .np-sheet__body > * { min-width: 0; }
 .ee-feedback { margin: 4px 0 8px; }
+.ee-row-controls { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.ee-row-controls .np-popup { max-width: 100%; min-width: 0; }
