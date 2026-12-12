@@ -628,8 +628,8 @@ pub(crate) fn change_row(r: Raw) -> Result<ChangeRow, CoreError> {
         status,
         undoable: r.undoable && replayable && status == ChangeStatus::Applied,
         redoable: r.redoable,
-        // Only while the row is undone: a proposal put back after its rejection was undone keeps
-        // the column but is not undone.
+        // The contract sends it only while the row is undone. No write moves an undone row back
+        // today (a redo appends a new row), so this guards a future one.
         undone_at: r
             .undone_at
             .filter(|_| status == ChangeStatus::Undone)
