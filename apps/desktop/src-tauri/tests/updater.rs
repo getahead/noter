@@ -13,8 +13,8 @@ use noter_desktop::updater::TauriUpdater;
 use noter_protocol::ipc::{Caller, CommandCtx, CoreApi};
 use noter_protocol::model::{UpdateInfo, WindowLabel};
 use noter_protocol::{ErrorCode, NoArgs};
-use serde_json::{Value, json};
-use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
+use serde_json::{json, Value};
+use tauri::test::{mock_builder, mock_context, noop_assets, MockRuntime};
 
 const BUNDLE: &[u8] = b"Noter.app.tar.gz of the next version";
 
