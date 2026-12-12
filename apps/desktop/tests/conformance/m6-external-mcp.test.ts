@@ -1,8 +1,12 @@
+import Ajv2020 from "ajv/dist/2020";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import discovery from "../../../../contracts/external-commands.schema.json";
+import type { CommandName } from "../../src/core/bindings";
 import { ahead, ok, refused } from "../support/results";
 import { openScenario, type Scenario } from "../support/scenario";
 import { LIVE_CALL } from "../support/world-presets";
+import { EXAMPLE_ARGS } from "./example-args";
 
 let s: Scenario;
 beforeEach(() => {
@@ -13,6 +17,60 @@ afterEach(async () => {
 });
 
 describe("M6 external MCP contract", () => {
+  it("discovers schemas that validate every permitted command example", async () => {
+    const { token } = ok(await s.core("settings").externalGrantCreate({ client_label: "Schema client", access_level: "delete" }));
+    const listing = await s.listExternalCommands(token);
+    expect(listing).toEqual(discovery);
+    const ajv = new Ajv2020({ validateFormats: false });
+    for (const command of listing.commands) {
+      expect(command.args_schema).not.toEqual({});
+      expect(command.result_schema).not.toEqual({});
+      const validate = ajv.compile(command.args_schema);
+      expect(validate(EXAMPLE_ARGS[command.name as CommandName]), `${command.name}: ${ajv.errorsText(validate.errors)}`).toBe(true);
+      expect(ajv.compile(command.result_schema), command.name).toBeTypeOf("function");
+    }
+    const review = listing.commands.find((row) => row.name === "items_review_all")!;
+    expect(ajv.validate(review.args_schema, { call_id: "call_x", kinds: ["decision", "action_item", "open_question", "risk"] })).toBe(true);
+    expect(ajv.validate(review.args_schema, { call_id: "call_x", kinds: ["unknown"] })).toBe(false);
+    expect(ajv.validate(review.args_schema, { call_id: "call_x" })).toBe(false);
+    const edit = listing.commands.find((row) => row.name === "item_edit")!;
+    expect(ajv.validate(edit.args_schema, { ...EXAMPLE_ARGS.item_edit, rev: 2 ** 32 })).toBe(false);
+  });
+
+  it("advertises only the released fields for the five projected results", async () => {
+    const { token } = ok(await s.core("settings").externalGrantCreate({ client_label: "Projection client", access_level: "read" }));
+    const listing = await s.listExternalCommands(token);
+    expect(listing.commands).toEqual(discovery.commands.filter((entry) => entry.access_level === "read"));
+    const ajv = new Ajv2020({ validateFormats: false });
+    const client = await s.externalSocket?.(token);
+    try {
+      for (const [name, localFields] of [
+        ["item_get", ["history"]],
+        ["call_get", ["archive_rerun"]],
+        ["outputs_get", ["processing_run"]],
+        ["proposals_list", ["before", "after"]],
+        ["today_get", ["before", "after"]],
+      ] as const) {
+        const { result_schema } = listing.commands.find((entry) => entry.name === name)!;
+        for (const key of localFields) {
+          expect(JSON.stringify(result_schema)).not.toContain(`"${key}":`);
+        }
+        if (client) {
+          const reply = await client.send("invoke_command", { command: name, args: EXAMPLE_ARGS[name] });
+          expect(reply?.result, name).toHaveProperty("result");
+          const value = (reply!.result as { result: unknown }).result;
+          const validate = ajv.compile(result_schema);
+          expect(validate(value), `${name}: ${ajv.errorsText(validate.errors)}`).toBe(true);
+          if (name === "item_get") {
+            expect(validate({ ...value as object, history: [] })).toBe(false);
+          }
+        }
+      }
+    } finally {
+      client?.close();
+    }
+  });
+
   it("scopes every grant command to Settings", async () => {
     const main = s.core("main");
     const attempts = [

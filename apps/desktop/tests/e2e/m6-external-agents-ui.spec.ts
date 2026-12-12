@@ -1,7 +1,6 @@
 // Settings › External Agents, the creation slice (docs/features/ui/external-agents.md; story
 // cpt-noter-seq-settings-connect-external-agent): open the pane, add a grant, see its token once, copy the instructions.
-import { createConnection } from "node:net";
-import { createInterface } from "node:readline";
+import { openExternalSocket } from "../support/external-socket";
 import type { ExternalGrantList } from "../../src/core/bindings";
 import type { Page } from "@playwright/test";
 import { openWindow } from "./support/app";
@@ -245,24 +244,3 @@ test(`${revoke} — Out-of-order replies focus the next remaining row`, async ({
   await expect(row("Laptop A")).toHaveCount(0);
   await expect(button("Laptop C")).toBeFocused();
 });
-
-function openExternalSocket(path: string) {
-  const socket = createConnection(path);
-  const stream = createInterface({ input: socket });
-  const lines = stream[Symbol.asyncIterator]();
-  let id = 0;
-  let error: Error | undefined;
-  socket.on("error", (e) => { error = e; });
-  return {
-    async send(method: string, params: unknown): Promise<unknown> {
-      if (!socket.destroyed && !socket.readableEnded) socket.write(JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }) + "\n");
-      const next = await lines.next();
-      if (error) throw error;
-      return next.done ? null : JSON.parse(next.value);
-    },
-    close() {
-      stream.close();
-      socket.destroy();
-    },
-  };
-}

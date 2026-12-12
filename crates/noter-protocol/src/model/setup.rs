@@ -1,12 +1,13 @@
 //! First run, models, permissions and the audio self-test.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::common::*;
 use crate::model::{PermissionRow, StreamEndReason};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SetupStep {
     Welcome,
@@ -17,7 +18,7 @@ pub enum SetupStep {
     Assistants,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum StepState {
     Todo,
@@ -25,13 +26,13 @@ pub enum StepState {
     Skipped,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct StepRow {
     pub step: SetupStep,
     pub state: StepState,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum BundleState {
     Pending,
@@ -43,7 +44,7 @@ pub enum BundleState {
     Failed,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ModelBundle {
     pub name: String,
     pub size_mb: u32,
@@ -60,7 +61,7 @@ fn selected_by_default() -> bool {
     true
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ModelsStatus {
     pub bundles: Vec<ModelBundle>,
     pub total_mb: u32,
@@ -68,7 +69,7 @@ pub struct ModelsStatus {
     pub error: Option<crate::error::ErrorCode>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SelfTestState {
     NotRun,
@@ -78,7 +79,7 @@ pub enum SelfTestState {
     Skipped,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SelfTestFailure {
     OneStreamSilent {
@@ -105,7 +106,7 @@ pub enum SelfTestFailure {
 /// `setup_status` and event `setup:changed`. Setup state never gates a manual start (O1):
 /// start controls always read **Record**; **Finish Setup…** is only a Today and menu-bar
 /// link to the first-run window.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct SetupStatus {
     pub version: StateVersion,
     pub complete: bool,

@@ -1,12 +1,13 @@
 //! Change log, undo and redo, proposals, Activity.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::common::*;
 use crate::model::{EvidenceView, JobRunRow};
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Actor {
     You,
@@ -28,7 +29,7 @@ pub enum Actor {
 
 /// The change machine: `proposed → applied | rejected`, `applied → undone` (undo) and
 /// `undone → applied` (redo, which writes new change rows).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ChangeStatus {
     Applied,
@@ -37,7 +38,7 @@ pub enum ChangeStatus {
     Undone,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum EntityKind {
     Call,
@@ -54,7 +55,7 @@ pub enum EntityKind {
     Handoff,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct EntityRef {
     pub kind: EntityKind,
     pub id: String,
@@ -169,7 +170,7 @@ pub struct RedoArgs {
     pub target: UndoTarget,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ProposalKind {
     CloseItem,
@@ -184,7 +185,7 @@ pub enum ProposalKind {
 }
 
 /// A proposal is a change with status `proposed` (PRD › Data model, `changes`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ProposalRow {
     pub id: ChangeId,
     /// Sent back with `proposal_decide`; a stale `rev` is a `conflict`.
@@ -223,7 +224,7 @@ pub struct ProposalRow {
 pub const SPAN_DELTAS_MAX: usize = 25;
 
 /// One transcript span a proposal would change.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct SpanDelta {
     pub call_id: CallId,
     pub t0_ms: OffsetMs,
@@ -232,7 +233,7 @@ pub struct SpanDelta {
     pub after: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ProposalsListArgs {
     pub kinds: Vec<ProposalKind>,
     pub page: PageRequest,
@@ -255,7 +256,7 @@ pub struct ProposalDecideArgs {
     pub decision: ProposalDecision,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ProposalOutcome {
     pub proposal: ProposalRow,
     pub status: ChangeStatus,

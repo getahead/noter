@@ -1,12 +1,13 @@
 //! Performance page (stability: draft).
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::common::*;
 use crate::model::HandoffTarget;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PerfPeriod {
     LastCall,
@@ -14,7 +15,7 @@ pub enum PerfPeriod {
     Days30,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum BudgetLevelState {
     Ok,
@@ -24,7 +25,7 @@ pub enum BudgetLevelState {
 }
 
 /// Headline tiles from PRD › Success metrics (PM-52): the UI sets no target of its own.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct MetricTile {
     /// "hypothesis_lag", "answer_card", "confirmed_lag", "outputs_ready_cloud",
     /// "calls_without_dropouts", "cloud_requests_logged".
@@ -59,7 +60,7 @@ pub struct MetricTile {
     pub trend_word: Option<TrendWord>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TrendWord {
     Better,
@@ -67,7 +68,7 @@ pub enum TrendWord {
     Worse,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct Bottleneck {
     /// "signals", "retrieval", "first_token", "full_card", "merge", "confirmed_text", ...
     pub stage: String,
@@ -86,7 +87,7 @@ pub struct Bottleneck {
     pub cause: Option<BottleneckCause>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum BottleneckCause {
     SlowSignals,
@@ -98,14 +99,14 @@ pub enum BottleneckCause {
     Other,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct PerfOverviewArgs {
     pub period: PerfPeriod,
     #[serde(default)]
     pub call_type: Option<CallTypeId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct PerfOverview {
     pub tiles: Vec<MetricTile>,
     pub bottlenecks: Vec<Bottleneck>,
@@ -129,7 +130,7 @@ pub struct PerfOverview {
     pub machine: Option<MachineProfile>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct StageStat {
     pub stage: String,
     pub p50_ms: Option<DurationMs>,
@@ -138,7 +139,7 @@ pub struct StageStat {
     pub state: BudgetLevelState,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct QualityRate {
     /// "corrections", "reopened", "proposals_accepted", "citations_accepted", "prompt_use".
     pub metric: String,
@@ -148,14 +149,14 @@ pub struct QualityRate {
     pub calls: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct MachineProfile {
     pub chip: String,
     pub memory_gb: u32,
     pub os_version: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct StageTiming {
     pub stage: String,
     pub ms: DurationMs,
@@ -163,7 +164,7 @@ pub struct StageTiming {
     pub state: BudgetLevelState,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct TickTiming {
     pub tick_id: TickId,
     /// The LLM run of this tick, when one ran.
@@ -186,7 +187,7 @@ pub struct TickTiming {
     pub outcome: Option<TickOutcome>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TickOutcome {
     Shown,
@@ -196,7 +197,7 @@ pub enum TickOutcome {
 }
 
 /// One card of the call and when it reached the screen.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct CardPerf {
     pub tick_id: TickId,
     pub title: String,
@@ -205,7 +206,7 @@ pub struct CardPerf {
     pub shown_after_ms: Option<DurationMs>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct CallPerf {
     pub call: CallRef,
     /// How long the call ran (the header of the call view).

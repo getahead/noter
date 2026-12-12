@@ -284,6 +284,30 @@ macro_rules! commands {
             }
         }
 
+        /// Typed argument validation without calling the command. The transport supplies the
+        /// deserializer so it can collect diagnostics without changing the IPC error contract.
+        pub fn validate_command_args<'de, D: serde::Deserializer<'de>>(
+            name: &str,
+            args: D,
+        ) -> Result<(), D::Error> {
+            match name {
+                $(stringify!($name) => <$args>::deserialize(args).map(drop),)*
+                _ => Err(serde::de::Error::custom("unknown command")),
+            }
+        }
+
+        /// Discovery metadata for the external commands in registry order.
+        pub fn external_commands() -> &'static [crate::mcp::ExternalCommand] {
+            static COMMANDS: std::sync::OnceLock<Vec<crate::mcp::ExternalCommand>> =
+                std::sync::OnceLock::new();
+            COMMANDS.get_or_init(|| {
+                [$(commands!(@discovery $name, $args, $ret $(, $access)?),)*]
+                    .into_iter()
+                    .flatten()
+                    .collect()
+            })
+        }
+
         /// Registers every argument type (and what it contains), for the contract tests.
         pub fn register_arg_types(types: Types) -> Types {
             types $( .register::<$args>() )*
@@ -298,6 +322,16 @@ macro_rules! commands {
                 $(.register::<$chan>())?
             )*
         }
+    };
+    (@discovery $name:ident, $args:ty, $ret:ty) => { None };
+    (@discovery $name:ident, $args:ty, $ret:ty, Never) => { None };
+    (@discovery $name:ident, $args:ty, $ret:ty, $access:ident) => {
+        Some(crate::mcp::ExternalCommand::of::<$args, $ret>(
+            stringify!($name),
+            stringify!($args),
+            stringify!($ret),
+            ExternalAccess::$access,
+        ))
     };
     (@access $access:ident) => { ExternalAccess::$access };
     (@access) => { ExternalAccess::Never };

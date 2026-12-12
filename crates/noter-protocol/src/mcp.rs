@@ -80,6 +80,103 @@ pub struct ExternalCommand {
     pub args: String,
     pub result: String,
     pub access_level: ExternalAccess,
+    #[serde(default)]
+    pub args_schema: serde_json::Map<String, serde_json::Value>,
+    #[serde(default)]
+    pub result_schema: serde_json::Map<String, serde_json::Value>,
+}
+
+// Schemars uses format annotations for primitive ranges, which JSON Schema
+// validators may ignore. Serialized structs also have a fixed set of fields.
+fn constrain_wire_schema(schema: &mut schemars::Schema, result: bool) {
+    use serde_json::Value;
+
+    let bounds = match schema.get("format").and_then(Value::as_str) {
+        Some("uint8") => Some((0, u8::MAX.into())),
+        Some("uint16") => Some((0, u16::MAX.into())),
+        Some("uint32") => Some((0, u32::MAX.into())),
+        Some("uint64") => Some((0, u64::MAX)),
+        Some("int8") => Some((i8::MIN.into(), i8::MAX as u64)),
+        Some("int16") => Some((i16::MIN.into(), i16::MAX as u64)),
+        Some("int32") => Some((i32::MIN.into(), i32::MAX as u64)),
+        Some("int64") => Some((i64::MIN, i64::MAX as u64)),
+        _ => None,
+    };
+    if let Some((min, max)) = bounds {
+        let schema = schema.ensure_object();
+        schema.entry("minimum").or_insert_with(|| min.into());
+        schema.entry("maximum").or_insert_with(|| max.into());
+    }
+    if result
+        && schema.get("type").and_then(Value::as_str) == Some("object")
+        && ["additionalProperties", "allOf", "anyOf", "oneOf", "$ref"]
+            .iter()
+            .all(|keyword| schema.get(*keyword).is_none())
+    {
+        schema.insert("additionalProperties".into(), false.into());
+    }
+    schemars::transform::transform_subschemas(
+        &mut |child: &mut schemars::Schema| {
+            constrain_wire_schema(child, result);
+        },
+        schema,
+    );
+}
+
+impl ExternalCommand {
+    pub(crate) fn of<A: JsonSchema, R: JsonSchema>(
+        name: &str,
+        args: &str,
+        result: &str,
+        access_level: ExternalAccess,
+    ) -> Self {
+        use schemars::generate::SchemaSettings;
+        // Keep discovery in sync with the gate's result projections. The three
+        // projected top-level structs omit their local fields in their schema derives.
+        let result = match name {
+            "item_get" => "ExternalItemDetail",
+            "call_get" => "ExternalCallDetail",
+            "outputs_get" => "ExternalCallOutputs",
+            "proposals_list" => "Page<ExternalProposalRow>",
+            "today_get" => "ExternalTodayView",
+            _ => result,
+        };
+        let mut args_schema = SchemaSettings::draft2020_12()
+            .for_deserialize()
+            .into_generator()
+            .into_root_schema_for::<A>();
+        let mut result_schema = SchemaSettings::draft2020_12()
+            .for_serialize()
+            .into_generator()
+            .into_root_schema_for::<R>();
+        if matches!(name, "proposals_list" | "today_get") {
+            // SpanDelta is also reachable through unprojected results.
+            let span = result_schema
+                .pointer_mut(&format!(
+                    "/$defs/{}",
+                    crate::model::SpanDelta::schema_name()
+                ))
+                .expect("projected result contains span deltas");
+            let properties = span["properties"].as_object_mut().expect("span properties");
+            properties.remove("before");
+            properties.remove("after");
+            span["required"]
+                .as_array_mut()
+                .expect("required span fields")
+                .retain(|field| !matches!(field.as_str(), Some("before" | "after")));
+        }
+        result_schema.insert("title".into(), result.into());
+        constrain_wire_schema(&mut args_schema, false);
+        constrain_wire_schema(&mut result_schema, true);
+        Self {
+            name: name.into(),
+            args: args.into(),
+            result: result.into(),
+            access_level,
+            args_schema: std::mem::take(args_schema.ensure_object()),
+            result_schema: std::mem::take(result_schema.ensure_object()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]

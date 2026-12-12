@@ -9,6 +9,7 @@
 //! * `contracts/fixtures/engine-lines.json` one example line per engine command and event, an archive
 //!   result file, a word-timings file and a constraints file (Swift round-trip tests)
 //! * `contracts/mcp-tools.schema.json`     noter-mcp tool input/output schemas
+//! * `contracts/external-commands.schema.json`  per-command external discovery metadata
 //! * `contracts/skills/*.schema.json`      LLM skill output schemas
 //! * `contracts/fixtures/world.json`       typed fixtures for the fake core
 //! * `contracts/egress-hosts.json`         every host Noter's processes may reach
@@ -472,6 +473,13 @@ fn main() {
         &root,
         "contracts/mcp-tools.schema.json",
         &pretty(&mcp_schemas()),
+        check,
+        &mut diffs,
+    );
+    write(
+        &root,
+        "contracts/external-commands.schema.json",
+        &pretty(&json!({ "commands": ipc::external_commands() })),
         check,
         &mut diffs,
     );

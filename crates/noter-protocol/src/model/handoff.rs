@@ -1,12 +1,13 @@
 //! Handoff of an engineering action item to Claude Code or Codex.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::common::*;
 use crate::model::{HandoffSummary, ItemView, RepoMapping, VersionMeta};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum HandoffTarget {
     ClaudeCode,
@@ -14,7 +15,7 @@ pub enum HandoffTarget {
 }
 
 /// The launch path the core will try first, as the drawer's launch-path line says it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum LaunchPath {
     /// `claude-cli://open?cwd=…&q=…` (pre-filled, not sent).
@@ -29,7 +30,7 @@ pub enum LaunchPath {
     None,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct LaunchPlan {
     pub path: LaunchPath,
     /// macOS will ask for Automation the first time (terminal fallback).
@@ -37,7 +38,7 @@ pub struct LaunchPlan {
     pub automation_denied: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum HandoffAction {
     /// Default for the user's own items.
@@ -46,7 +47,7 @@ pub enum HandoffAction {
     CopyPrompt,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PromptState {
     NotGenerated,
@@ -58,7 +59,7 @@ pub enum PromptState {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct HandoffView {
     pub item: ItemView,
     pub state: PromptState,
@@ -87,7 +88,7 @@ pub struct HandoffGenerateArgs {
     pub regenerate: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct HandoffEditArgs {
     pub item_id: ItemId,
     pub rev: Rev,

@@ -1,12 +1,13 @@
 //! Items: decisions, action items, open questions and risks; their review and evidence.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::common::*;
 use crate::model::{ChangeRow, HandoffTarget};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ItemKind {
     Decision,
@@ -18,7 +19,7 @@ pub enum ItemKind {
 /// The item machine: `open → done | handed_off | carried | answered_in_call | closed_by_evidence`;
 /// `handed_off → done` (landed, or evidence) and `handed_off → open` (keep open);
 /// `carried → open` after the call; reopen returns any closed status to `open`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ItemStatus {
     Open,
@@ -33,7 +34,7 @@ pub enum ItemStatus {
     AnsweredInCall,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ReviewState {
     Suggested,
@@ -41,7 +42,7 @@ pub enum ReviewState {
     Rejected,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CreatedBy {
     Llm,
@@ -51,7 +52,7 @@ pub enum CreatedBy {
 }
 
 /// Who owes whom, for ranking and the Today grouping.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Owed {
     ByYou,
@@ -59,7 +60,7 @@ pub enum Owed {
     Other,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum EvidenceSource {
     Jira,
@@ -68,7 +69,7 @@ pub enum EvidenceSource {
     Call,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct EvidenceView {
     pub id: EvidenceId,
     pub source: EvidenceSource,
@@ -85,7 +86,7 @@ pub struct EvidenceView {
     pub closed_item: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct HandoffSummary {
     pub target: HandoffTarget,
     pub at: TimestampMs,
@@ -94,7 +95,7 @@ pub struct HandoffSummary {
     pub awaiting: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ItemView {
     pub id: ItemId,
     pub rev: Rev,
@@ -123,14 +124,15 @@ pub struct ItemView {
 }
 
 /// Item inspector content.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ItemDetail {
     pub item: ItemView,
     pub evidence: Vec<EvidenceView>,
+    #[schemars(skip)]
     pub history: Vec<ChangeRow>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ItemFilter {
     #[serde(default)]
     pub call_id: Option<CallId>,
@@ -148,18 +150,18 @@ pub struct ItemFilter {
     pub due_before: Option<LocalDate>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ItemsListArgs {
     pub filter: ItemFilter,
     pub page: PageRequest,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ItemIdArgs {
     pub item_id: ItemId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ItemDoneArgs {
     pub item_id: ItemId,
     pub rev: Rev,
@@ -167,7 +169,7 @@ pub struct ItemDoneArgs {
     pub done: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ReviewDecision {
     Accept,
@@ -176,14 +178,14 @@ pub enum ReviewDecision {
     Restore,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ItemReviewArgs {
     pub item_id: ItemId,
     pub rev: Rev,
     pub decision: ReviewDecision,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ReviewAllArgs {
     pub call_id: CallId,
     /// Empty = every kind.
@@ -191,7 +193,7 @@ pub struct ReviewAllArgs {
 }
 
 /// Fields an edit may change; `null` leaves a field as it is.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ItemPatch {
     #[serde(default)]
     pub text: Option<String>,
@@ -210,41 +212,41 @@ pub struct ItemPatch {
 }
 
 /// Explicit set-or-clear for nullable fields in patches.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum OptionalPerson {
     Set { person: PersonRef },
     Clear,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum OptionalDate {
     Set { date: LocalDate },
     Clear,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum OptionalText {
     Set { text: String },
     Clear,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ItemEditArgs {
     pub item_id: ItemId,
     pub rev: Rev,
     pub patch: ItemPatch,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ItemReopenArgs {
     pub item_id: ItemId,
     pub rev: Rev,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ItemCreateArgs {
     pub call_id: CallId,
     pub kind: ItemKind,
@@ -258,7 +260,7 @@ pub struct ItemCreateArgs {
 }
 
 /// The answer to the carry-forward "Did the handoff land?".
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum HandoffLandedAnswer {
     /// **Yes, Landed**: `handed_off → done`.
@@ -269,7 +271,7 @@ pub enum HandoffLandedAnswer {
     KeepOpen,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct HandoffLandedArgs {
     pub item_id: ItemId,
     pub rev: Rev,
@@ -277,13 +279,13 @@ pub struct HandoffLandedArgs {
 }
 
 /// Result of every single-item mutation: the changed record and the change to undo.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ItemMutation {
     pub item: ItemView,
     pub change_id: ChangeId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ItemsBatchResult {
     pub items: Vec<ItemView>,
     pub batch_id: Option<BatchId>,

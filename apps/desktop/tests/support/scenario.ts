@@ -32,6 +32,8 @@ import {
   type WindowLabel,
 } from "../../src/core/bindings";
 import { FakeCore, type ChannelBody } from "../../src/core/fake/fake-core";
+import { listExternalCommands, type ExternalDiscovery } from "../../src/core/fake/external-discovery";
+import { openExternalSocket } from "./external-socket";
 import { target as selectedTarget } from "./core";
 import { StdioCore } from "./stdio-transport";
 
@@ -103,6 +105,9 @@ export interface Scenario {
   /** Apply a named database fixture on the real core. Fake scenarios use change() instead. */
   realFixture?(name: string): Promise<void>;
   readonly target: Target;
+  listExternalCommands(token: string): Promise<ExternalDiscovery>;
+  /** Open the external socket when running against the real core. */
+  externalSocket?(token: string): Promise<ReturnType<typeof openExternalSocket>>;
   /** Commands that succeeded in this scenario. */
   readonly exercised: ReadonlySet<CommandName>;
   /** The typed client of a window, as the UI builds it. */
@@ -188,6 +193,7 @@ abstract class BaseScenario implements Scenario {
   }
 
   protected abstract transport(window: WindowLabel, fresh: boolean): Transport;
+  abstract listExternalCommands(token: string): Promise<ExternalDiscovery>;
   abstract change(mutate: (world: World) => void): Promise<void>;
   abstract failNext(window: WindowLabel, cmd: CommandName, code: ErrorCode, detail?: ErrorDetail | null): Promise<void>;
   abstract corruptNextDownload(): Promise<void>;
@@ -262,6 +268,10 @@ class FakeScenario extends BaseScenario {
 
   protected transport(window: WindowLabel, fresh: boolean): Transport {
     return this.fake(window, fresh);
+  }
+
+  async listExternalCommands(token: string): Promise<ExternalDiscovery> {
+    return listExternalCommands(this.root.world, token);
   }
 
   async change(mutate: (world: World) => void): Promise<void> {
@@ -371,6 +381,31 @@ class StdioScenario extends BaseScenario {
 
   private control(name: string, args: unknown): Promise<unknown> {
     return this.process.invoke("main", name as CommandName, args);
+  }
+
+  async externalSocket(token: string): Promise<ReturnType<typeof openExternalSocket>> {
+    await this.ready;
+    const { socket } = await this.control("harness.mcp_run", { tools: [] }) as { socket: string };
+    const client = openExternalSocket(socket);
+    try {
+      const reply = await client.send("external_authenticate", { token });
+      if (!reply?.result) throw new Error("external authentication failed");
+      return client;
+    } catch (error) {
+      client.close();
+      throw error;
+    }
+  }
+
+  async listExternalCommands(token: string): Promise<ExternalDiscovery> {
+    const client = await this.externalSocket(token);
+    try {
+      const reply = await client.send("list_commands", {});
+      if (!reply?.result || "error" in (reply.result as object)) throw new Error("external discovery failed");
+      return reply.result as ExternalDiscovery;
+    } finally {
+      client.close();
+    }
   }
 
   async realFixture(name: string): Promise<void> {

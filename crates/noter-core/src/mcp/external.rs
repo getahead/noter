@@ -13,7 +13,8 @@ use super::external_views::{self, Views};
 
 use noter_protocol::error::{invalid, ValidationRule};
 use noter_protocol::ipc::{
-    command, dispatch_json, Caller, CommandCtx, CommandSpec, CoreApi, ExternalAccess, COMMANDS,
+    command, dispatch_json, external_commands, validate_command_args, Caller, CommandCtx,
+    CommandSpec, ExternalAccess,
 };
 use noter_protocol::{Ack, ExternalGrantId, Rev};
 
@@ -80,10 +81,6 @@ struct Authenticate {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ListCommands {}
-
-/// The generated dispatcher validates arguments on this inert target before provenance lookup.
-struct ValidateArguments;
-impl CoreApi for ValidateArguments {}
 
 fn digest(token: &str) -> [u8; 32] {
     use sha2::{Digest, Sha256};
@@ -363,10 +360,10 @@ impl Core {
                 grant_id: grant.id.clone(),
             },
         };
-        match dispatch_json(&ValidateArguments, &ctx, spec.name, args.clone(), None).await {
-            Err(error) if error.code == ErrorCode::NotImplemented => {}
-            Err(error) => return Err(error),
-            Ok(_) => return Err(internal("inert external dispatch returned a value")),
+        let mut track = serde_path_to_error::Track::new();
+        let decoder = serde_path_to_error::Deserializer::new(&args, &mut track);
+        if let Err(error) = validate_command_args(spec.name, decoder) {
+            return Err(argument_decode_error(spec.name, track.path(), error));
         }
         // @cpt-end:cpt-noter-algo-core-external-mcp-authorize:p1:inst-authorize-typed-dispatch
         // @cpt-begin:cpt-noter-algo-core-external-mcp-authorize:p1:inst-authorize-privacy
@@ -708,6 +705,62 @@ impl Prepared {
     }
 }
 
+fn argument_decode_error(
+    name: &str,
+    path: serde_path_to_error::Path,
+    error: serde_json::Error,
+) -> CoreError {
+    use serde_path_to_error::Segment;
+    use std::fmt::Write as _;
+
+    fn has_field(schema: &serde_json::Map<String, Value>, field: &str) -> bool {
+        fn walk(value: &Value, field: &str) -> bool {
+            match value {
+                Value::Object(object) => has_field(object, field),
+                Value::Array(values) => values.iter().any(|value| walk(value, field)),
+                _ => false,
+            }
+        }
+        schema
+            .get("properties")
+            .and_then(Value::as_object)
+            .is_some_and(|properties| properties.contains_key(field))
+            || schema.values().any(|value| walk(value, field))
+    }
+
+    // Serde paths can include user-supplied map keys or enum values. Only publish
+    // names declared by this command's schema and array positions from the tracker.
+    let command = external_commands().iter().find(|row| row.name == name);
+    let known = |field: &str| command.is_some_and(|row| has_field(&row.args_schema, field));
+    let mut field = String::new();
+    let push = |field: &mut String, key: &str| {
+        if !field.is_empty() {
+            field.push('.');
+        }
+        field.push_str(key);
+    };
+    for segment in &path {
+        match segment {
+            Segment::Map { key } if known(key) => push(&mut field, key),
+            Segment::Seq { index } => write!(&mut field, "[{index}]").expect("write to string"),
+            _ => break,
+        }
+    }
+    // A missing field has no value for the tracker to visit.
+    if let Some(key) = error
+        .to_string()
+        .strip_prefix("missing field `")
+        .and_then(|message| message.strip_suffix('`'))
+        .filter(|key| known(key))
+    {
+        push(&mut field, key);
+    }
+    if field.is_empty() {
+        field.push('$');
+    }
+    invalid(&field, ValidationRule::ArgumentDecode)
+}
+
 fn safe_error(error: CoreError) -> Result<Value, CoreError> {
     if matches!(
         error.code,
@@ -725,9 +778,19 @@ fn safe_error(error: CoreError) -> Result<Value, CoreError> {
     let mut safe = CoreError::new(error.code, message);
     safe.retryable = error.retryable;
     // @cpt-begin:cpt-noter-flow-core-external-mcp-edit:p1:inst-edit-conflict
-    safe.detail = error
-        .detail
-        .filter(|detail| matches!(detail, ErrorDetail::Conflict { .. }));
+    safe.detail = error.detail.filter(|detail| {
+        matches!(
+            (error.code, detail),
+            (_, ErrorDetail::Conflict { .. })
+                | (
+                    ErrorCode::InvalidInput,
+                    ErrorDetail::Validation {
+                        rule: ValidationRule::ArgumentDecode,
+                        ..
+                    }
+                )
+        )
+    });
     // @cpt-end:cpt-noter-flow-core-external-mcp-edit:p1:inst-edit-conflict
     Ok(json!({ "error": safe }))
 }
@@ -857,29 +920,14 @@ fn permitted(level: ExternalGrantLevel, command: ExternalAccess) -> bool {
 fn external_command_list(level: ExternalGrantLevel) -> ListCommandsOutput {
     // @cpt-begin:cpt-noter-algo-core-external-mcp-authorize:p1:inst-authorize-discovery
     // @cpt-begin:cpt-noter-flow-core-external-mcp-discover:p1:inst-discover-filter
-    let allowed = COMMANDS
+    let allowed = external_commands()
         .iter()
-        .filter(|spec| permitted(level, spec.external_access));
+        .filter(|row| permitted(level, row.access_level));
     // @cpt-end:cpt-noter-flow-core-external-mcp-discover:p1:inst-discover-filter
     // @cpt-end:cpt-noter-algo-core-external-mcp-authorize:p1:inst-authorize-discovery
     // @cpt-begin:cpt-noter-flow-core-external-mcp-discover:p1:inst-discover-metadata
     ListCommandsOutput {
-        commands: allowed
-            .map(|spec| ExternalCommand {
-                name: spec.name.into(),
-                args: spec.args.into(),
-                result: match spec.name {
-                    "item_get" => "ExternalItemDetail",
-                    "call_get" => "ExternalCallDetail",
-                    "outputs_get" => "ExternalCallOutputs",
-                    "proposals_list" => "Page<ExternalProposalRow>",
-                    "today_get" => "ExternalTodayView",
-                    _ => spec.result,
-                }
-                .into(),
-                access_level: spec.external_access,
-            })
-            .collect(),
+        commands: allowed.cloned().collect(),
     }
     // @cpt-end:cpt-noter-flow-core-external-mcp-discover:p1:inst-discover-metadata
 }
@@ -887,6 +935,7 @@ fn external_command_list(level: ExternalGrantLevel) -> ListCommandsOutput {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+    use noter_protocol::ipc::COMMANDS;
     use std::sync::mpsc;
     use std::time::Duration;
     use tokio::io::BufStream;

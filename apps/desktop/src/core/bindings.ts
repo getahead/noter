@@ -4100,7 +4100,7 @@ export type UpdateSettings = {
 	install_automatically: boolean,
 };
 
-export type ValidationRule = "required" | "too_long" | "too_short" | "duplicate" | "invalid_format" | "out_of_range" | "no_modifier";
+export type ValidationRule = "required" | "too_long" | "too_short" | "duplicate" | "invalid_format" | "out_of_range" | "no_modifier" | "argument_decode";
 
 /**  Two bodies; the UI's diff view computes the diff. */
 export type VersionBody = {
@@ -4190,7 +4190,7 @@ export type WriterInfo = {
 // ───────────────────────── contract surface ─────────────────────────
 
 // @cpt-interface:cpt-noter-interface-ui-core-ipc:p1
-export const CONTRACT_VERSION = "2.50";
+export const CONTRACT_VERSION = "2.51";
 
 export type Result<T, E = CoreError> = { status: "ok"; data: T } | { status: "error"; error: E };
 

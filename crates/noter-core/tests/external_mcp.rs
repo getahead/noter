@@ -523,6 +523,76 @@ async fn external_socket_binds_one_grant_and_revokes_open_and_future_connections
 }
 
 #[tokio::test]
+async fn external_discovery_returns_schemas_for_the_current_grant() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    let created = create(&core, ExternalGrantLevel::Delete).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &created.token).await;
+    let discovery = send(&mut socket, request("list_commands", json!({})))
+        .await
+        .unwrap();
+    let rows = discovery["result"]["commands"].as_array().unwrap();
+    assert!(!rows.is_empty());
+    for row in rows {
+        assert!(row["args_schema"]
+            .as_object()
+            .is_some_and(|obj| !obj.is_empty()));
+        assert!(row["result_schema"]
+            .as_object()
+            .is_some_and(|obj| !obj.is_empty()));
+    }
+    let review = rows
+        .iter()
+        .find(|row| row["name"] == "items_review_all")
+        .unwrap();
+    assert_eq!(
+        review["args_schema"]["properties"]["kinds"]["type"],
+        "array"
+    );
+    let item = rows.iter().find(|row| row["name"] == "item_get").unwrap();
+    assert_eq!(item["result"], "ExternalItemDetail");
+    assert!(!has_key(&item["result_schema"], "history"));
+}
+
+#[tokio::test]
+async fn external_invalid_arguments_identify_the_field_without_echoing_values() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    let created = create(&core, ExternalGrantLevel::Edit).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &created.token).await;
+    for (command, malformed, path) in [
+        (
+            "items_review_all",
+            json!({"call_id": "call_x", "kinds": "private text"}),
+            "kinds",
+        ),
+        (
+            "items_review_all",
+            json!({"call_id": "call_x", "kinds": ["private text"]}),
+            "kinds[0]",
+        ),
+        ("items_review_all", json!({"call_id": "call_x"}), "kinds"),
+        (
+            "item_edit",
+            json!({"item_id": "itm_x", "rev": 1, "patch": {"text": ["private text"]}}),
+            "patch.text",
+        ),
+    ] {
+        let reply = invoke(&mut socket, command, malformed).await;
+        assert_eq!(reply["result"]["error"]["code"], "invalid_input");
+        assert_eq!(
+            reply["result"]["error"]["detail"],
+            json!({"type": "validation", "field": path, "rule": "argument_decode"})
+        );
+        let wire = reply.to_string();
+        assert!(!wire.contains("private text"));
+        assert!(!wire.contains("call_x"));
+    }
+}
+
+#[tokio::test]
 async fn external_invocation_checks_exact_names_and_current_grant_before_dispatch() {
     let dir = tempfile::tempdir().unwrap();
     let core = open(dir.path());

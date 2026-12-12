@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { AuditEntry, Page } from "../bindings";
+import { listExternalCommands } from "./external-discovery";
 import { FakeCore } from "./fake-core";
 import { authenticateExternal, seedExternalGrants } from "./handlers/external-grants";
 
@@ -74,6 +75,22 @@ describe("fake external grants (cpt-noter-flow-core-external-mcp-grant)", () => 
     expect((await list(fake))[0]).toMatchObject({ last_used_at: 1_790_000_123_000 });
     await fake.invoke("external_grant_revoke", { grant_id: grant.id });
     expect(authenticateExternal(fake.world, token)).toBeNull();
+  });
+
+  it("lists schemas for the current grant and refuses discovery in Local only", async () => {
+    const fake = settings();
+    const { grant, token } = await create(fake);
+    const read = listExternalCommands(fake.world, token).commands;
+    expect(read).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: "item_get", args_schema: expect.any(Object), result_schema: expect.any(Object) }),
+    ]));
+    expect(read.every((command) => command.access_level === "read")).toBe(true);
+    await fake.invoke("external_grant_set_level", { grant_id: grant.id, access_level: "edit", rev: grant.rev });
+    const edit = listExternalCommands(fake.world, token).commands;
+    expect(edit.some((command) => command.name === "items_review_all")).toBe(true);
+    expect(edit.some((command) => command.access_level === "delete")).toBe(false);
+    fake.setWorld((world) => { world.settings.privacy.mode = "local_only"; });
+    expect(() => listExternalCommands(fake.world, token)).toThrow(expect.objectContaining({ code: "permission_denied" }));
   });
 
   it("is seeded through the world, with last use and revoked grants, and a seed carries no token in a list", async () => {

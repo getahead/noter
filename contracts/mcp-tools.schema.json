@@ -958,11 +958,21 @@
             "args": {
               "type": "string"
             },
+            "args_schema": {
+              "additionalProperties": true,
+              "default": {},
+              "type": "object"
+            },
             "name": {
               "type": "string"
             },
             "result": {
               "type": "string"
+            },
+            "result_schema": {
+              "additionalProperties": true,
+              "default": {},
+              "type": "object"
             }
           },
           "required": [
