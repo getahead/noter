@@ -425,17 +425,26 @@ impl Core {
     /// Starts answering on `<data>/run/core.sock` (0600) and returns its path; one task per
     /// connection. Already serving: the same path.
     pub async fn serve_socket(self: &Arc<Self>) -> Result<PathBuf, CoreError> {
-        if let Some(path) = lock(&self.mcp.serving).clone() {
+        // The host schedules startup in the background. Shutdown sets stop before taking this
+        // lock, so it either removes this socket or prevents a delayed startup from binding it.
+        let mut serving = lock(&self.mcp.serving);
+        if *self.mcp.stop.borrow() {
+            return Err(CoreError::new(
+                ErrorCode::NotReady,
+                "the core is shutting down",
+            ));
+        }
+        if let Some(path) = serving.clone() {
             return Ok(path);
         }
-        let _ = self.mcp.core.set(Arc::downgrade(self));
         let path = self.socket_path();
         crate::util::private_dir(path.parent().unwrap_or(&self.data_dir)).map_err(internal)?;
         let _ = std::fs::remove_file(&path);
         let listener = UnixListener::bind(&path).map_err(internal)?;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
             .map_err(internal)?;
-        *lock(&self.mcp.serving) = Some(path.clone());
+        *serving = Some(path.clone());
+        let _ = self.mcp.core.set(Arc::downgrade(self));
         let core = Arc::downgrade(self);
         let mut stop = self.mcp.stop.subscribe();
         tokio::spawn(async move {

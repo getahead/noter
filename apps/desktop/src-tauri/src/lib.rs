@@ -22,7 +22,7 @@ pub mod updater;
 pub mod webview_watch;
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::sync::{Arc, OnceLock};
@@ -348,9 +348,11 @@ fn boot<R: Runtime>(
     };
     // The engine sits next to the app binary (Contents/MacOS) or at NOTER_ENGINE_PATH in
     // development.
-    let bundled = std::env::current_exe()
-        .ok()
-        .and_then(|exe| Some(exe.parent()?.join("noter-engine")))
+    let exe = std::env::current_exe().ok();
+    let bundled = exe
+        .as_deref()
+        .and_then(Path::parent)
+        .map(|dir| dir.join("noter-engine"))
         .unwrap_or_else(|| "noter-engine".into());
     let engine = ProcessLauncher::from_env(bundled).data_dir(&group);
     // The app's version (this crate's, as tauri.conf.json), for app_snapshot.
@@ -370,6 +372,7 @@ fn boot<R: Runtime>(
         secrets: Arc::new(keychain::Keychain),
         account_cli: Arc::new(accounts),
         mcp_source: Arc::new(HttpMcp::new(browser(surfaces.clone()))),
+        mcp_binary: exe.as_deref().and_then(bundled_mcp),
         machine: machine::read(),
         footprint: Arc::new(footprint::MacFootprint::new()),
         ..CoreDeps::new(Arc::new(SystemClock), events)
@@ -378,6 +381,13 @@ fn boot<R: Runtime>(
         Ok(core) => {
             let core = Arc::new(core);
             surfaces.attach(&core);
+            let socket_core = core.clone();
+            // @cpt-flow:cpt-noter-flow-core-external-mcp-authenticate:p1
+            tauri::async_runtime::spawn(async move {
+                if socket_core.serve_socket().await.is_err() {
+                    eprintln!("noter: could not start the MCP socket");
+                }
+            });
             // On the async runtime, which first run keeps for macOS's notices (other threads).
             tauri::async_runtime::block_on(async { core.start_first_run() });
             if let Some(main) = objc2::MainThreadMarker::new() {
@@ -395,6 +405,12 @@ fn boot<R: Runtime>(
             Booted(Err(e.to_string()))
         }
     }
+}
+
+// @cpt-flow:cpt-noter-flow-core-mcp-start:p1
+fn bundled_mcp(exe: &Path) -> Option<PathBuf> {
+    let binary = exe.parent()?.join("noter-mcp");
+    binary.is_file().then_some(binary)
 }
 
 /// Opens an indexed MCP server's sign-in page in the user's browser.
@@ -742,6 +758,22 @@ mod tests {
     use noter_protocol::model::{StreamEndReason, WindowLabel};
     use noter_protocol::Seq;
     use std::sync::Mutex;
+
+    #[test]
+    fn bundled_mcp_requires_a_file_next_to_the_app_executable() {
+        let dir = tempfile::tempdir().unwrap();
+        let macos = dir.path().join("Noter.app/Contents/MacOS");
+        std::fs::create_dir_all(&macos).unwrap();
+        let exe = macos.join("Noter");
+        let mcp = macos.join("noter-mcp");
+
+        assert_eq!(bundled_mcp(&exe), None);
+        std::fs::create_dir(&mcp).unwrap();
+        assert_eq!(bundled_mcp(&exe), None);
+        std::fs::remove_dir(&mcp).unwrap();
+        std::fs::write(&mcp, []).unwrap();
+        assert_eq!(bundled_mcp(&exe), Some(mcp));
+    }
 
     #[test]
     fn startup_setup_target_follows_persisted_setup_completion() {

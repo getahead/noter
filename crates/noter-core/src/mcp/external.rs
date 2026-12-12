@@ -1000,6 +1000,61 @@ pub(super) mod tests {
         (!line.is_empty()).then(|| serde_json::from_str(&line).unwrap())
     }
 
+    #[tokio::test]
+    async fn one_booted_socket_serves_external_and_per_run_clients() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, created) = core_and_grant(dir.path());
+        let path = core.serve_socket().await.unwrap();
+
+        let mut external = BufStream::new(UnixStream::connect(&path).await.unwrap());
+        send(
+            &mut external,
+            "external_authenticate",
+            json!({"token": created.token}),
+        )
+        .await;
+        assert_eq!(reply(&mut external).await.unwrap()["result"], json!({}));
+
+        let run_id = "boot_test";
+        let (token, config) = core
+            .register_mcp_run(super::super::McpRegistration {
+                llm_run_id: run_id.into(),
+                call_id: None,
+                cloud: false,
+                tools: vec!["search_documents".into()],
+                live: false,
+            })
+            .unwrap();
+        let config: Value = serde_json::from_slice(&std::fs::read(config).unwrap()).unwrap();
+        assert_eq!(config["socket"].as_str(), path.to_str());
+        let mut per_run = BufStream::new(UnixStream::connect(&path).await.unwrap());
+        let request = json!({
+            "jsonrpc": "2.0", "id": 43, "method": "search_documents",
+            "params": {"query": "notes"},
+            "context": {"token": token, "llm_run_id": run_id, "call_id": null, "cloud": false}
+        });
+        per_run
+            .write_all(format!("{request}\n").as_bytes())
+            .await
+            .unwrap();
+        per_run.flush().await.unwrap();
+        let response = reply(&mut per_run).await.unwrap();
+        assert_eq!(response["id"], 43);
+        assert_eq!(response["result"]["hits"], json!([]));
+
+        core.shutdown().await;
+        assert!(!path.exists());
+    }
+
+    #[tokio::test]
+    async fn a_delayed_socket_start_cannot_reopen_after_shutdown() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, _) = core_and_grant(dir.path());
+        core.shutdown().await;
+        assert!(core.serve_socket().await.is_err());
+        assert!(!core.socket_path().exists());
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn external_authentication_racing_revocation_closes_the_socket() {
         let dir = tempfile::tempdir().unwrap();
