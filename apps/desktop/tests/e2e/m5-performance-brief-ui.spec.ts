@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir, rename, rmdir } from "node:fs/promises";
+import { copyFile, mkdir, readFile, readdir, rename, rmdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import type { RepoList } from "../../src/core/bindings";
@@ -134,7 +134,9 @@ test.describe("cpt-noter-seq-performance-export-brief", () => {
       // Use this isolated host's own suggested filename. A directory there forces an actual write error.
       const { path } = await steer.invoke("perf_brief", { ...week, action: { type: "save_file" } }) as { path: string };
       expect(await readFile(path, "utf8")).toBe(markdown);
-      await rename(path, test.info().outputPath("first-save.md"));
+      // copy, then unlink: the harness data dir and the test output may be on different filesystems (rename fails with EXDEV)
+      await copyFile(path, test.info().outputPath("first-save.md"));
+      await unlink(path);
       await mkdir(path);
       destination = path;
     } else await steer.failNext("perf_brief", "disk_full");
