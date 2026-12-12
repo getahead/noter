@@ -46,6 +46,21 @@ describe("history_list", () => {
     for (const actor of ["jobs", "models"] as const) expect(ok(await list({ actor })).rows.some((r) => r.id === id)).toBe(false);
   });
 
+  // Both cores stamp change rows on a fixed clock here (the fake's world.now, the harness's fixture time), so two
+  // changes share one instant: History and Activity list them by when they were written, newest first, not by luck.
+  it("two changes at the same instant list newest first in History and Activity", async () => {
+    const a = await rename("Same instant A");
+    const b = await rename("Same instant B");
+    const rows = ok(await list()).rows;
+    const [first, second] = [rows.find((r) => r.id === b)!, rows.find((r) => r.id === a)!];
+    // The real core stamps `at` with the wall clock until #1663 gives the store its clock; the order holds either way.
+    if (s.target === "fake") expect(first.at).toBe(second.at);
+    expect(rows.indexOf(first)).toBeLessThan(rows.indexOf(second));
+    const mine = ok(await main.activityGet({ day: null, actor: "you" })).groups.flatMap((g) => g.changes.map((c) => c.id));
+    expect(mine.indexOf(b)).toBeGreaterThanOrEqual(0);
+    expect(mine.indexOf(b)).toBeLessThan(mine.indexOf(a));
+  });
+
   it("pages newest first with a cursor", async () => {
     const a = await rename("First");
     const b = await rename("Second");
