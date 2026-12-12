@@ -61,6 +61,10 @@ describe("ActivityView (cpt-noter-flow-ui-activity-browse)", () => {
     expect(html()).not.toContain("Kept because");
     const undone = { ...change, status: "undone", redoable: true } as ChangeRow;
     expect(html({ sections: { failures: [], proposals: [], changes: [undone] } })).toContain("Undone by you");
+    // #1588: with the time it was undone, said once (the change row says it, Activity does not repeat it)
+    const timed = html({ sections: { failures: [], proposals: [], changes: [{ ...undone, undone_at: Date.UTC(2026, 10, 5, 10, 53) }] } });
+    expect(timed).toContain("Undone by you at 10:53");
+    expect(timed.split("Undone by you").length - 1).toBe(1);
     const closure = { ...change, entity: { id: "i1", kind: "item", label: "10k" }, evidence: [] } as unknown as ChangeRow;
     expect(html({ sections: { failures: [], proposals: [], changes: [closure] }, onOpen: vi.fn() })).toContain("Open");
     expect(html({ sections: { failures: [], proposals: [], changes: [closure] } })).not.toContain(">Open<");

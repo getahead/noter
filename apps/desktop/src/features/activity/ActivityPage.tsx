@@ -449,7 +449,7 @@ export function ActivityView(p: ActivityViewProps) {
                   const stop = gi === 0 && i === 0 && !sections.failures.length && !sections.proposals.length ? 0 : -1;
                   const busy = p.busyTarget !== null && sameTarget(p.busyTarget, undoTarget(r));
                   // a closure says why it closed, in the core's words
-                  const note = [r.entity.kind === "item" && r.field === "status" && r.reason ? t("activity.closed_reason", { reason: r.reason }) : "", r.status === "undone" ? t("activity.undone_by_you") : ""].filter(Boolean).join(" · ") || undefined;
+                  const note = [r.entity.kind === "item" && r.field === "status" && r.reason ? t("activity.closed_reason", { reason: r.reason }) : ""].filter(Boolean).join(" · ") || undefined;
                   const open = openOf(r) !== null && p.onOpen ? <PushButton label={t("activity.open")} size="small" variant="quiet" onAction={() => p.onOpen!(r)} /> : undefined;
                   return r.batch_size > 1 && r.batch_id && p.bridge ? (
                     <BatchRow key={r.id} bridge={p.bridge} row={r} prefs={prefs} busy={busy} tabIndex={stop} note={note} lead={p.lead?.(r)} onReverse={p.onReverse} actionsExtra={open} />

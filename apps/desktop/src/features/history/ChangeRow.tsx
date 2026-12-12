@@ -7,7 +7,7 @@ import { DiffView } from "../../ui/diff/DiffView";
 import { Badge } from "../../ui/primitives/badge";
 import { PushButton } from "../../ui/primitives/push-button";
 import { runtimeLabel } from "../call-page/outputs-logic";
-import { actorLabel, entityLabel, fieldLabel } from "./history";
+import { actorLabel, entityLabel, fieldLabel, undoneNote } from "./history";
 
 export interface ChangeRowProps {
   row: Change;
@@ -66,7 +66,8 @@ export function ChangeRow({ row, prefs, busy, onReverse, tabIndex = -1, lead, no
           {row.batch_size > 1 && <Badge text={t("history.batch", { count: row.batch_size })} kind="kind" tone="neutral" />}
           {/* @cpt-end:cpt-noter-flow-ui-history-undo-read:p1:inst-batch */}
         </div>
-        <div className="pc-chg__meta">{[meta, note].filter(Boolean).join(" · ")}</div>
+        {/* undone: muted, with **Undone by you at 10:53** (DESIGN change-row states) */}
+        <div className="pc-chg__meta">{[meta, undoneNote(row, prefs), note].filter(Boolean).join(" · ")}</div>
         {diff && canDiff && <DiffView before={row.before!} after={row.after!} />}
         {children}
       </div>

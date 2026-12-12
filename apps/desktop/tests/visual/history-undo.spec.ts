@@ -39,7 +39,7 @@ const rows = (): ChangeRow[] => [
   change("chg_same", { at: T0 - 45_000, field: "type", before: "Planning", after: "Planning", summary: "Set the call type to Planning" }),
   change("chg_batch", { at: T0 - 60_000, actor: { type: "job", job_id: "job_reconcile", name: "Reconcile terms and references" }, batch_id: "bat_shaman", batch_size: 37, field: null, before: null, after: null, summary: "Applied term “shaman” to 37 segments" }),
   change("chg_model", { at: T0 - 90_000, actor: { type: "model", llm_run_id: "run_1", runtime: "claude_account", model: "sonnet" }, entity: { id: W.PAST_CALL, kind: "call", label: "Backend sync" }, field: null, before: null, after: null, summary: "Regenerated the summary" }),
-  change("chg_undone", { at: T0 - 150_000, status: "undone", undoable: false, redoable: true, summary: "Set the call type to Standup" }),
+  change("chg_undone", { at: T0 - 150_000, status: "undone", undone_at: T0 - 60_000, undoable: false, redoable: true, summary: "Set the call type to Standup" }),
 ];
 const quiet = (changes: ChangeRow[]) => (w: World) => {
   W.idle(w);
@@ -49,8 +49,9 @@ const quiet = (changes: ChangeRow[]) => (w: World) => {
 const ready = (page: Page) => expect(page.locator('[data-region="window"]')).toHaveAttribute("data-state", "ready");
 const TIMELINE = '[data-component="cpt-noter-component-ui-history-timeline"]';
 
-async function open(page: Page, changes: ChangeRow[], fail: Array<{ cmd: "history_list"; code: "change_log_unreadable" }> = []) {
-  await openWindow(page, "main", { world: quiet(changes), fail });
+/** `fixedClock`: the fixture's clock, for shots after an Undo (the row says **Undone by you at …**). */
+async function open(page: Page, changes: ChangeRow[], fail: Array<{ cmd: "history_list"; code: "change_log_unreadable" }> = [], fixedClock = false) {
+  await openWindow(page, "main", { world: quiet(changes), fail, fixedClock });
   await ready(page);
   await coreReady(page);
   await page.evaluate((id) => (globalThis as unknown as { __noterFake: Fake }).__noterFake.invoke("window_navigate", { target: { type: "call_page", call_id: id, tab: "history" } }), W.PAST_CALL);
@@ -118,7 +119,7 @@ test.describe("cpt-noter-dod-ui-history-undo-undo undo strip", () => {
   });
 
   test("switched: Undone 1 change with Redo", async ({ page }) => {
-    await open(page, rows());
+    await open(page, rows(), [], true);
     await page.locator('[data-component="cpt-noter-component-ui-change-row"]').filter({ hasText: "Renamed the call" }).getByRole("button", { name: "Undo" }).click();
     await expect(page.locator('[data-component="cpt-noter-component-ui-undo-strip"]')).toHaveAttribute("data-state", "switched");
     await expect(page.getByRole("button", { name: "Redo" }).first()).toBeVisible();
@@ -132,6 +133,7 @@ test.describe("cpt-noter-dod-ui-history-undo-undo undo strip", () => {
         quiet([tags("chg_tag_a", '["release"]'), tags("chg_tag_b", '["planning"]')])(w);
         w.calls.find((c) => c.id === W.PAST_CALL)!.tags = ["release"]; // "planning" was edited away later
       },
+      fixedClock: true,
     });
     await ready(page);
     await coreReady(page);

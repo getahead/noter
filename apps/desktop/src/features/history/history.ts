@@ -1,7 +1,7 @@
 // The pure part of the History timeline: the read key, the day groups, the read state and the undo target of a row.
 import type { ActorFilter, ChangeRow, EntityRef, HistoryTarget, UiPrefs, UndoTarget } from "../../core/bindings";
 import type { MsgKey } from "../../i18n/en";
-import { dayOf, shiftDay, shortDay, t } from "../../i18n/format";
+import { clock, dayOf, shiftDay, shortDay, t } from "../../i18n/format";
 import { runtimeLabel } from "../call-page/outputs-logic";
 
 export type HistoryState = "LOADING" | "READY" | "EMPTY" | "FILTERED_EMPTY" | "ERROR";
@@ -103,6 +103,10 @@ export const actorLabel = (r: ChangeRow): string => (r.actor.type === "you" ? t(
 const FIELDS = new Set(["title", "call_type", "tags", "review_state", "text", "body", "status", "owner_person_id", "due_date", "topic_id", "current_version_id", "name", "person_id", "speakers", "prompt_md", "repos", "hotkeys", "general", "audio", "privacy", "runtimes", "copilot", "call_screen", "menu_bar", "today", "performance", "maintenance", "evidence", "updates", "setup"]);
 /** A change's field in words (**Review**, **Version**); a field without words is left out, never shown as its column name (#1065). */
 export const fieldLabel = (field: string | null): string | undefined => (field && FIELDS.has(field) ? t(`history.field.${field}` as MsgKey) : undefined);
+
+/** An undone row's line: **Undone by you at 10:53**, or without the time when the core sends none (#1588); nothing for an applied row. */
+export const undoneNote = (r: ChangeRow, prefs: UiPrefs | undefined): string | undefined =>
+  r.status !== "undone" ? undefined : r.undone_at != null ? t("history.undone_by_you_at", { time: clock(r.undone_at, prefs) }) : t("history.undone_by_you");
 
 /** What a row's record is called: a settings row is **Settings** (the core's label is its raw id), any other its own label. */
 export const entityLabel = (e: EntityRef): string => (e.kind === "setting" ? t("history.settings") : e.label);

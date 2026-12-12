@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ChangeRow, UiPrefs } from "../../core/bindings";
-import { actorLabel, coalesce, entityLabel, fieldLabel, groupByDay, historyKey, historyState, jobsOf, readHistoryPages, sameTarget, undoTarget } from "./history";
+import { actorLabel, coalesce, entityLabel, fieldLabel, groupByDay, historyKey, historyState, jobsOf, readHistoryPages, sameTarget, undoneNote, undoTarget } from "./history";
 
 const prefs: UiPrefs = { time_format: "h24", first_weekday: 1, time_zone: "UTC" };
 const NOW = Date.UTC(2026, 10, 5, 12);
@@ -134,5 +134,20 @@ describe("entityLabel", () => {
   it("names a setting row Settings, and any other record by its own label", () => {
     expect(entityLabel({ kind: "setting", id: "settings", label: "settings" })).toBe("Settings");
     expect(entityLabel({ kind: "call", id: "c", label: "Backend sync" })).toBe("Backend sync");
+  });
+});
+
+describe("undoneNote (cpt-noter-component-ui-change-row, undone)", () => {
+  const at = Date.UTC(2026, 10, 5, 10, 53);
+  it("says when you undid the change, in the user's clock", () => {
+    expect(undoneNote(row("a", NOW, { status: "undone", undone_at: at }), prefs)).toBe("Undone by you at 10:53");
+    expect(undoneNote(row("a", NOW, { status: "undone", undone_at: at }), { ...prefs, time_format: "h12" })).toMatch(/^Undone by you at 10:53\sAM$/);
+  });
+  it("keeps the words without a time when the core sends none", () => {
+    expect(undoneNote(row("a", NOW, { status: "undone" }), prefs)).toBe("Undone by you");
+    expect(undoneNote(row("a", NOW, { status: "undone", undone_at: null }), prefs)).toBe("Undone by you");
+  });
+  it("says nothing for an applied change", () => {
+    expect(undoneNote(row("a", NOW, { status: "applied" }), prefs)).toBeUndefined();
   });
 });
