@@ -398,6 +398,9 @@ struct Decided {
     accepted: bool,
     batch_id: Option<String>,
     change_id: String,
+    /// The glossary rule Always for This Term saved with the acceptance (#1645).
+    #[serde(default)]
+    rule_change_id: Option<String>,
 }
 
 impl Core {
@@ -437,32 +440,43 @@ impl Core {
         let decided: Decided = delta
             .and_then(|d| serde_json::from_slice(&d).ok())
             .ok_or_else(|| unreadable("a decision row without its proposal"))?;
-        if decided.accepted {
-            let target = match decided.batch_id {
-                Some(batch_id) => UndoTarget::Batch {
-                    batch_id: BatchId::new(batch_id),
-                },
-                None => UndoTarget::Change {
-                    change_id: ChangeId::new(decided.change_id),
-                },
-            };
+        let target = match decided.batch_id {
+            Some(batch_id) => UndoTarget::Batch {
+                batch_id: BatchId::new(batch_id),
+            },
+            None => UndoTarget::Change {
+                change_id: ChangeId::new(decided.change_id),
+            },
+        };
+        if decided.accepted && decided.rule_change_id.is_none() {
             let done = self.reverse_rows(Direction::Undo, target).await?;
-            // shortcut: the decision row is marked in a second write; a crash between the two
-            // leaves it applied over an undone batch (its next undo says already_undone).
+            // A plain Accept retains its existing History undo behavior.
             self.store()
                 .mark_undone(id.as_str(), self.deps.clock.now().0)?;
             return Ok(Some(done));
         }
-        let handle = match decided.batch_id {
-            Some(batch_id) => Handle::Batch(BatchId::new(batch_id)),
-            None => Handle::Change(ChangeId::new(decided.change_id)),
+        let handle = match &target {
+            UndoTarget::Batch { batch_id } => Handle::Batch(batch_id.clone()),
+            UndoTarget::Change { change_id } => Handle::Change(change_id.clone()),
         };
-        let undone =
-            self.store()
-                .unreject_proposed(handle, id.as_str(), self.deps.clock.now().0)?;
+        let item_calls = self
+            .store()
+            .read(move |c| crate::items::calls_of_target(c, &target))?;
+        let reversed = self.store().reopen_proposal(
+            handle,
+            id.as_str(),
+            decided.rule_change_id.map(ChangeId::new),
+            self.deps.clock.now().0,
+        )?;
+        if let Err(e) = self.publish_reversed(&reversed.touched, &reversed.agent_skills, item_calls)
+        {
+            self.log(crate::object(serde_json::json!({
+                "level": "error", "module": "proposals", "code": "publish", "message_len": e.message.len()
+            })));
+        }
         self.proposals_changed();
         Ok(Some(UndoResult {
-            undone,
+            undone: reversed.done,
             skipped_edited_later: 0,
             skipped_change_ids: vec![],
         }))
@@ -639,6 +653,7 @@ impl Core {
                     handle,
                     self.deps.clock.now().0,
                     move |tx, _| {
+                        let mut decision = decision;
                         if let Some((always, meta, id)) = saved {
                             let (_, _, logged) = apply_mutation(
                                 tx,
@@ -651,7 +666,11 @@ impl Core {
                                     values: vec![("always_apply", serde_json::json!(always))],
                                 },
                             )?;
-                            log_change(tx, &meta, &logged)?;
+                            let rule = log_change(tx, &meta, &logged)?;
+                            // undoing the decision replays this row too (#1645)
+                            if let Some(serde_json::Value::Object(d)) = decision.delta.as_mut() {
+                                d.insert("rule_change_id".into(), rule.as_str().into());
+                            }
                         }
                         // The decision is its own row, dated now: the applied rows keep the
                         // proposal's day.

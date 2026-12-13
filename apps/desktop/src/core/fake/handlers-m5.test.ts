@@ -567,6 +567,95 @@ describe("fake core undo of decision rows", () => {
     expect(row.status).toBe("undone");
     await expect(fake.invoke("change_undo", { target: { type: "change", change_id: row.id } })).rejects.toMatchObject({ code: "already_undone" });
   });
+
+  // #1645: undoing Always for This Term returns to the state before it; deciding again re-applies both.
+  it("keeps the saved rule when History already undid the accepted batch", async () => {
+    const fake = core();
+    const proposal = fake.world.proposals.find((p) => p.term)!;
+    const saved = await fake.invoke("proposal_always_for_term", { proposal_id: proposal.id, always: true }) as { accepted: { batch_id: string } };
+    const decision = decisionRow(fake, "Accepted");
+    await fake.invoke("change_undo", { target: { type: "batch", batch_id: saved.accepted.batch_id } });
+    await expect(fake.invoke("change_undo", { target: { type: "change", change_id: decision.id } })).rejects.toMatchObject({ code: "already_undone" });
+    expect(fake.world.glossary.terms.find((term) => term.term === proposal.term)?.always_apply).toBe(true);
+    expect(decision.status).toBe("applied");
+  });
+
+  it("reopens a Save Rule batch after a separate History undo and redo", async () => {
+    const fake = core();
+    const proposal = fake.world.proposals.find((p) => p.term)!;
+    const save = () => fake.invoke("proposal_always_for_term", { proposal_id: proposal.id, always: true });
+    const batch = { type: "batch" as const, batch_id: proposal.batch_id! };
+    await save();
+    const decision = decisionRow(fake, "Accepted");
+    const first = fake.world.changes.find((row) => row.batch_id === batch.batch_id)!;
+    await fake.invoke("change_undo", { target: { type: "change", change_id: first.id } });
+    await expect(fake.invoke("change_undo", { target: { type: "change", change_id: decision.id } }))
+      .rejects.toMatchObject({ code: "conflict" });
+    expect(decision.status).toBe("applied");
+    await fake.invoke("change_undo", { target: batch });
+    await fake.invoke("change_redo", { target: batch });
+    await expect(fake.invoke("change_undo", { target: { type: "change", change_id: decision.id } }))
+      .resolves.toMatchObject({ undone: proposal.count });
+    await expect(save()).resolves.toMatchObject({ always_apply: true });
+  });
+
+  it("preserves a later transcript edit and restores overlapping Save Rule spans on retry", async () => {
+    const fake = core();
+    const proposal = fake.world.proposals.find((p) => p.term)!;
+    const transcript = fake.world.transcripts[0]!;
+    const segment = transcript.segments[0]!;
+    segment.text = "Check o-store.";
+    const span = { call_id: transcript.call_id, t0_ms: segment.t0_ms, t1_ms: segment.t1_ms };
+    Object.assign(proposal, { spans: [
+      { ...span, before: "o-store", after: "ostor" },
+      { ...span, before: "Check", after: "Verify" },
+    ] });
+    await fake.invoke("proposal_always_for_term", { proposal_id: proposal.id, always: true });
+    expect(segment.text).toBe("Verify ostor.");
+    const decision = decisionRow(fake, "Accepted");
+    const undo = () => fake.invoke("change_undo", { target: { type: "change", change_id: decision.id } });
+    const replaceVerb = (replacement: string) => fake.invoke("transcript_fix_term", {
+      call_id: transcript.call_id, segment_id: segment.id, range: { start: 0, end: 6 }, replacement, add_to_glossary: false,
+    });
+    await replaceVerb("Review");
+    await expect(undo()).rejects.toMatchObject({ code: "edited_later" });
+    expect(segment.text).toBe("Review ostor.");
+    expect(fake.world.glossary.terms.find((term) => term.term === proposal.term)?.always_apply).toBe(true);
+    expect(decision.status).toBe("applied");
+    await replaceVerb("Verify");
+    await undo();
+    expect(segment.text).toBe("Check o-store.");
+  });
+
+  it("undoes Always for This Term: the rule goes back and the proposal waits again", async () => {
+    const fake = core();
+    const p = fake.world.proposals.find((x) => x.term) as ProposalRow;
+    const term = () => fake.world.glossary.terms.find((t) => t.term === p.term);
+    const before = term()?.always_apply ?? false;
+    const waiting = fake.world.proposals.length;
+    const counts: { waiting: number }[] = [];
+    await fake.listen("proposals:counts", (c) => void counts.push(c as never));
+    await fake.invoke("proposal_always_for_term", { proposal_id: p.id, always: true });
+    const row = decisionRow(fake, "Accepted");
+
+    const undone = await fake.invoke("change_undo", { target: { type: "change", change_id: row.id } });
+    expect.soft(undone).toEqual({ undone: p.count, skipped_edited_later: 0, skipped_change_ids: [] });
+
+    expect(term()?.always_apply ?? false).toBe(before);
+    expect(fake.world.proposals.map((x) => x.id)).toContain(p.id);
+    expect(counts.at(-1)?.waiting).toBe(waiting);
+    expect(row.status).toBe("undone");
+    const rule = fake.world.changes.find((change) => change.field === "always_apply");
+    expect(rule?.undone_at).toBe(fake.world.now);
+    const again = (await fake.invoke("proposal_always_for_term", { proposal_id: p.id, always: true })) as { always_apply: boolean };
+    expect(again.always_apply).toBe(true);
+    expect(fake.world.proposals.map((x) => x.id)).not.toContain(p.id);
+    const second = decisionRow(fake, "Accepted");
+    await expect(fake.invoke("change_undo", { target: { type: "change", change_id: second.id } }))
+      .resolves.toEqual({ undone: p.count, skipped_edited_later: 0, skipped_change_ids: [] });
+    expect(term()?.always_apply).toBe(before);
+    expect(counts.at(-1)?.waiting).toBe(waiting);
+  });
 });
 
 // F-4: Add Mapping… opens Settings on Repositories with the key to prefill.

@@ -29,7 +29,7 @@ pub enum Handle {
 }
 
 /// What a committed reversal did.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Reversed {
     /// Changes undone or applied again.
     pub done: u32,
@@ -65,13 +65,13 @@ pub fn redoable(conn: &Connection, change_id: &str) -> bool {
     let Ok(root) = root_of(conn, change_id) else {
         return false;
     };
-    let Ok(latest) = latest_of(conn, &root.id) else {
+    if !root.undoable || !replayable(&root.entity_type, root.field.as_deref()) {
+        return false;
+    }
+    let Ok(latest) = latest_of(conn, root) else {
         return false;
     };
-    latest.status == "undone"
-        && root.undoable
-        && replayable(&root.entity_type, root.field.as_deref())
-        && matches!(plan(conn, &latest, Direction::Redo), Ok(Some(_)))
+    latest.status == "undone" && matches!(plan(conn, &latest, Direction::Redo), Ok(Some(_)))
 }
 
 impl Store {
@@ -118,43 +118,51 @@ impl Store {
         })
     }
 
-    /// Undoes a rejection: the handle's `rejected` rows wait again and the user's `decision` row
-    /// is `undone`, together. Refuses when no row is still rejected. Returns the rows restored.
-    pub fn unreject_proposed(
+    /// Reopens a rejected proposal or undoes a Save Rule decision. The rule, the accepted
+    /// batch, and the decision move together so a refused undo can be retried.
+    pub fn reopen_proposal(
         &self,
         handle: Handle,
         decision: &str,
+        rule: Option<ChangeId>,
         now: i64,
-    ) -> Result<u32, CoreError> {
+    ) -> Result<Reversed, CoreError> {
         let decision = decision.to_string();
         self.on_writer(move |conn| {
             let tx = conn
                 .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
                 .map_err(internal)?;
-            let (filter, id) = match &handle {
-                Handle::Change(id) => ("id = ?1", id.as_str().to_string()),
-                Handle::Batch(id) => ("batch_id = ?1", id.as_str().to_string()),
+            let (from, mut reversed) = if let Some(rule) = rule {
+                let rule = reverse_tx(&tx, Direction::Undo, &Handle::Change(rule), now)?;
+                let mut batch = reverse_tx(&tx, Direction::Undo, &handle, now)?;
+                if batch.skipped != 0 {
+                    return Err(CoreError::new(ErrorCode::EditedLater, "the proposal was edited later"));
+                }
+                batch.touched.extend(rule.touched);
+                ("undone", batch)
+            } else {
+                ("rejected", Reversed::default())
             };
-            let moved = tx
-                .execute(
-                    &format!(
-                        "UPDATE changes SET status = 'proposed'
-                         WHERE {filter} AND status = 'rejected' AND redo_of IS NULL"
-                    ),
-                    [id],
-                )
-                .map_err(internal)? as u32;
-            if moved == 0 {
+            let (filter, id) = match &handle {
+                Handle::Change(id) => ("id = ?1", id.as_str()),
+                Handle::Batch(id) => ("batch_id = ?1", id.as_str()),
+            };
+            let moved = tx.execute(
+                &format!("UPDATE changes SET status = 'proposed', undone_at = NULL
+                          WHERE {filter} AND status = ?2 AND proposal_kind IS NOT NULL AND redo_of IS NULL"),
+                [id, from],
+            ).map_err(internal)? as u32;
+            if moved == 0 || (from == "undone" && moved != reversed.done) {
                 return Err(CoreError::new(ErrorCode::Conflict, "the proposal moved"));
             }
             tx.execute(
                 "UPDATE changes SET status = 'undone', undone_at = ?2
                  WHERE id = ?1 AND status = 'applied'",
                 params![decision, now],
-            )
-            .map_err(internal)?;
+            ).map_err(internal)?;
             tx.commit().map_err(internal)?;
-            Ok(moved)
+            reversed.done = moved;
+            Ok(reversed)
         })
     }
 
@@ -291,12 +299,12 @@ fn root_of(conn: &Connection, id: &str) -> Result<Row, CoreError> {
     }
 }
 
-/// The newest row of a change's chain (the original and its redo rows): its status is the
-/// change's current state.
-fn latest_of(conn: &Connection, root: &str) -> Result<Row, CoreError> {
-    rows(conn, "id = ?1 OR redo_of = ?1", root)?
-        .pop()
-        .ok_or_else(|| not_found("change"))
+/// A reopened proposal is decided through its original row. Its old redo rows remain in History.
+fn latest_of(conn: &Connection, root: Row) -> Result<Row, CoreError> {
+    if root.proposal_kind.is_some() && root.status != "undone" {
+        return Ok(root);
+    }
+    Ok(rows(conn, "redo_of = ?1", &root.id)?.pop().unwrap_or(root))
 }
 
 fn reverse_tx(
@@ -319,9 +327,9 @@ fn reverse_tx(
     // @cpt-end:cpt-noter-algo-core-history-undo-replay:p1:inst-replay-load
     let (mut irreversible, mut undone, mut applied) = (false, false, false);
     let mut chosen = Vec::new();
-    for root in &roots {
-        let latest = latest_of(tx, &root.id)?;
+    for root in roots {
         let replay = root.undoable && replayable(&root.entity_type, root.field.as_deref());
+        let latest = latest_of(tx, root)?;
         match (dir, latest.status.as_str()) {
             (Direction::Undo, "applied") if replay => chosen.push(latest),
             (Direction::Redo, "undone") if replay => chosen.push(latest),
