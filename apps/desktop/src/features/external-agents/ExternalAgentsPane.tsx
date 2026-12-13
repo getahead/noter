@@ -199,6 +199,7 @@ export function ExternalAgentsPane({ bridge, settings }: PaneProps) {
   const focusTarget = useRef<string | { preceding: ReadonlySet<ExternalGrant["id"]> } | null>(null);
   const pending = useRef(new Set<ExternalGrant["id"]>());
   const reading = useRef(false);
+  const refreshAfterRead = useRef(false);
   useEffect(() => {
     const request = focusTarget.current;
     if (!request) return;
@@ -233,7 +234,11 @@ export function ExternalAgentsPane({ bridge, settings }: PaneProps) {
     setState({ phase: "LOADING" });
     // @cpt-end:cpt-noter-state-ui-external-agents-grant-list:p7:inst-reload-grants
     // @cpt-end:cpt-noter-state-ui-external-agents-grant-list:p7:inst-retry-load
-    const read = await loadGrants(bridge);
+    let read;
+    do {
+      refreshAfterRead.current = false;
+      read = await loadGrants(bridge);
+    } while (alive.current && refreshAfterRead.current);
     reading.current = false;
     if (alive.current) {
       if (restoreFocus && read && document.activeElement === document.body) focusTarget.current = restoreFocus;
@@ -253,7 +258,11 @@ export function ExternalAgentsPane({ bridge, settings }: PaneProps) {
   useEffect(() => {
     // The native alert also returns focus to the window. Keep pending controls mounted.
     const on = () => {
-      if (!pending.current.size && creation.phase === "CLOSED" && state.phase !== "LOADING") {
+      if (!pending.current.size && creation.phase === "CLOSED") {
+        if (reading.current) {
+          refreshAfterRead.current = true;
+          return;
+        }
         const activeId = document.activeElement?.id;
         if (activeId === ADD_GRANT_ID || activeId?.startsWith(REVOKE_ID_PREFIX) || activeId?.startsWith(LEVEL_ID_PREFIX)) {
           // Restore the focused grant control after the refresh renders.
@@ -265,7 +274,7 @@ export function ExternalAgentsPane({ bridge, settings }: PaneProps) {
     };
     globalThis.addEventListener?.("focus", on);
     return () => globalThis.removeEventListener?.("focus", on);
-  }, [load, creation.phase, state.phase]);
+  }, [load, creation.phase]);
   // @cpt-end:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-return-last-use
   // @cpt-end:cpt-noter-flow-ui-external-agents-create-and-connect:p7:inst-refresh-last-use
 

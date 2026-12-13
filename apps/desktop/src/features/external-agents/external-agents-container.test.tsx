@@ -5,6 +5,7 @@ import { FakeCore } from "../../core/fake/fake-core";
 import { askAlert } from "../../ui/dialogs/alerts";
 import { find, rendered } from "../../ui/testing";
 import { CreationBody, ExternalAgentsPane, ExternalAgentsView } from "./ExternalAgentsPane";
+import * as actions from "./actions";
 import { INITIAL_CREATION, type Creation, type CreationEvent } from "./grants";
 
 let creation: Creation = INITIAL_CREATION;
@@ -43,6 +44,28 @@ describe("ExternalAgentsPane handlers (cpt-noter-flow-ui-external-agents-create-
     await settled();
     expect(read.mock.calls.filter((c) => c[0] === "external_grant_list").length).toBeGreaterThanOrEqual(1);
     read.mockRestore();
+  });
+  it("coalesces window focus events during the initial read into one follow-up grant read", async () => {
+    const windowEvents = new EventTarget();
+    vi.stubGlobal("addEventListener", windowEvents.addEventListener.bind(windowEvents));
+    vi.stubGlobal("document", { activeElement: null, querySelector: () => null });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const read = vi.spyOn(actions, "loadGrants").mockImplementationOnce(async () => {
+      await held;
+      return { grants: [] };
+    });
+    try {
+      await pane();
+      windowEvents.dispatchEvent(new Event("focus"));
+      windowEvents.dispatchEvent(new Event("focus"));
+      expect(read).toHaveBeenCalledTimes(1);
+      release();
+      await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    } finally {
+      release();
+      read.mockRestore();
+    }
   });
   it("Add Grant… opens the form; the Privacy link navigates to Settings › Privacy", async () => {
     const tree = await pane();
