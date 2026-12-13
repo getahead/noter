@@ -284,14 +284,16 @@ macro_rules! commands {
             }
         }
 
-        /// Typed argument validation without calling the command. The transport supplies the
-        /// deserializer so it can collect diagnostics without changing the IPC error contract.
-        pub fn validate_command_args<'de, D: serde::Deserializer<'de>>(
+        /// Decode command arguments without calling the command, and return their named wire
+        /// representation for policy checks and dispatch. The caller supplies the deserializer
+        /// so it can collect field diagnostics.
+        pub fn decode_command_args<'de, D: serde::Deserializer<'de>>(
             name: &str,
             args: D,
-        ) -> Result<(), D::Error> {
+        ) -> Result<serde_json::Value, D::Error> {
             match name {
-                $(stringify!($name) => <$args>::deserialize(args).map(drop),)*
+                $(stringify!($name) => serde_json::to_value(<$args>::deserialize(args)?)
+                    .map_err(serde::de::Error::custom),)*
                 _ => Err(serde::de::Error::custom("unknown command")),
             }
         }

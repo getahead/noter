@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 mod external;
 pub(crate) mod external_policy;
+mod external_schema;
 mod external_views;
 #[path = "mcp_tools.rs"]
 mod tools;

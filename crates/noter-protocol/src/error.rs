@@ -84,7 +84,6 @@ pub enum ValidationRule {
     InvalidFormat,
     OutOfRange,
     NoModifier,
-    ArgumentDecode,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, schemars::JsonSchema)]

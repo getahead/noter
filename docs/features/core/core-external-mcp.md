@@ -464,7 +464,7 @@ The core **MUST** return the existing `TranscriptSnapshot` by call ID through th
 
 - [ ] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-tool-schemas`
 
-`noter-protocol` **MUST** define and export schemas for `list_commands` and `invoke_command`. `invoke_command` returns the command's typed result inside an object, `{ "result": … }`, so its output schema has an object root as MCP requires. The bridge serves those schemas through `tools/list`. The command registry supplies discovery metadata, including a JSON Schema for each command’s arguments and released result. Typed decoding errors return `invalid_input` with the failing field path and omit submitted values.
+`noter-protocol` **MUST** define and export schemas for `list_commands` and `invoke_command`. `invoke_command` returns the command's typed result inside an object, `{ "result": … }`, so its output schema has an object root as MCP requires. The bridge serves those schemas through `tools/list`. The command registry supplies discovery metadata, including a JSON Schema for each command’s arguments and released result. Typed decoding errors return `invalid_input` with the failing field path and omit submitted values. Argument schemas include positional forms for nested structs and describe the external edit constraints, including required release tokens and references to people already named on a speaker of the same call. The core normalizes integral JSON numbers within the destination type’s range and checks record-dependent rules during invocation. Typed decoding errors use the existing `invalid_format` validation rule. Redaction preserves typed enum values in released results.
 
 **Implements**:
 - `cpt-noter-flow-core-external-mcp-discover`

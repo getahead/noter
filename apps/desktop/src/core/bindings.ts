@@ -4100,7 +4100,7 @@ export type UpdateSettings = {
 	install_automatically: boolean,
 };
 
-export type ValidationRule = "required" | "too_long" | "too_short" | "duplicate" | "invalid_format" | "out_of_range" | "no_modifier" | "argument_decode";
+export type ValidationRule = "required" | "too_long" | "too_short" | "duplicate" | "invalid_format" | "out_of_range" | "no_modifier";
 
 /**  Two bodies; the UI's diff view computes the diff. */
 export type VersionBody = {

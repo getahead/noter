@@ -9,11 +9,12 @@ use tokio::net::unix::OwnedWriteHalf;
 use tokio::time::Instant;
 
 use super::external_policy::{denied, privacy, Provenance, DELETE_OPERATION};
+use super::external_schema::WireSchema;
 use super::external_views::{self, Views};
 
 use noter_protocol::error::{invalid, ValidationRule};
 use noter_protocol::ipc::{
-    command, dispatch_json, external_commands, validate_command_args, Caller, CommandCtx,
+    command, decode_command_args, dispatch_json, external_commands, Caller, CommandCtx,
     CommandSpec, ExternalAccess,
 };
 use noter_protocol::{Ack, ExternalGrantId, Rev};
@@ -321,7 +322,7 @@ impl Core {
                 if prepared
                     .result
                     .as_ref()
-                    .is_err_and(|e| e.message == "external snapshot exceeds assembly budget")
+                    .is_err_and(|error| matches!(error, InvocationError::Command(error) if error.message == "external snapshot exceeds assembly budget"))
                 {
                     return Err(TOO_LARGE);
                 }
@@ -339,7 +340,7 @@ impl Core {
         provenance: &mut Arc<Provenance>,
         delete_operation: &mut Option<String>,
         deadline: Instant,
-    ) -> Result<Value, CoreError> {
+    ) -> Result<Value, InvocationError> {
         // @cpt-begin:cpt-noter-flow-core-external-mcp-read:p1:inst-read-request
         // @cpt-begin:cpt-noter-flow-core-external-mcp-edit:p1:inst-edit-request
         // @cpt-begin:cpt-noter-flow-core-external-mcp-delete:p1:inst-delete-request
@@ -360,11 +361,16 @@ impl Core {
                 grant_id: grant.id.clone(),
             },
         };
+        let metadata = external_commands()
+            .iter()
+            .find(|row| row.name == spec.name)
+            .ok_or_else(|| internal("missing external command schema"))?;
+        let schema = WireSchema::new(&metadata.args_schema);
+        schema.normalize_integers(&mut args);
         let mut track = serde_path_to_error::Track::new();
         let decoder = serde_path_to_error::Deserializer::new(&args, &mut track);
-        if let Err(error) = validate_command_args(spec.name, decoder) {
-            return Err(argument_decode_error(spec.name, track.path(), error));
-        }
+        let mut args = decode_command_args(spec.name, decoder)
+            .map_err(|_| InvocationError::ArgumentPath(schema.decode_path(&args, &track.path())))?;
         // @cpt-end:cpt-noter-algo-core-external-mcp-authorize:p1:inst-authorize-typed-dispatch
         // @cpt-begin:cpt-noter-algo-core-external-mcp-authorize:p1:inst-authorize-privacy
         let affected = self.store().read(|conn| {
@@ -421,7 +427,7 @@ impl Core {
                 )
             })?;
             if over {
-                return Err(internal("external snapshot exceeds assembly budget"));
+                return Err(internal("external snapshot exceeds assembly budget").into());
             }
         }
         // @cpt-end:cpt-noter-algo-core-external-mcp-authorize:p1:inst-authorize-privacy
@@ -498,10 +504,15 @@ impl Core {
                     }
                     let segments = external_views::segment_rows(&tx, data)?;
                     let mut redactor = gate.redactor(mode, pseudonyms);
+                    let metadata = external_commands()
+                        .iter()
+                        .find(|row| row.name == command)
+                        .ok_or_else(|| internal("missing external result schema"))?;
                     let redacted = external_views::redact(
                         &mut redactor,
                         &segments,
                         data,
+                        WireSchema::new(&metadata.result_schema),
                         &mut views,
                         deadline,
                     )?;
@@ -587,10 +598,21 @@ impl<'a> ReleaseTarget<'a, Prepared> for (&'a mut ExternalSession, Arc<OwnedWrit
     }
 }
 
+enum InvocationError {
+    Command(CoreError),
+    ArgumentPath(String),
+}
+
+impl From<CoreError> for InvocationError {
+    fn from(error: CoreError) -> Self {
+        Self::Command(error)
+    }
+}
+
 struct Prepared {
     id: u64,
     command: Option<&'static CommandSpec>,
-    result: Result<Value, CoreError>,
+    result: Result<Value, InvocationError>,
     provenance: Arc<Provenance>,
     delete_operation: Option<String>,
 }
@@ -680,21 +702,32 @@ impl Prepared {
                 }
             }
             Err(error) => {
-                if let Some(spec) = self.command {
-                    if !permitted(live.access_level, spec.external_access)
+                let refused = self.command.is_some_and(|spec| {
+                    !permitted(live.access_level, spec.external_access)
                         || mode == PrivacyMode::LocalOnly
+                });
+                match error {
+                    _ if refused => denied(),
+                    InvocationError::ArgumentPath(field) => {
+                        let error = CoreError::new(
+                            ErrorCode::InvalidInput,
+                            "unknown command or invalid arguments",
+                        )
+                        .with_detail(ErrorDetail::Validation {
+                            field,
+                            rule: ValidationRule::InvalidFormat,
+                        });
+                        return Ok((json!({"error": error}), name, None));
+                    }
+                    InvocationError::Command(error)
+                        if self.command.is_some() && error.code == ErrorCode::Conflict =>
                     {
-                        denied()
-                    } else if error.code == ErrorCode::Conflict {
                         match self.provenance.verify(conn, true) {
                             Ok(()) => error,
                             Err(refused) => refused,
                         }
-                    } else {
-                        error
                     }
-                } else {
-                    error
+                    InvocationError::Command(error) => error,
                 }
             }
         };
@@ -703,62 +736,6 @@ impl Prepared {
         Ok((safe_error(result)?, name, None))
         // @cpt-end:cpt-noter-algo-core-external-mcp-release:p1:inst-release-refusal
     }
-}
-
-fn argument_decode_error(
-    name: &str,
-    path: serde_path_to_error::Path,
-    error: serde_json::Error,
-) -> CoreError {
-    use serde_path_to_error::Segment;
-    use std::fmt::Write as _;
-
-    fn has_field(schema: &serde_json::Map<String, Value>, field: &str) -> bool {
-        fn walk(value: &Value, field: &str) -> bool {
-            match value {
-                Value::Object(object) => has_field(object, field),
-                Value::Array(values) => values.iter().any(|value| walk(value, field)),
-                _ => false,
-            }
-        }
-        schema
-            .get("properties")
-            .and_then(Value::as_object)
-            .is_some_and(|properties| properties.contains_key(field))
-            || schema.values().any(|value| walk(value, field))
-    }
-
-    // Serde paths can include user-supplied map keys or enum values. Only publish
-    // names declared by this command's schema and array positions from the tracker.
-    let command = external_commands().iter().find(|row| row.name == name);
-    let known = |field: &str| command.is_some_and(|row| has_field(&row.args_schema, field));
-    let mut field = String::new();
-    let push = |field: &mut String, key: &str| {
-        if !field.is_empty() {
-            field.push('.');
-        }
-        field.push_str(key);
-    };
-    for segment in &path {
-        match segment {
-            Segment::Map { key } if known(key) => push(&mut field, key),
-            Segment::Seq { index } => write!(&mut field, "[{index}]").expect("write to string"),
-            _ => break,
-        }
-    }
-    // A missing field has no value for the tracker to visit.
-    if let Some(key) = error
-        .to_string()
-        .strip_prefix("missing field `")
-        .and_then(|message| message.strip_suffix('`'))
-        .filter(|key| known(key))
-    {
-        push(&mut field, key);
-    }
-    if field.is_empty() {
-        field.push('$');
-    }
-    invalid(&field, ValidationRule::ArgumentDecode)
 }
 
 fn safe_error(error: CoreError) -> Result<Value, CoreError> {
@@ -778,19 +755,9 @@ fn safe_error(error: CoreError) -> Result<Value, CoreError> {
     let mut safe = CoreError::new(error.code, message);
     safe.retryable = error.retryable;
     // @cpt-begin:cpt-noter-flow-core-external-mcp-edit:p1:inst-edit-conflict
-    safe.detail = error.detail.filter(|detail| {
-        matches!(
-            (error.code, detail),
-            (_, ErrorDetail::Conflict { .. })
-                | (
-                    ErrorCode::InvalidInput,
-                    ErrorDetail::Validation {
-                        rule: ValidationRule::ArgumentDecode,
-                        ..
-                    }
-                )
-        )
-    });
+    safe.detail = error
+        .detail
+        .filter(|detail| matches!(detail, ErrorDetail::Conflict { .. }));
     // @cpt-end:cpt-noter-flow-core-external-mcp-edit:p1:inst-edit-conflict
     Ok(json!({ "error": safe }))
 }

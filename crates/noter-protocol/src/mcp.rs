@@ -123,6 +123,144 @@ fn constrain_wire_schema(schema: &mut schemars::Schema, result: bool) {
     );
 }
 
+// Serde accepts nested structs as sequences in declaration order. JSON Schema's
+// object properties are unordered, so keep the wire order explicit here.
+fn allow_positional_struct(schema: &mut serde_json::Value, fields: &[&str]) {
+    use serde_json::{json, Value};
+
+    let required = schema["required"].as_array();
+    let min_items = fields
+        .iter()
+        .rposition(|name| {
+            required.is_some_and(|required| required.iter().any(|field| field == *name))
+        })
+        .map_or(0, |index| index + 1);
+    let properties = schema["properties"].as_object().expect("struct properties");
+    assert_eq!(
+        properties.len(),
+        fields.len(),
+        "positional struct fields changed"
+    );
+    let prefix_items: Vec<_> = fields
+        .iter()
+        .map(|name| properties[*name].clone())
+        .collect();
+    let object = std::mem::take(schema);
+    *schema = json!({
+        "anyOf": [object, {
+            "type": "array",
+            "prefixItems": prefix_items,
+            "minItems": min_items,
+            "items": Value::Bool(false)
+        }]
+    });
+}
+
+fn external_argument_schema(name: &str, schema: &mut schemars::Schema) {
+    use serde_json::json;
+
+    if matches!(name, "transcript_split_segment" | "transcript_fix_term") {
+        *schema
+            .pointer_mut("/properties/release_token")
+            .expect("release token") = json!({
+            "type": "string",
+            "description": "Token of the selected segment's current released view on this connection."
+        });
+        schema
+            .pointer_mut("/required")
+            .and_then(serde_json::Value::as_array_mut)
+            .expect("required command fields")
+            .push(json!("release_token"));
+    }
+    let Some(defs) = schema
+        .pointer_mut("/$defs")
+        .and_then(serde_json::Value::as_object_mut)
+    else {
+        return;
+    };
+    if name == "item_edit" {
+        for field in ["linked_issue", "is_engineering"] {
+            defs["ItemPatch"]["properties"][field] = json!({
+                "type": "null",
+                "description": "External callers may omit this field or leave it unchanged with null."
+            });
+        }
+        defs.remove("OptionalText");
+    }
+    if matches!(
+        name,
+        "transcript_rename_speaker" | "transcript_name_speakers" | "transcript_split_segment"
+    ) {
+        // Keep the Serde variants available for diagnosing malformed input. The
+        // external gate checks that the existing person is on the specified call.
+        defs["PersonRef"]["not"] = json!({
+            "type": "object",
+            "required": ["type"],
+            "properties": {"type": {"const": "new"}}
+        });
+        defs["PersonRef"]["description"] =
+            json!("Reference to an existing person already named on a speaker of this call.");
+    }
+    for (name, fields) in [
+        (
+            "CallFilter",
+            &[
+                "people",
+                "call_types",
+                "tags",
+                "languages",
+                "from",
+                "to",
+                "has_open_items",
+            ][..],
+        ),
+        (
+            "ItemFilter",
+            &[
+                "call_id",
+                "person_id",
+                "topic_id",
+                "kinds",
+                "statuses",
+                "reviews",
+                "due_before",
+            ],
+        ),
+        (
+            "ItemPatch",
+            &[
+                "text",
+                "kind",
+                "owner",
+                "due",
+                "linked_issue",
+                "is_engineering",
+                "topic_id",
+            ],
+        ),
+        ("PageRequest", &["cursor", "limit"]),
+        (
+            "PersonPatch",
+            &[
+                "display_name",
+                "short_name",
+                "email",
+                "role",
+                "org",
+                "aliases",
+                "notes",
+            ],
+        ),
+        ("SpeakerAssignment", &["speaker_id", "person"]),
+        ("TextRange", &["start", "end"]),
+        ("TimeSpan", &["call_id", "channel", "t0_ms", "t1_ms"]),
+    ] {
+        if let Some(def) = defs.get_mut(name) {
+            allow_positional_struct(def, fields);
+        }
+    }
+}
+
 impl ExternalCommand {
     pub(crate) fn of<A: JsonSchema, R: JsonSchema>(
         name: &str,
@@ -166,6 +304,7 @@ impl ExternalCommand {
                 .retain(|field| !matches!(field.as_str(), Some("before" | "after")));
         }
         result_schema.insert("title".into(), result.into());
+        external_argument_schema(name, &mut args_schema);
         constrain_wire_schema(&mut args_schema, false);
         constrain_wire_schema(&mut result_schema, true);
         Self {

@@ -92,7 +92,18 @@
             "type": "string"
           },
           "PersonRef": {
-            "description": "Reference to an existing person, or a person to create on the fly\n(the New person form in the person picker).",
+            "description": "Reference to an existing person already named on a speaker of this call.",
+            "not": {
+              "properties": {
+                "type": {
+                  "const": "new"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
             "oneOf": [
               {
                 "properties": {
@@ -506,7 +517,18 @@
             "type": "string"
           },
           "PersonRef": {
-            "description": "Reference to an existing person, or a person to create on the fly\n(the New person form in the person picker).",
+            "description": "Reference to an existing person already named on a speaker of this call.",
+            "not": {
+              "properties": {
+                "type": {
+                  "const": "new"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
             "oneOf": [
               {
                 "properties": {
@@ -627,12 +649,8 @@
             ]
           },
           "release_token": {
-            "default": null,
-            "description": "Identifies the released text used for an external split.",
-            "type": [
-              "string",
-              "null"
-            ]
+            "description": "Token of the selected segment's current released view on this connection.",
+            "type": "string"
           },
           "segment_id": {
             "$ref": "#/$defs/SegmentId"
@@ -645,7 +663,8 @@
           "call_id",
           "segment_id",
           "at",
-          "speaker"
+          "speaker",
+          "release_token"
         ],
         "title": "SplitSegmentArgs",
         "type": "object"
@@ -1164,26 +1183,49 @@
             "type": "string"
           },
           "TextRange": {
-            "description": "A character range inside a string (UTF-16 code units, as JavaScript counts).",
-            "properties": {
-              "end": {
-                "format": "uint32",
-                "maximum": 4294967295,
-                "minimum": 0,
-                "type": "integer"
+            "anyOf": [
+              {
+                "description": "A character range inside a string (UTF-16 code units, as JavaScript counts).",
+                "properties": {
+                  "end": {
+                    "format": "uint32",
+                    "maximum": 4294967295,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "start": {
+                    "format": "uint32",
+                    "maximum": 4294967295,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "start",
+                  "end"
+                ],
+                "type": "object"
               },
-              "start": {
-                "format": "uint32",
-                "maximum": 4294967295,
-                "minimum": 0,
-                "type": "integer"
+              {
+                "items": false,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "format": "uint32",
+                    "maximum": 4294967295,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "format": "uint32",
+                    "maximum": 4294967295,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
               }
-            },
-            "required": [
-              "start",
-              "end"
-            ],
-            "type": "object"
+            ]
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1199,12 +1241,8 @@
             "$ref": "#/$defs/TextRange"
           },
           "release_token": {
-            "default": null,
-            "description": "Identifies the released text used for an external term fix.",
-            "type": [
-              "string",
-              "null"
-            ]
+            "description": "Token of the selected segment's current released view on this connection.",
+            "type": "string"
           },
           "replacement": {
             "type": "string"
@@ -1218,7 +1256,8 @@
           "segment_id",
           "range",
           "replacement",
-          "add_to_glossary"
+          "add_to_glossary",
+          "release_token"
         ],
         "title": "FixTermArgs",
         "type": "object"
@@ -1618,7 +1657,18 @@
             "type": "string"
           },
           "PersonRef": {
-            "description": "Reference to an existing person, or a person to create on the fly\n(the New person form in the person picker).",
+            "description": "Reference to an existing person already named on a speaker of this call.",
+            "not": {
+              "properties": {
+                "type": {
+                  "const": "new"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
             "oneOf": [
               {
                 "properties": {
@@ -1662,27 +1712,53 @@
             ]
           },
           "SpeakerAssignment": {
-            "properties": {
-              "person": {
-                "anyOf": [
+            "anyOf": [
+              {
+                "properties": {
+                  "person": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/PersonRef"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "`null` = skip this speaker for now."
+                  },
+                  "speaker_id": {
+                    "$ref": "#/$defs/SpeakerId"
+                  }
+                },
+                "required": [
+                  "speaker_id"
+                ],
+                "type": "object"
+              },
+              {
+                "items": false,
+                "minItems": 1,
+                "prefixItems": [
                   {
-                    "$ref": "#/$defs/PersonRef"
+                    "$ref": "#/$defs/SpeakerId"
                   },
                   {
-                    "type": "null"
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/PersonRef"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "`null` = skip this speaker for now."
                   }
                 ],
-                "default": null,
-                "description": "`null` = skip this speaker for now."
-              },
-              "speaker_id": {
-                "$ref": "#/$defs/SpeakerId"
+                "type": "array"
               }
-            },
-            "required": [
-              "speaker_id"
-            ],
-            "type": "object"
+            ]
           },
           "SpeakerId": {
             "description": "Opaque identifier: a core-generated ULID with a type prefix (see `PREFIX`); the UI never parses it.",
@@ -2791,36 +2867,68 @@
             "type": "integer"
           },
           "TimeSpan": {
-            "description": "Evidence as a time span, resolved to segments at read time, so it survives\nthe archive pass replacing live segments (REVIEW › B5).",
-            "properties": {
-              "call_id": {
-                "$ref": "#/$defs/CallId"
+            "anyOf": [
+              {
+                "description": "Evidence as a time span, resolved to segments at read time, so it survives\nthe archive pass replacing live segments (REVIEW › B5).",
+                "properties": {
+                  "call_id": {
+                    "$ref": "#/$defs/CallId"
+                  },
+                  "channel": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/AudioChannel"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "`null` means both channels."
+                  },
+                  "t0_ms": {
+                    "$ref": "#/$defs/OffsetMs"
+                  },
+                  "t1_ms": {
+                    "$ref": "#/$defs/OffsetMs"
+                  }
+                },
+                "required": [
+                  "call_id",
+                  "t0_ms",
+                  "t1_ms"
+                ],
+                "type": "object"
               },
-              "channel": {
-                "anyOf": [
+              {
+                "items": false,
+                "minItems": 4,
+                "prefixItems": [
                   {
-                    "$ref": "#/$defs/AudioChannel"
+                    "$ref": "#/$defs/CallId"
                   },
                   {
-                    "type": "null"
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/AudioChannel"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "`null` means both channels."
+                  },
+                  {
+                    "$ref": "#/$defs/OffsetMs"
+                  },
+                  {
+                    "$ref": "#/$defs/OffsetMs"
                   }
                 ],
-                "default": null,
-                "description": "`null` means both channels."
-              },
-              "t0_ms": {
-                "$ref": "#/$defs/OffsetMs"
-              },
-              "t1_ms": {
-                "$ref": "#/$defs/OffsetMs"
+                "type": "array"
               }
-            },
-            "required": [
-              "call_id",
-              "t0_ms",
-              "t1_ms"
-            ],
-            "type": "object"
+            ]
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -7715,74 +7823,150 @@
             "type": "string"
           },
           "ItemFilter": {
-            "properties": {
-              "call_id": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/CallId"
+            "anyOf": [
+              {
+                "properties": {
+                  "call_id": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/CallId"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
                   },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "due_before": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/LocalDate"
+                  "due_before": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/LocalDate"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
                   },
-                  {
-                    "type": "null"
+                  "kinds": {
+                    "default": [],
+                    "items": {
+                      "$ref": "#/$defs/ItemKind"
+                    },
+                    "type": "array"
+                  },
+                  "person_id": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/PersonId"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "reviews": {
+                    "default": [],
+                    "items": {
+                      "$ref": "#/$defs/ReviewState"
+                    },
+                    "type": "array"
+                  },
+                  "statuses": {
+                    "default": [],
+                    "items": {
+                      "$ref": "#/$defs/ItemStatus"
+                    },
+                    "type": "array"
+                  },
+                  "topic_id": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/TopicId"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
                   }
-                ],
-                "default": null
-              },
-              "kinds": {
-                "default": [],
-                "items": {
-                  "$ref": "#/$defs/ItemKind"
                 },
-                "type": "array"
+                "type": "object"
               },
-              "person_id": {
-                "anyOf": [
+              {
+                "items": false,
+                "minItems": 0,
+                "prefixItems": [
                   {
-                    "$ref": "#/$defs/PersonId"
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/CallId"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
                   },
                   {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "reviews": {
-                "default": [],
-                "items": {
-                  "$ref": "#/$defs/ReviewState"
-                },
-                "type": "array"
-              },
-              "statuses": {
-                "default": [],
-                "items": {
-                  "$ref": "#/$defs/ItemStatus"
-                },
-                "type": "array"
-              },
-              "topic_id": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/TopicId"
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/PersonId"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
                   },
                   {
-                    "type": "null"
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/TopicId"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  {
+                    "default": [],
+                    "items": {
+                      "$ref": "#/$defs/ItemKind"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "default": [],
+                    "items": {
+                      "$ref": "#/$defs/ItemStatus"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "default": [],
+                    "items": {
+                      "$ref": "#/$defs/ReviewState"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/LocalDate"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
                   }
                 ],
-                "default": null
+                "type": "array"
               }
-            },
-            "type": "object"
+            ]
           },
           "ItemKind": {
             "enum": [
@@ -7826,32 +8010,65 @@
             "type": "string"
           },
           "PageRequest": {
-            "description": "Paging request for list commands.",
-            "properties": {
-              "cursor": {
-                "anyOf": [
+            "anyOf": [
+              {
+                "description": "Paging request for list commands.",
+                "properties": {
+                  "cursor": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/Cursor"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "limit": {
+                    "default": null,
+                    "description": "Default 100, maximum 500.",
+                    "format": "uint32",
+                    "maximum": 4294967295,
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "items": false,
+                "minItems": 0,
+                "prefixItems": [
                   {
-                    "$ref": "#/$defs/Cursor"
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/Cursor"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
                   },
                   {
-                    "type": "null"
+                    "default": null,
+                    "description": "Default 100, maximum 500.",
+                    "format": "uint32",
+                    "maximum": 4294967295,
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
                   }
                 ],
-                "default": null
-              },
-              "limit": {
-                "default": null,
-                "description": "Default 100, maximum 500.",
-                "format": "uint32",
-                "maximum": 4294967295,
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
+                "type": "array"
               }
-            },
-            "type": "object"
+            ]
           },
           "PersonId": {
             "description": "Opaque identifier: a core-generated ULID with a type prefix (see `PREFIX`); the UI never parses it.",
@@ -10873,79 +11090,139 @@
             "type": "string"
           },
           "ItemPatch": {
-            "description": "Fields an edit may change; `null` leaves a field as it is.",
-            "properties": {
-              "due": {
-                "anyOf": [
+            "anyOf": [
+              {
+                "description": "Fields an edit may change; `null` leaves a field as it is.",
+                "properties": {
+                  "due": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/OptionalDate"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "is_engineering": {
+                    "description": "External callers may omit this field or leave it unchanged with null.",
+                    "type": "null"
+                  },
+                  "kind": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/ItemKind"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "linked_issue": {
+                    "description": "External callers may omit this field or leave it unchanged with null.",
+                    "type": "null"
+                  },
+                  "owner": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/OptionalPerson"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "text": {
+                    "default": null,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "topic_id": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/TopicId"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "items": false,
+                "minItems": 0,
+                "prefixItems": [
                   {
-                    "$ref": "#/$defs/OptionalDate"
+                    "default": null,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "is_engineering": {
-                "default": null,
-                "type": [
-                  "boolean",
-                  "null"
-                ]
-              },
-              "kind": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/ItemKind"
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/ItemKind"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
                   },
                   {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "linked_issue": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/OptionalText"
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/OptionalPerson"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
                   },
                   {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "owner": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/OptionalPerson"
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/OptionalDate"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
                   },
                   {
+                    "description": "External callers may omit this field or leave it unchanged with null.",
                     "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "text": {
-                "default": null,
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "topic_id": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/TopicId"
                   },
                   {
+                    "description": "External callers may omit this field or leave it unchanged with null.",
                     "type": "null"
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/TopicId"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
                   }
                 ],
-                "default": null
+                "type": "array"
               }
-            },
-            "type": "object"
+            ]
           },
           "LocalDate": {
             "description": "A calendar date without time zone, `YYYY-MM-DD`, in the user's local calendar.",
@@ -10999,38 +11276,6 @@
                 "required": [
                   "type",
                   "person"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "type": {
-                    "const": "clear",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "type"
-                ],
-                "type": "object"
-              }
-            ]
-          },
-          "OptionalText": {
-            "oneOf": [
-              {
-                "properties": {
-                  "text": {
-                    "type": "string"
-                  },
-                  "type": {
-                    "const": "set",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "type",
-                  "text"
                 ],
                 "type": "object"
               },
@@ -12366,36 +12611,68 @@
             ]
           },
           "TimeSpan": {
-            "description": "Evidence as a time span, resolved to segments at read time, so it survives\nthe archive pass replacing live segments (REVIEW › B5).",
-            "properties": {
-              "call_id": {
-                "$ref": "#/$defs/CallId"
+            "anyOf": [
+              {
+                "description": "Evidence as a time span, resolved to segments at read time, so it survives\nthe archive pass replacing live segments (REVIEW › B5).",
+                "properties": {
+                  "call_id": {
+                    "$ref": "#/$defs/CallId"
+                  },
+                  "channel": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/AudioChannel"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "`null` means both channels."
+                  },
+                  "t0_ms": {
+                    "$ref": "#/$defs/OffsetMs"
+                  },
+                  "t1_ms": {
+                    "$ref": "#/$defs/OffsetMs"
+                  }
+                },
+                "required": [
+                  "call_id",
+                  "t0_ms",
+                  "t1_ms"
+                ],
+                "type": "object"
               },
-              "channel": {
-                "anyOf": [
+              {
+                "items": false,
+                "minItems": 4,
+                "prefixItems": [
                   {
-                    "$ref": "#/$defs/AudioChannel"
+                    "$ref": "#/$defs/CallId"
                   },
                   {
-                    "type": "null"
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/AudioChannel"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "`null` means both channels."
+                  },
+                  {
+                    "$ref": "#/$defs/OffsetMs"
+                  },
+                  {
+                    "$ref": "#/$defs/OffsetMs"
                   }
                 ],
-                "default": null,
-                "description": "`null` means both channels."
-              },
-              "t0_ms": {
-                "$ref": "#/$defs/OffsetMs"
-              },
-              "t1_ms": {
-                "$ref": "#/$defs/OffsetMs"
+                "type": "array"
               }
-            },
-            "required": [
-              "call_id",
-              "t0_ms",
-              "t1_ms"
-            ],
-            "type": "object"
+            ]
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -21912,66 +22189,134 @@
       "args_schema": {
         "$defs": {
           "CallFilter": {
-            "properties": {
-              "call_types": {
-                "default": [],
-                "items": {
-                  "$ref": "#/$defs/CallTypeId"
+            "anyOf": [
+              {
+                "properties": {
+                  "call_types": {
+                    "default": [],
+                    "items": {
+                      "$ref": "#/$defs/CallTypeId"
+                    },
+                    "type": "array"
+                  },
+                  "from": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/LocalDate"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "has_open_items": {
+                    "default": null,
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "languages": {
+                    "default": [],
+                    "items": {
+                      "$ref": "#/$defs/Lang"
+                    },
+                    "type": "array"
+                  },
+                  "people": {
+                    "default": [],
+                    "items": {
+                      "$ref": "#/$defs/PersonId"
+                    },
+                    "type": "array"
+                  },
+                  "tags": {
+                    "default": [],
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "to": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/LocalDate"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  }
                 },
-                "type": "array"
+                "type": "object"
               },
-              "from": {
-                "anyOf": [
+              {
+                "items": false,
+                "minItems": 0,
+                "prefixItems": [
                   {
-                    "$ref": "#/$defs/LocalDate"
+                    "default": [],
+                    "items": {
+                      "$ref": "#/$defs/PersonId"
+                    },
+                    "type": "array"
                   },
                   {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "has_open_items": {
-                "default": null,
-                "type": [
-                  "boolean",
-                  "null"
-                ]
-              },
-              "languages": {
-                "default": [],
-                "items": {
-                  "$ref": "#/$defs/Lang"
-                },
-                "type": "array"
-              },
-              "people": {
-                "default": [],
-                "items": {
-                  "$ref": "#/$defs/PersonId"
-                },
-                "type": "array"
-              },
-              "tags": {
-                "default": [],
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "to": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/LocalDate"
+                    "default": [],
+                    "items": {
+                      "$ref": "#/$defs/CallTypeId"
+                    },
+                    "type": "array"
                   },
                   {
-                    "type": "null"
+                    "default": [],
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "default": [],
+                    "items": {
+                      "$ref": "#/$defs/Lang"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/LocalDate"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/LocalDate"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  {
+                    "default": null,
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
                   }
                 ],
-                "default": null
+                "type": "array"
               }
-            },
-            "type": "object"
+            ]
           },
           "CallSort": {
             "enum": [
@@ -22020,32 +22365,65 @@
             "type": "string"
           },
           "PageRequest": {
-            "description": "Paging request for list commands.",
-            "properties": {
-              "cursor": {
-                "anyOf": [
+            "anyOf": [
+              {
+                "description": "Paging request for list commands.",
+                "properties": {
+                  "cursor": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/Cursor"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "limit": {
+                    "default": null,
+                    "description": "Default 100, maximum 500.",
+                    "format": "uint32",
+                    "maximum": 4294967295,
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "items": false,
+                "minItems": 0,
+                "prefixItems": [
                   {
-                    "$ref": "#/$defs/Cursor"
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/Cursor"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
                   },
                   {
-                    "type": "null"
+                    "default": null,
+                    "description": "Default 100, maximum 500.",
+                    "format": "uint32",
+                    "maximum": 4294967295,
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
                   }
                 ],
-                "default": null
-              },
-              "limit": {
-                "default": null,
-                "description": "Default 100, maximum 500.",
-                "format": "uint32",
-                "maximum": 4294967295,
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
+                "type": "array"
               }
-            },
-            "type": "object"
+            ]
           },
           "PersonId": {
             "description": "Opaque identifier: a core-generated ULID with a type prefix (see `PREFIX`); the UI never parses it.",
@@ -23705,66 +24083,134 @@
       "args_schema": {
         "$defs": {
           "CallFilter": {
-            "properties": {
-              "call_types": {
-                "default": [],
-                "items": {
-                  "$ref": "#/$defs/CallTypeId"
+            "anyOf": [
+              {
+                "properties": {
+                  "call_types": {
+                    "default": [],
+                    "items": {
+                      "$ref": "#/$defs/CallTypeId"
+                    },
+                    "type": "array"
+                  },
+                  "from": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/LocalDate"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "has_open_items": {
+                    "default": null,
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "languages": {
+                    "default": [],
+                    "items": {
+                      "$ref": "#/$defs/Lang"
+                    },
+                    "type": "array"
+                  },
+                  "people": {
+                    "default": [],
+                    "items": {
+                      "$ref": "#/$defs/PersonId"
+                    },
+                    "type": "array"
+                  },
+                  "tags": {
+                    "default": [],
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "to": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/LocalDate"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  }
                 },
-                "type": "array"
+                "type": "object"
               },
-              "from": {
-                "anyOf": [
+              {
+                "items": false,
+                "minItems": 0,
+                "prefixItems": [
                   {
-                    "$ref": "#/$defs/LocalDate"
+                    "default": [],
+                    "items": {
+                      "$ref": "#/$defs/PersonId"
+                    },
+                    "type": "array"
                   },
                   {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "has_open_items": {
-                "default": null,
-                "type": [
-                  "boolean",
-                  "null"
-                ]
-              },
-              "languages": {
-                "default": [],
-                "items": {
-                  "$ref": "#/$defs/Lang"
-                },
-                "type": "array"
-              },
-              "people": {
-                "default": [],
-                "items": {
-                  "$ref": "#/$defs/PersonId"
-                },
-                "type": "array"
-              },
-              "tags": {
-                "default": [],
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "to": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/LocalDate"
+                    "default": [],
+                    "items": {
+                      "$ref": "#/$defs/CallTypeId"
+                    },
+                    "type": "array"
                   },
                   {
-                    "type": "null"
+                    "default": [],
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "default": [],
+                    "items": {
+                      "$ref": "#/$defs/Lang"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/LocalDate"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/LocalDate"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  {
+                    "default": null,
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
                   }
                 ],
-                "default": null
+                "type": "array"
               }
-            },
-            "type": "object"
+            ]
           },
           "CallTypeId": {
             "description": "A call type, such as `one_on_one`, `planning` or a user-added type.\nCall types are data, not code: each one is a skill directory\n(`skills/<type>/`) and the list comes from `settings_call_types`.",
@@ -27221,32 +27667,65 @@
             "type": "string"
           },
           "PageRequest": {
-            "description": "Paging request for list commands.",
-            "properties": {
-              "cursor": {
-                "anyOf": [
+            "anyOf": [
+              {
+                "description": "Paging request for list commands.",
+                "properties": {
+                  "cursor": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/Cursor"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "limit": {
+                    "default": null,
+                    "description": "Default 100, maximum 500.",
+                    "format": "uint32",
+                    "maximum": 4294967295,
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "items": false,
+                "minItems": 0,
+                "prefixItems": [
                   {
-                    "$ref": "#/$defs/Cursor"
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/Cursor"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
                   },
                   {
-                    "type": "null"
+                    "default": null,
+                    "description": "Default 100, maximum 500.",
+                    "format": "uint32",
+                    "maximum": 4294967295,
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
                   }
                 ],
-                "default": null
-              },
-              "limit": {
-                "default": null,
-                "description": "Default 100, maximum 500.",
-                "format": "uint32",
-                "maximum": 4294967295,
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
+                "type": "array"
               }
-            },
-            "type": "object"
+            ]
           },
           "ProposalKind": {
             "oneOf": [
@@ -29601,61 +30080,124 @@
             "type": "string"
           },
           "PersonPatch": {
-            "properties": {
-              "aliases": {
-                "default": null,
-                "items": {
-                  "type": "string"
+            "anyOf": [
+              {
+                "properties": {
+                  "aliases": {
+                    "default": null,
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "display_name": {
+                    "default": null,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "email": {
+                    "default": null,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "notes": {
+                    "default": null,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "org": {
+                    "default": null,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "role": {
+                    "default": null,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "short_name": {
+                    "default": null,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
                 },
-                "type": [
-                  "array",
-                  "null"
-                ]
+                "type": "object"
               },
-              "display_name": {
-                "default": null,
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "email": {
-                "default": null,
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "notes": {
-                "default": null,
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "org": {
-                "default": null,
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "role": {
-                "default": null,
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "short_name": {
-                "default": null,
-                "type": [
-                  "string",
-                  "null"
-                ]
+              {
+                "items": false,
+                "minItems": 0,
+                "prefixItems": [
+                  {
+                    "default": null,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  {
+                    "default": null,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  {
+                    "default": null,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  {
+                    "default": null,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  {
+                    "default": null,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  {
+                    "default": null,
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  {
+                    "default": null,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                ],
+                "type": "array"
               }
-            },
-            "type": "object"
+            ]
           },
           "Rev": {
             "description": "Row version for optimistic concurrency. Every editable record carries it;\nevery edit command sends the `rev` it was based on and gets\n`ErrorCode::Conflict` when the record changed since (UI: \"Item changed since\").",
