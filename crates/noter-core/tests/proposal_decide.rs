@@ -641,6 +641,51 @@ async fn a_failed_save_rule_undo_keeps_the_rule_applied() {
     );
 }
 
+#[tokio::test]
+async fn save_rule_can_be_decided_again_after_undoing_and_redoing_its_batch() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, _) = open(dir.path());
+    seed(&core);
+    save_rule(&core).await;
+    let decision = history(&core, true, None).await.remove(0);
+    let batch = UndoTarget::Batch {
+        batch_id: BatchId::new("bat_term"),
+    };
+    core.change_undo(
+        &main_window(),
+        UndoArgs {
+            target: batch.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    core.change_redo(&main_window(), RedoArgs { target: batch })
+        .await
+        .unwrap();
+    assert_eq!(undo(&core, decision.id.as_str()).await.unwrap().undone, 3);
+    assert!(!always_applies(&core).await);
+    assert!(waiting(&core).await.contains(&"chg_t1".to_string()));
+    let reopened = history(&core, false, Some("bat_term")).await;
+    assert_eq!(
+        reopened
+            .iter()
+            .filter(|r| r.status == ChangeStatus::Proposed)
+            .count(),
+        3
+    );
+    assert!(reopened.iter().all(|r| !r.undoable && !r.redoable));
+
+    save_rule(&core).await;
+    assert!(always_applies(&core).await);
+    assert_eq!(text_of(&core, "itm_1"), "the ostor plan");
+    let applied = history(&core, false, Some("bat_term")).await;
+    assert_eq!(applied.iter().filter(|r| r.undoable).count(), 3);
+    assert!(applied.iter().all(|r| !r.redoable));
+    let second = history(&core, true, None).await.remove(0);
+    assert_eq!(undo(&core, second.id.as_str()).await.unwrap().undone, 3);
+    assert_eq!(text_of(&core, "itm_1"), "the o-store plan");
+}
+
 // #1645: Save Rule is one decision; undoing it returns to the state before it.
 #[tokio::test]
 async fn undoing_always_for_this_term_restores_the_rule_and_the_proposal_waits_again() {

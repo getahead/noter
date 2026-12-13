@@ -65,13 +65,13 @@ pub fn redoable(conn: &Connection, change_id: &str) -> bool {
     let Ok(root) = root_of(conn, change_id) else {
         return false;
     };
-    let Ok(latest) = latest_of(conn, &root.id) else {
+    if !root.undoable || !replayable(&root.entity_type, root.field.as_deref()) {
+        return false;
+    }
+    let Ok(latest) = latest_of(conn, root) else {
         return false;
     };
-    latest.status == "undone"
-        && root.undoable
-        && replayable(&root.entity_type, root.field.as_deref())
-        && matches!(plan(conn, &latest, Direction::Redo), Ok(Some(_)))
+    latest.status == "undone" && matches!(plan(conn, &latest, Direction::Redo), Ok(Some(_)))
 }
 
 impl Store {
@@ -299,12 +299,12 @@ fn root_of(conn: &Connection, id: &str) -> Result<Row, CoreError> {
     }
 }
 
-/// The newest row of a change's chain (the original and its redo rows): its status is the
-/// change's current state.
-fn latest_of(conn: &Connection, root: &str) -> Result<Row, CoreError> {
-    rows(conn, "id = ?1 OR redo_of = ?1", root)?
-        .pop()
-        .ok_or_else(|| not_found("change"))
+/// A reopened proposal is decided through its original row. Its old redo rows remain in History.
+fn latest_of(conn: &Connection, root: Row) -> Result<Row, CoreError> {
+    if root.proposal_kind.is_some() && root.status != "undone" {
+        return Ok(root);
+    }
+    Ok(rows(conn, "redo_of = ?1", &root.id)?.pop().unwrap_or(root))
 }
 
 fn reverse_tx(
@@ -327,9 +327,9 @@ fn reverse_tx(
     // @cpt-end:cpt-noter-algo-core-history-undo-replay:p1:inst-replay-load
     let (mut irreversible, mut undone, mut applied) = (false, false, false);
     let mut chosen = Vec::new();
-    for root in &roots {
-        let latest = latest_of(tx, &root.id)?;
+    for root in roots {
         let replay = root.undoable && replayable(&root.entity_type, root.field.as_deref());
+        let latest = latest_of(tx, root)?;
         match (dir, latest.status.as_str()) {
             (Direction::Undo, "applied") if replay => chosen.push(latest),
             (Direction::Redo, "undone") if replay => chosen.push(latest),

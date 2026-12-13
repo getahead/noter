@@ -2,37 +2,73 @@ import { dayOf } from "../../../i18n/format";
 import * as Core from "../fake-core";
 import { coreError } from "../fake-core";
 import * as shared from "./shared";
-import type { ChangeRow, JobRunRow, ProposalDecision, ProposalRow } from "../../bindings";
+import type { ChangeRow, JobRunRow, ProposalDecision, ProposalRow, SegmentView, SpanDelta } from "../../bindings";
 import type { World } from "../fake-core";
 
 /** The change reason that marks a row as a proposal decision (`HistoryListArgs.proposal_decisions`). */
 const DECISION_REASON = "proposal_decision";
 const DECISION_FIELD = "proposal_decision";
+const MAX_ACCEPTED_ROWS = 200;
 
-// Undo of a decision row: a rejection puts its proposal back (and the counts follow), an acceptance undoes its batch.
+type SavedWord = { call_id: string; t0_ms: number; text: string; segment_id?: string };
+
+function spanSegments(world: World, span: SpanDelta) {
+  return world.transcripts.find((t) => t.call_id === span.call_id)?.segments.filter((s) => s.t1_ms > span.t0_ms && s.t0_ms < span.t1_ms) ?? [];
+}
+
+function acceptedText(text: string, span: SpanDelta, index: number) {
+  return text.includes(span.before) ? text.replace(span.before, span.after) : index === 0 ? `${span.after} ${text}` : text;
+}
+
+// Reconstruct the accepted text from the decision's snapshots, including older snapshots without segment IDs.
+function savedRuleWords(world: World, proposal: ProposalRow, words: SavedWord[]): SavedWord[] {
+  const segments = new Map<SegmentView, { before: string; after: string }>();
+  let next = 0;
+  for (const span of proposal.spans ?? []) {
+    for (const [i, segment] of spanSegments(world, span).entries()) {
+      const word = words[next++];
+      if (!word || word.call_id !== span.call_id || word.t0_ms !== segment.t0_ms || (word.segment_id && word.segment_id !== segment.id)) throw coreError("edited_later");
+      const previous = segments.get(segment);
+      if (previous && previous.after !== word.text) throw coreError("edited_later");
+      segments.set(segment, { before: previous?.before ?? word.text, after: acceptedText(word.text, span, i) });
+    }
+  }
+  const changed = [...segments].filter(([, text]) => text.after !== text.before);
+  if (next !== words.length || changed.some(([seg, text]) => seg.text !== text.after)) throw coreError("edited_later");
+  return changed.map(([seg, text]) => ({ call_id: seg.call_id, segment_id: seg.id, t0_ms: seg.t0_ms, text: text.before }));
+}
+
+// @cpt-flow:cpt-noter-flow-core-evidence-proposals-undo:p1
 function undoDecision(world: World, row: ChangeRow, emit: Core.HandlerCtx<"change_undo">["emit"], fake: Core.FakeCore, publish: Core.HandlerCtx<"change_undo">["publish"]) {
-  const saved = JSON.parse(row.before ?? "{}") as Partial<ProposalRow> & { batch_id?: string; words?: { call_id: string; t0_ms: number; text: string }[]; rule_change_id?: string; proposal?: ProposalRow };
+  const saved = JSON.parse(row.before ?? "{}") as Partial<ProposalRow> & { batch_id?: string; words?: SavedWord[]; rule_change_id?: string; proposal?: ProposalRow };
   let undone = 1;
   if (row.after === "rejected") {
     if (!world.proposals.some((p) => p.id === saved.id)) world.proposals.unshift(saved as ProposalRow);
     world.app.proposals.waiting = world.proposals.length;
     publish("proposals:counts");
   } else {
-    const batch = world.changes.filter((c) => c.batch_id && c.batch_id === saved.batch_id && c.status !== "undone");
-    const rule = world.changes.find((c) => c.id === saved.rule_change_id);
+    let batch = world.changes.filter((c) => c.batch_id && c.batch_id === saved.batch_id && c.status !== "undone");
+    const ruleRoot = world.changes.find((c) => c.id === saved.rule_change_id);
+    const rule = ruleRoot && shared.latestOf(world, ruleRoot);
+    let words = saved.words ?? [];
     if (saved.rule_change_id) {
-      if (!rule || !saved.proposal) throw coreError("not_found");
-      if (rule.status === "undone" || !batch.length) throw coreError("already_undone");
-      if (world.changes.some((c) => c.batch_id === saved.batch_id && c.status === "undone")) throw coreError("conflict");
+      if (!ruleRoot || !rule || !saved.proposal) throw coreError("not_found");
+      // Each Save writes its accepted rows between its rule and decision. Repeated saves reuse the batch ID.
+      const roots = world.changes.slice(world.changes.indexOf(row) + 1, world.changes.indexOf(ruleRoot));
+      if (roots.length !== Math.min(saved.proposal.count, MAX_ACCEPTED_ROWS) || roots.some((r) => r.batch_id !== saved.batch_id)) throw coreError("conflict");
+      batch = roots.map((r) => shared.latestOf(world, r));
+      if (rule.status === "undone" || batch.every((r) => r.status === "undone")) throw coreError("already_undone");
+      if (batch.some((r) => r.status !== "applied")) throw coreError("conflict");
+      words = savedRuleWords(world, saved.proposal, words);
       const term = world.glossary.terms.find((t) => t.id === rule.entity.id);
       if (!term || String(term.always_apply) !== rule.after || batch.some((r) => shared.editedLater(world, r))) throw coreError("edited_later");
     }
     batch.forEach((r) => Object.assign(r, { status: "undone", undoable: false, redoable: false, undone_at: world.now }));
     shared.replayChanges(world, batch, "before", emit, fake);
-    undone += batch.length;
+    undone = rule ? batch.length : 1 + batch.length;
     // The words the accept rewrote come back as they were.
-    for (const w of saved.words ?? []) {
-      const seg = world.transcripts.find((t) => t.call_id === w.call_id)?.segments.find((x) => x.t0_ms === w.t0_ms);
+    for (const w of words) {
+      const seg = world.transcripts.find((t) => t.call_id === w.call_id)?.segments.find((x) => w.segment_id ? x.id === w.segment_id : x.t0_ms === w.t0_ms);
       if (seg) {
         seg.text = w.text;
         fake.push("transcript_subscribe", { event: { type: "segments_updated", segments: [seg] } });
@@ -62,12 +98,12 @@ function decideProposal(fake: Core.FakeCore, world: World, p: ProposalRow, decis
   }
   // Accepting writes the proposal's words into the transcript: each span's segments read `after` where they read `before`
   // (or read `after` alone when the old words are not there); the decision row keeps the old words for its undo.
-  const words: { call_id: string; t0_ms: number; text: string }[] = [];
+  const words: SavedWord[] = [];
   if (decision === "accept") {
     for (const span of p.spans ?? []) {
-      const segments = world.transcripts.find((t) => t.call_id === span.call_id)?.segments.filter((s) => s.t1_ms > span.t0_ms && s.t0_ms < span.t1_ms) ?? [];
-      segments.forEach((s) => words.push({ call_id: span.call_id, t0_ms: s.t0_ms, text: s.text }));
-      segments.forEach((s, i) => (s.text = s.text.includes(span.before) ? s.text.replace(span.before, span.after) : i === 0 ? `${span.after} ${s.text}` : s.text));
+      const segments = spanSegments(world, span);
+      segments.forEach((s) => words.push({ call_id: span.call_id, t0_ms: s.t0_ms, text: s.text, ...(rule && { segment_id: s.id }) }));
+      segments.forEach((s, i) => (s.text = acceptedText(s.text, span, i)));
       if (segments.length) fake.push("transcript_subscribe", { event: { type: "segments_updated", segments } });
     }
   }
@@ -79,7 +115,7 @@ function decideProposal(fake: Core.FakeCore, world: World, p: ProposalRow, decis
   const accepted = decision === "accept";
   // The records an accept changed are its batch; the decision itself is one more row, undoable while applied: a rejection
   // keeps the proposal to put back, an acceptance the batch it wrote. It is not part of the batch and cannot be redone.
-  if (accepted) for (let i = 0; i < Math.min(p.count, 200); i++) shared.logChange(fake, world, { entity: p.target, summary: p.title, reason: DECISION_REASON, undoable: true, batch_id });
+  if (accepted) for (let i = 0; i < Math.min(p.count, MAX_ACCEPTED_ROWS); i++) shared.logChange(fake, world, { entity: p.target, summary: p.title, reason: DECISION_REASON, undoable: true, batch_id });
   shared.logChange(fake, world, { entity: p.target, summary: `${accepted ? "Accepted" : "Rejected"}: ${p.title}`, reason: DECISION_REASON, field: DECISION_FIELD, before: JSON.stringify(accepted ? { batch_id, words, ...(rule ? { rule_change_id: rule, proposal: p } : {}) } : p), after: accepted ? "accepted" : "rejected", undoable: true });
   const rows = world.changes.filter((c) => c.batch_id === batch_id);
   rows.forEach((r) => (r.batch_size = rows.length));
