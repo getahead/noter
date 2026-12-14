@@ -7,6 +7,52 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 #[test]
+fn every_eligible_command_exports_nonempty_schemas() {
+    let exported: Value = serde_json::from_str(include_str!(
+        "../../../contracts/external-commands.schema.json"
+    ))
+    .unwrap();
+    let commands = exported["commands"].as_array().unwrap();
+    assert_eq!(
+        exported["commands"],
+        json!(noter_protocol::ipc::external_commands())
+    );
+    assert_eq!(
+        commands.len(),
+        COMMANDS
+            .iter()
+            .filter(|spec| spec.external_access != ExternalAccess::Never)
+            .count()
+    );
+    for spec in COMMANDS {
+        let row = commands.iter().find(|row| row["name"] == spec.name);
+        if spec.external_access == ExternalAccess::Never {
+            assert!(row.is_none(), "{}", spec.name);
+        } else {
+            let row = row.unwrap_or_else(|| panic!("missing {}", spec.name));
+            for field in ["args_schema", "result_schema"] {
+                assert!(
+                    row[field].as_object().is_some_and(|obj| !obj.is_empty()),
+                    "{} has no {field}",
+                    spec.name
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn legacy_discovery_rows_deserialize_with_empty_schema_objects() {
+    let command = serde_json::from_value::<noter_protocol::mcp::ExternalCommand>(json!({
+        "name": "item_get", "args": "ItemIdArgs", "result": "ExternalItemDetail", "access_level": "read"
+    }))
+    .unwrap();
+    let json = serde_json::to_value(command).unwrap();
+    assert_eq!(json["args_schema"], json!({}));
+    assert_eq!(json["result_schema"], json!({}));
+}
+
+#[test]
 fn every_command_exports_its_access_level() {
     let manifest: Value =
         serde_json::from_str(include_str!("../../../contracts/ipc.manifest.json")).unwrap();

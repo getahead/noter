@@ -1545,12 +1545,12 @@ Lines: `EngineCommandLine { id, cmd }` from the core, `EngineEventLine { seq, at
 
 | Method | Path | Description | Stability |
 |--------|------|-------------|-----------|
-| Tool | `list_commands` | Discover the command names, argument and result type names, and access levels that the current grant permits. | draft |
+| Tool | `list_commands` | Discover the commands the current grant permits, with their access levels, argument and result type names, and `args_schema` and `result_schema` JSON Schema objects. The result metadata describes the released shape for projected commands. | draft |
 | Tool | `invoke_command` | Invoke one registry command by its exact `snake_case` name with its JSON argument object. The core returns the typed result or `CoreError` through the gate. | draft |
 
 The generated tool schemas cover the two generic tools. Command-specific argument validation stays with typed JSON dispatch. A read grant allows reads. A read and edit grant adds edits. A read, edit and delete grant adds deletes. The core applies the grant before dispatch and enforces the fixed exclusions even when a client skips discovery.
 
-The socket uses JSON-RPC `-32001` for failed authentication and `-32602` for malformed socket parameters. Authenticated results use `permission_denied` for grant and privacy refusals when the gate can safely release them. An unknown command or malformed command arguments use `invalid_input`. Dispatched commands keep their existing typed errors, such as `conflict` and `not_found`. The bridge reports an unavailable core as `not_ready`. If policy verification or the audit write fails, the socket returns the generic internal error `-32603` and withholds the tool result.
+The socket uses JSON-RPC `-32001` for failed authentication and `-32602` for malformed socket parameters. Authenticated results use `permission_denied` for grant and privacy refusals when the gate can safely release them. An unknown command or malformed command arguments use `invalid_input`. When typed argument decoding fails, the error detail identifies the failing field path and omits submitted values. Argument schemas include positional forms for nested structs and describe the external edit constraints, including required release tokens and references to people already named on a speaker of the same call. The core normalizes integral JSON numbers within the destination type’s range and checks record-dependent rules during invocation. Typed decoding errors use the existing `invalid_format` validation rule. Redaction preserves typed enum values in released results. Dispatched commands keep their existing typed errors, such as `conflict` and `not_found`. The bridge reports an unavailable core as `not_ready`. If policy verification or the audit write fails, the socket returns the generic internal error `-32603` and withholds the tool result.
 
 #### LLM skill outputs
 

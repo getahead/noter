@@ -1,12 +1,13 @@
 //! Post-call outputs, versions, regeneration, sharing and export.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::common::*;
 use crate::model::{ArchiveStatus, ItemView};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SectionKind {
     Summary,
@@ -21,7 +22,7 @@ pub enum SectionKind {
     CallTypeExtras,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SectionState {
     Pending,
@@ -34,7 +35,7 @@ pub enum SectionState {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct WriterInfo {
     /// Recorded cost of this generation on an API key, when available.
     #[serde(default)]
@@ -48,7 +49,7 @@ pub struct WriterInfo {
     pub from_pass: crate::model::TranscriptPass,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct RoleReview {
     pub agent: AgentRef,
     pub summary_id: SummaryId,
@@ -62,7 +63,7 @@ pub struct RoleReview {
     pub rating: Option<crate::model::Rating>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct RoleReviewRateArgs {
     pub summary_id: SummaryId,
     /// `null` clears the rating.
@@ -70,7 +71,7 @@ pub struct RoleReviewRateArgs {
     pub rating: Option<crate::model::Rating>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct OutputSection {
     pub kind: SectionKind,
     pub state: SectionState,
@@ -95,7 +96,7 @@ pub struct OutputSection {
     pub suppressed_count: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum OutputsStatus {
     NotStarted,
@@ -105,11 +106,12 @@ pub enum OutputsStatus {
     Failed,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct CallOutputs {
     /// The active output job for this call, or its most recent completed output job.
     #[serde(default)]
     #[specta(optional)]
+    #[schemars(skip)]
     pub processing_run: Option<Box<crate::model::JobRunRow>>,
     /// Queued regeneration for this call waiting for external power. Run Now names this exact run.
     #[serde(default)]
@@ -125,7 +127,7 @@ pub struct CallOutputs {
     pub written_locally: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct OutputEditArgs {
     pub call_id: CallId,
     pub summary_id: SummaryId,
@@ -133,7 +135,7 @@ pub struct OutputEditArgs {
     pub body_md: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct OutputMutation {
     pub section: OutputSection,
     pub change_id: ChangeId,
@@ -164,19 +166,19 @@ pub struct JobAccepted {
     pub job_run_id: JobRunId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct SummaryIdArgs {
     pub summary_id: SummaryId,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum VersionKind {
     Generated,
     UserEdit,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct VersionMeta {
     pub id: VersionId,
     pub n: u32,
@@ -185,19 +187,19 @@ pub struct VersionMeta {
     pub created_at: TimestampMs,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct VersionList {
     pub versions: Vec<VersionMeta>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct VersionGetArgs {
     pub summary_id: SummaryId,
     pub version_id: VersionId,
 }
 
 /// Two bodies; the UI's diff view computes the diff.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct VersionBody {
     pub meta: VersionMeta,
     pub body_md: String,

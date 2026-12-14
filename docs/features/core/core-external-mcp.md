@@ -157,7 +157,7 @@ Users can set or withdraw access for each client in Settings. The core applies t
 1. [x] - `p1` - Bridge answers MCP initialization and `tools/list` with the protocol-generated schemas for `list_commands` and `invoke_command` - `inst-discover-schemas`
 2. [x] - `p1` - Client calls `list_commands` and the bridge forwards the call on the authenticated socket - `inst-discover-request`
 3. [x] - `p1` - Core runs `cpt-noter-algo-core-external-mcp-authorize` to select the currently permitted registry entries - `inst-discover-filter`
-4. [x] - `p1` - Core assembles the command names, argument and result type names, and access levels. Use the projected result type names for commands that return projected results - `inst-discover-metadata`
+4. [x] - `p1` - Core lists each permitted command with its name, access level, argument and result type names, and separate `args_schema` and `result_schema` JSON Schema objects. Use the released result type and its schema for projected commands - `inst-discover-metadata`
 5. [x] - `p1` - Run `cpt-noter-algo-core-external-mcp-release` and **RETURN** the gated and audited result - `inst-discover-return`
 
 ### Read a whole transcript
@@ -257,7 +257,7 @@ Users can set or withdraw access for each client in Settings. The core applies t
 5. [x] - `p1` - **IF** the tool is Discovery **RETURN** only the registry entries allowed by the same matrix used for invocation - `inst-authorize-discovery`
 6. [x] - `p1` - **IF** the command name is unknown **RETURN** `invalid_input` - `inst-authorize-unknown`
 7. [x] - `p1` - **IF** the command is excluded or exceeds the current level **RETURN** `permission_denied` - `inst-authorize-insufficient`
-8. [x] - `p1` - Build `CommandCtx` with `Caller::External` from the verified grant. Use typed argument validation at dispatch entry and **RETURN** `invalid_input` for malformed command arguments - `inst-authorize-typed-dispatch`
+8. [x] - `p1` - Build `CommandCtx` with `Caller::External` from the verified grant. Use typed argument validation at dispatch entry and **RETURN** `invalid_input` with the failing field path and no submitted values for malformed command arguments - `inst-authorize-typed-dispatch`
 9. [x] - `p1` - Resolve affected calls and sources from validated arguments before executing the command. Apply current privacy policy and fail closed if policy cannot be verified - `inst-authorize-privacy`
 10. [x] - `p1` - Enforce current access when dispatching the authorized command and again at the mutation boundary so a completed revocation or downgrade cannot authorize a later mutation - `inst-authorize-enforce`
 
@@ -356,7 +356,7 @@ The four grant commands are scoped to Settings and classified `never` for extern
 
 - [x] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-contract-tool-schemas`
 
-Generate JSON schemas from protocol types for `list_commands` and `invoke_command`. Discovery describes command names, argument and result type names, and levels. Invocation takes a command name and a JSON object of arguments. The existing per-run tool schemas stay available.
+Generate JSON schemas from protocol types for `list_commands` and `invoke_command`. Discovery describes command names, argument and released result types with their JSON Schemas, and access levels. Invocation takes a command name and a JSON object of arguments. The existing per-run tool schemas stay available.
 
 **Implements**:
 - `cpt-noter-flow-core-external-mcp-discover`
@@ -464,7 +464,7 @@ The core **MUST** return the existing `TranscriptSnapshot` by call ID through th
 
 - [ ] `p7` - **ID**: `cpt-noter-dod-core-external-mcp-tool-schemas`
 
-`noter-protocol` **MUST** define and export schemas for `list_commands` and `invoke_command`. `invoke_command` returns the command's typed result inside an object, `{ "result": … }`, so its output schema has an object root as MCP requires. The bridge serves those schemas through `tools/list`. The command registry supplies discovery metadata and typed dispatch validates each actual command's arguments.
+`noter-protocol` **MUST** define and export schemas for `list_commands` and `invoke_command`. `invoke_command` returns the command's typed result inside an object, `{ "result": … }`, so its output schema has an object root as MCP requires. The bridge serves those schemas through `tools/list`. The command registry supplies discovery metadata, including a JSON Schema for each command’s arguments and released result. Typed decoding errors return `invalid_input` with the failing field path and omit submitted values. Argument schemas include positional forms for nested structs and describe the external edit constraints, including required release tokens and references to people already named on a speaker of the same call. The core normalizes integral JSON numbers within the destination type’s range and checks record-dependent rules during invocation. Typed decoding errors use the existing `invalid_format` validation rule. Redaction preserves typed enum values in released results.
 
 **Implements**:
 - `cpt-noter-flow-core-external-mcp-discover`
@@ -588,7 +588,7 @@ The delivered feature **MUST** pass the unit, conformance and real-core E2E crit
 - [x] Protocol unit tests enumerate the complete IPC registry, check the exported level of every command, verify the default `never` and enforce every fixed exclusion. Cover destructive side effects during merges, the four transcript edits, and read-level `transcript_snapshot`.
 - [x] Protocol unit tests check the two generated tool schemas, external caller and actor serialization, the four Settings grant commands and the `external_agents` pane ID. Existing callers, actors and pane IDs still deserialize.
 - [ ] Core unit and integration tests verify one-time token return, digest-only persistence, active grants after restart, stale level edits, revocation after restart and missing or wrong tokens. Verify open connections lose access on revocation and use the new level after a downgrade. Race revoke and downgrade against dispatch and result release.
-- [ ] Core integration tests exercise the three grant levels against both discovery and exact-name invocation. They cover forbidden commands, malformed arguments, unknown commands, missing records and stale revisions. They verify the same refusal even when the client skips discovery.
+- [ ] Core integration tests exercise the three grant levels against both discovery and exact-name invocation. They check both schemas on each discovery row and cover forbidden commands, malformed arguments, unknown commands, missing records and stale revisions. Typed decoding failures identify the failing field path and omit submitted values. They verify the same refusal even when the client skips discovery.
 - [ ] Real-core tests try to weaken call sensitivity and source privacy or scope through `capture_set_sensitive` and `source_update` at each grant level. Assert exact-name denials and unchanged call and source policy. Verify `settings_update` cannot change privacy mode at any grant level.
 - [ ] Real-core tests invoke `storage_move` by exact name with a supplied destination at each grant level. Assert denial before job creation or any file write. Verify other excluded commands cannot trigger clipboard writes, URL opens or process starts.
 - [ ] Real-core tests populate History with before and after values, job run records and embeddings under Cloud allowed. Use a Read, Edit and Delete grant. Verify discovery omits `history_list`, `history_export`, `activity_get`, `jobs_list`, `job_cancel`, `job_update`, `change_undo`, `change_redo` and `proposal_decide`. Verify exact-name invocation refuses each one without a protected payload. Verify eligible retrieval results contain no embeddings.
@@ -607,7 +607,7 @@ The delivered feature **MUST** pass the unit, conformance and real-core E2E crit
 - [ ] A real-core test invokes `calls_delete` for permitted targets and receives only the number of calls it deleted. Verify the calls are gone. Verify exactly one `tool_result` audit row for the grant and command committed before the acknowledgement reached the client.
 - [ ] A real-core test pauses `calls_delete` after dispatch authorization and before the delete transaction. Mark one of several target calls sensitive and commit the change. Resume the delete and assert a refusal with every target still present.
 - [ ] Real-core tests pause a permitted `calls_delete` after its transaction commits and before result release. Revoke the grant in one case and downgrade it below Delete in another. Resume release and verify that neither case delivers the success acknowledgement.
-- [ ] Desktop conformance tests exercise all five M6 commands against the generated contract and real core. Check Settings scope, token omission on list, current grant metadata and error shapes. Check snapshot parity with the existing transcript assembly and verify that snapshot reads create no subscription or engine startup. Exercise a large snapshot with the gate and audit active.
+- [ ] Desktop conformance tests exercise all five M6 commands against the generated contract and real core. Check Settings scope, token omission on list, current grant metadata and error shapes. Check fake and real discovery against the generated contract, validate argument examples for every eligible command and validate the projected results from the real core. Check snapshot parity with the existing transcript assembly and verify that snapshot reads create no subscription or engine startup. Exercise a large snapshot with the gate and audit active.
 - [ ] Desktop conformance sends the grant ID, desired level and current `rev` to `external_grant_set_level`. Assert success returns the incremented revision. Resubmit the stale revision and assert `conflict` reports `detail.current_rev` and leaves the grant level and revision unchanged.
 - [ ] Budget tests release a response of exactly 1 MiB and refuse one byte more with `result_too_large`. With a controlled clock, verify release at the 10-second boundary and `response_deadline_exceeded` past it. Assert neither failure sends a partial result. The deadline covers the work up to the moment the core starts writing the frame. If that write then stalls past a write timeout, the core closes the connection, so the client never receives a parseable partial result. Verify the limits apply with redaction and audit active.
 - [ ] A binary integration test starts the built `noter-mcp` binary in external mode against the real core over stdio. Verify schema exchange, exactly one request-correlated result or error, the unavailable-core result and separation from per-run tokens and staged writes. Verify socket mode 0600 and absence of a TCP listener.

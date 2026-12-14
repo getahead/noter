@@ -1,5 +1,6 @@
 //! Capture control: the call lifecycle as the UI sees it (DESIGN-core 3.1 › Call lifecycle).
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -92,7 +93,7 @@ pub enum CaptureNotice {
     StoppedAutomatically { call_id: CallId },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct CalendarEventRef {
     pub id: CalendarEventId,
     pub title: String,
@@ -148,7 +149,7 @@ pub struct CaptureStartArgs {
     pub calendar_event_id: Option<CalendarEventId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct CallIdArgs {
     pub call_id: CallId,
 }
@@ -168,14 +169,14 @@ pub struct CaptureLanguageArgs {
     pub language: Option<Lang>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct MarkMomentArgs {
     pub call_id: CallId,
     #[serde(default)]
     pub note: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct MarkView {
     pub id: MarkId,
     pub call_id: CallId,

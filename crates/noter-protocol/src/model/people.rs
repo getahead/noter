@@ -1,12 +1,13 @@
 //! People, Person pages, unnamed speakers and opt-in voice profiles.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::common::*;
 use crate::model::{CallRow, ItemView, TopicRow};
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct PersonRow {
     pub id: PersonId,
     pub rev: Rev,
@@ -30,7 +31,7 @@ pub struct PersonRow {
 }
 
 /// Retained profile data, without biometric vectors or inferred match history.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct VoiceProfileStats {
     pub opted_in_at: Option<TimestampMs>,
     /// Currently available centroid rows, not distinct profiles that matched.
@@ -39,19 +40,19 @@ pub struct VoiceProfileStats {
     pub matched_calls: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct PeopleListArgs {
     #[serde(default)]
     pub query: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct PeopleList {
     pub people: Vec<PersonRow>,
     pub unnamed: Vec<UnnamedSpeaker>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct UnnamedSpeaker {
     pub call: CallRef,
     pub speaker_id: SpeakerId,
@@ -68,7 +69,7 @@ pub struct UnnamedSpeaker {
 }
 
 /// A Person page is a set of queries, not a stored document.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct PersonPage {
     pub person: PersonRow,
     pub calls: Vec<CallRow>,
@@ -89,14 +90,14 @@ pub struct PersonPage {
     pub cadence: Option<Cadence>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct LanguageShare {
     pub lang: Lang,
     /// 0..=1 of their transcribed speech.
     pub share: f32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct Cadence {
     /// Most of their calls had just the two of you.
     pub one_on_one: bool,
@@ -104,7 +105,7 @@ pub struct Cadence {
     pub every: Option<CadenceEvery>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CadenceEvery {
     Weekly,
@@ -112,12 +113,12 @@ pub enum CadenceEvery {
     Monthly,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct PersonIdArgs {
     pub person_id: PersonId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct PersonCreateArgs {
     pub display_name: String,
     #[serde(default)]
@@ -128,7 +129,7 @@ pub struct PersonCreateArgs {
     pub org: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct PersonPatch {
     #[serde(default)]
     pub display_name: Option<String>,
@@ -146,7 +147,7 @@ pub struct PersonPatch {
     pub notes: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct PersonUpdateArgs {
     pub person_id: PersonId,
     pub rev: Rev,
@@ -159,7 +160,7 @@ pub struct PeopleMergeArgs {
     pub target: PersonId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct PersonMutation {
     pub person: PersonRow,
     pub change_id: ChangeId,

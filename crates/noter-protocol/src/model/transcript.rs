@@ -1,12 +1,13 @@
 //! Transcript, speakers, levels and playback.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::common::*;
 use crate::model::{MarkView, OutputRoute};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SegmentState {
     /// Grey text; replaced in place until confirmed.
@@ -15,7 +16,7 @@ pub enum SegmentState {
     Confirmed,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TranscriptPass {
     Live,
@@ -24,7 +25,7 @@ pub enum TranscriptPass {
 }
 
 /// How a speaker is labelled on screen (DESIGN 3.1 › Speaker label).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SpeakerLabel {
     You,
@@ -39,20 +40,20 @@ pub enum SpeakerLabel {
     GuestYourSide,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct SpeakerRef {
     pub speaker_id: SpeakerId,
     pub label: SpeakerLabel,
 }
 
 /// A term the hallucination/term filter corrected; the original shows in the help tag.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct TermCorrection {
     pub range: TextRange,
     pub original: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct SegmentView {
     pub id: SegmentId,
     pub call_id: CallId,
@@ -78,7 +79,7 @@ pub struct SegmentView {
     pub release_token: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct SpeakerView {
     pub id: SpeakerId,
     pub call_id: CallId,
@@ -94,7 +95,7 @@ pub struct SpeakerView {
     pub named_by: Option<NamedBy>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum NamedBy {
     You,
@@ -102,7 +103,7 @@ pub enum NamedBy {
     Calendar,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum GapReason {
     Paused,
@@ -121,7 +122,7 @@ pub enum GapReason {
 
 /// A gap in the recording. A dropout (the "99 % of calls without dropouts" metric) is a gap
 /// with reason `interrupted`, `engine_restart`, `device_changed` or `stalled` longer than 2 s.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct GapView {
     pub call_id: CallId,
     pub t0_ms: OffsetMs,
@@ -129,7 +130,7 @@ pub struct GapView {
     pub reason: GapReason,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ArchiveStatus {
     /// Live call, or nothing scheduled yet.
@@ -149,7 +150,7 @@ pub struct ArchiveRerunArgs {
 
 /// `transcript_subscribe` result: everything up to `last_seq`. The Channel then
 /// delivers strictly after `last_seq` (snapshot, then stream; DESIGN 3.3).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct TranscriptSnapshot {
     /// `null` on a snapshot-only read or when the call is not live.
     pub subscription_id: Option<SubscriptionId>,
@@ -184,7 +185,7 @@ pub struct TranscriptSnapshot {
 /// the engine (confirmed: when it published it) minus the line's end, against the PRD budget
 /// (PRD › Success metrics: hypothesis ≤ 2 s, confirmed ≤ 4 s, provisional). Over budget when
 /// `ms > budget_ms`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct Lag {
     pub ms: u32,
     pub budget_ms: u32,
@@ -294,14 +295,14 @@ pub struct StreamAckArgs {
     pub seq: Seq,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum RenameScope {
     WholeCall,
     OneSegment { segment_id: SegmentId },
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct RenameSpeakerArgs {
     pub call_id: CallId,
     pub speaker_id: SpeakerId,
@@ -309,13 +310,13 @@ pub struct RenameSpeakerArgs {
     pub scope: RenameScope,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct SpeakerMutation {
     pub speakers: Vec<SpeakerView>,
     pub change_id: ChangeId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct SplitSegmentArgs {
     pub call_id: CallId,
     pub segment_id: SegmentId,
@@ -332,7 +333,7 @@ pub struct SplitSegmentArgs {
     pub release_token: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SplitSpeaker {
     Existing { speaker_id: SpeakerId },
@@ -340,14 +341,14 @@ pub enum SplitSpeaker {
     New,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct SplitSegmentResult {
     pub segments: [SegmentView; 2],
     pub speakers: Vec<SpeakerView>,
     pub change_id: ChangeId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct FixTermArgs {
     pub call_id: CallId,
     pub segment_id: SegmentId,
@@ -361,7 +362,7 @@ pub struct FixTermArgs {
     pub release_token: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct FixTermResult {
     pub segment: SegmentView,
     pub change_id: ChangeId,
@@ -370,7 +371,7 @@ pub struct FixTermResult {
     pub proposal_queued: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct SpeakerAssignment {
     pub speaker_id: SpeakerId,
     /// `null` = skip this speaker for now.
@@ -378,19 +379,19 @@ pub struct SpeakerAssignment {
     pub person: Option<PersonRef>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct NameSpeakersArgs {
     pub call_id: CallId,
     pub assignments: Vec<SpeakerAssignment>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct SpanArgs {
     pub span: TimeSpan,
 }
 
 /// Segments of a span for the evidence popover and the span preview.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct SpanPreview {
     pub span: TimeSpan,
     pub call: CallRef,
@@ -404,7 +405,7 @@ pub struct SpanPreview {
 }
 
 /// A span's text in the live pass and in the archive pass that replaced it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ArchiveChange {
     pub before: String,
     pub after: String,
@@ -448,17 +449,17 @@ pub enum PlaybackStopReason {
     CaptureStarted,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct DeleteAudioArgs {
     pub call_ids: Vec<CallId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct DeleteOldAudioArgs {
     pub older_than_days: u16,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct DeleteAudioResult {
     pub calls: u32,
     pub freed_mb: u32,

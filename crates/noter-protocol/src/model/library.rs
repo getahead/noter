@@ -1,5 +1,6 @@
 //! Library: calls, tags, search, Ask and topics.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -9,7 +10,7 @@ use crate::model::{
     SpeakerView, StreamEndReason,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CallStatus {
     Recording,
@@ -20,7 +21,7 @@ pub enum CallStatus {
     Failed,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct CallRow {
     pub id: CallId,
     pub rev: Rev,
@@ -55,12 +56,13 @@ pub struct CallRow {
 }
 
 /// Call page header and Call info.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct CallDetail {
     pub call: CallRow,
     /// Latest requested archive replacement, including a queued run restored on startup.
     #[serde(default)]
     #[specta(optional)]
+    #[schemars(skip)]
     pub archive_rerun: Option<JobRunRow>,
     pub calendar_event: Option<CalendarEventRef>,
     pub speakers: Vec<SpeakerView>,
@@ -76,7 +78,7 @@ pub struct CallDetail {
     pub folder: String,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct CallFilter {
     #[serde(default)]
     pub people: Vec<PersonId>,
@@ -94,7 +96,7 @@ pub struct CallFilter {
     pub has_open_items: Option<bool>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CallSort {
     Newest,
@@ -103,7 +105,7 @@ pub enum CallSort {
     Title,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct CallsListArgs {
     pub filter: CallFilter,
     pub sort: CallSort,
@@ -126,7 +128,7 @@ pub struct CallMutation {
     pub change_id: ChangeId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct TagsSetArgs {
     pub call_ids: Vec<CallId>,
     /// 1–32 characters, unique ignoring case (D90).
@@ -134,7 +136,7 @@ pub struct TagsSetArgs {
     pub remove: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct TagsSetResult {
     pub calls: Vec<CallRow>,
     /// The first changed call's change; with `batch_id` set, undo the batch instead.
@@ -144,28 +146,28 @@ pub struct TagsSetResult {
     pub batch_id: Option<BatchId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct TagCount {
     pub tag: String,
     pub calls: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct TagList {
     pub tags: Vec<TagCount>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct CallsDeleteArgs {
     pub call_ids: Vec<CallId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct DeleteResult {
     pub deleted: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct CallTypeInfo {
     pub id: CallTypeId,
     pub label: String,
@@ -176,14 +178,14 @@ pub struct CallTypeInfo {
     pub skill_path: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct CallTypeList {
     pub call_types: Vec<CallTypeInfo>,
 }
 
 // ── search ────────────────────────────────────────────────────
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct SearchArgs {
     pub query: String,
     pub filter: CallFilter,
@@ -192,7 +194,7 @@ pub struct SearchArgs {
     pub limit: Option<u32>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SearchMode {
     Hybrid,
@@ -202,7 +204,7 @@ pub enum SearchMode {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum HitTarget {
     Segment {
@@ -221,7 +223,7 @@ pub enum HitTarget {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct SearchHit {
     pub target: HitTarget,
     /// Stored kind for item targets; unknown for other evidence.
@@ -242,7 +244,7 @@ pub struct SearchHit {
     pub item: Option<ItemView>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct SearchExplain {
     pub keyword_hits: u32,
     pub semantic_hits: u32,
@@ -250,7 +252,7 @@ pub struct SearchExplain {
     pub filters_applied: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct SearchResults {
     pub query: String,
     /// The retrieval function's language estimate, absent when unknown.
@@ -267,7 +269,7 @@ pub struct SearchResults {
 
 // ── ask ───────────────────────────────────────────────────────
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct AskScope {
     #[serde(default)]
     pub preset: Option<String>,
@@ -288,14 +290,14 @@ pub struct AskScope {
     pub include_documents: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ScopePreset {
     pub id: String,
     pub label: String,
     pub scope: AskScope,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ScopePresetList {
     pub presets: Vec<ScopePreset>,
 }
@@ -316,7 +318,7 @@ pub struct AskHandle {
     pub subscription_id: SubscriptionId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct Citation {
     /// [1], [2] … in the answer text.
     pub n: u16,
@@ -331,7 +333,7 @@ pub struct Citation {
     pub deleted: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct AskAnswer {
     pub turn_id: AskTurnId,
     pub question: String,
@@ -358,7 +360,7 @@ pub struct AskAnswer {
 }
 
 /// Measured work for an answer, never inferred from its citations.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct AskMeta {
     pub call_hits: u32,
     pub item_hits: u32,
@@ -367,14 +369,14 @@ pub struct AskMeta {
     pub elapsed_ms: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AskRating {
     Helpful,
     NotHelpful,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct AskRateArgs {
     pub turn_id: AskTurnId,
     /// Null clears a previous rating.
@@ -413,17 +415,17 @@ pub enum AskEvent {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct AskTurnArgs {
     pub turn_id: AskTurnId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct AskThreadArgs {
     pub thread_id: AskThreadId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct AskThreadRow {
     pub id: AskThreadId,
     pub title: String,
@@ -431,12 +433,12 @@ pub struct AskThreadRow {
     pub updated_at: TimestampMs,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct AskThreadList {
     pub threads: Vec<AskThreadRow>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct AskThread {
     pub id: AskThreadId,
     pub title: String,
@@ -446,7 +448,7 @@ pub struct AskThread {
 
 // ── topics ────────────────────────────────────────────────────
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct TopicRow {
     pub id: TopicId,
     pub rev: Rev,
@@ -463,50 +465,50 @@ pub struct TopicRow {
     pub merge_suggestion: Option<TopicChip>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct TopicList {
     pub topics: Vec<TopicRow>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct TopicIdArgs {
     pub topic_id: TopicId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct TopicThreadGroup {
     pub call: CallRef,
     pub items: Vec<ItemView>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct TopicThread {
     pub topic: TopicRow,
     /// Newest call first.
     pub groups: Vec<TopicThreadGroup>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct TopicRenameArgs {
     pub topic_id: TopicId,
     pub rev: Rev,
     pub name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct TopicMergeArgs {
     /// Merged into the target; its name becomes one of the target's aliases.
     pub source: TopicId,
     pub target: TopicId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct TopicPairArgs {
     pub a: TopicId,
     pub b: TopicId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct TopicMutation {
     pub topic: TopicRow,
     pub change_id: ChangeId,

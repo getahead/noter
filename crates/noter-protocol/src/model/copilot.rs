@@ -1,12 +1,13 @@
 //! Live copilot and role council (stability: draft — behind the copilot flag until M4).
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::common::*;
 use crate::model::{ItemView, StreamEndReason};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CardKind {
     Ask,
@@ -18,7 +19,7 @@ pub enum CardKind {
     CarryForward,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CardState {
     /// Waiting while the visible stack is held; shown when the hold ends.
@@ -54,14 +55,14 @@ pub enum ExpiryReason {
     TopicChanged,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Rating {
     Up,
     Down,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum CarryForward {
     HandoffLanded {
@@ -76,7 +77,7 @@ pub enum CarryForward {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct CardView {
     pub id: CardId,
     pub call_id: CallId,
@@ -106,7 +107,7 @@ pub struct CardView {
     pub item_id: Option<ItemId>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CouncilMode {
     Fused,
@@ -262,7 +263,7 @@ pub enum CardEvent {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct CardArgs {
     pub card_id: CardId,
 }
@@ -274,7 +275,7 @@ pub struct CardHeldArgs {
     pub held: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct CardRateArgs {
     pub card_id: CardId,
     /// `null` clears the rating.
@@ -289,7 +290,7 @@ pub struct CardShownArgs {
     pub shown_at: TimestampMs,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct CardMutation {
     pub card: CardView,
     /// The item a pin created, if any.

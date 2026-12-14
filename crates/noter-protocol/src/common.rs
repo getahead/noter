@@ -262,7 +262,7 @@ pub struct TextRange {
 }
 
 /// Paging request for list commands.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct PageRequest {
     #[serde(default)]
     pub cursor: Option<Cursor>,
@@ -272,7 +272,7 @@ pub struct PageRequest {
 }
 
 /// One page of a view-ready list.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct Page<T> {
     pub rows: Vec<T>,
     pub next_cursor: Option<Cursor>,
@@ -285,7 +285,7 @@ pub struct Page<T> {
 pub struct NoArgs {}
 
 /// Result of a command that returns nothing but success.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct Ack {}
 
 /// Privacy class of a call or a knowledge source.
@@ -297,7 +297,7 @@ pub enum PrivacyClass {
 }
 
 /// The global privacy mode the user chose (Settings › Privacy).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PrivacyMode {
     CloudAllowed,
@@ -307,7 +307,7 @@ pub enum PrivacyMode {
 
 /// What actually applies right now, for the mode indicator
 /// (DESIGN › Mode indicator: Cloud, Cloud redacted, Local only, Sensitive · local, Switched to local).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum EffectiveMode {
     Cloud,
@@ -329,7 +329,7 @@ pub enum RuntimeChoice {
 }
 
 /// Effort level, mapped by each runtime adapter to its own control.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Effort {
     Low,
@@ -339,7 +339,7 @@ pub enum Effort {
 }
 
 /// Coarse confidence for proposals and evidence.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ConfidenceLevel {
     High,
@@ -348,7 +348,7 @@ pub enum ConfidenceLevel {
 }
 
 /// Strength of a search hit or a citation (D97, D98). The core decides; the UI never guesses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum MatchStrength {
     Strong,
@@ -356,7 +356,7 @@ pub enum MatchStrength {
 }
 
 /// A person as a compact chip.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct PersonChip {
     pub id: PersonId,
     pub display_name: String,
@@ -369,7 +369,7 @@ pub struct PersonChip {
 
 /// Reference to an existing person, or a person to create on the fly
 /// (the New person form in the person picker).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PersonRef {
     Existing {
@@ -383,7 +383,7 @@ pub enum PersonRef {
 }
 
 /// A call as a compact reference.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct CallRef {
     pub id: CallId,
     pub title: String,
@@ -392,14 +392,14 @@ pub struct CallRef {
 }
 
 /// A topic as a compact chip.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct TopicChip {
     pub id: TopicId,
     pub name: String,
 }
 
 /// An agent as a compact reference, for badges.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct AgentRef {
     pub id: AgentId,
     pub name: String,
@@ -408,7 +408,7 @@ pub struct AgentRef {
 }
 
 /// Where a card, an answer or an item comes from (DESIGN 3.1 › Provenance).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Provenance {
     ThisCall {
@@ -447,7 +447,7 @@ pub enum Provenance {
 }
 
 /// Status of one macOS permission.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PermissionState {
     NotAsked,
@@ -458,7 +458,7 @@ pub enum PermissionState {
 }
 
 /// The macOS permissions Noter asks for (PRD › Security › permissions, in order).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PermissionKind {
     Microphone,

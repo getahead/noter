@@ -9,11 +9,13 @@ use tokio::net::unix::OwnedWriteHalf;
 use tokio::time::Instant;
 
 use super::external_policy::{denied, privacy, Provenance, DELETE_OPERATION};
+use super::external_schema::WireSchema;
 use super::external_views::{self, Views};
 
 use noter_protocol::error::{invalid, ValidationRule};
 use noter_protocol::ipc::{
-    command, dispatch_json, Caller, CommandCtx, CommandSpec, CoreApi, ExternalAccess, COMMANDS,
+    command, decode_command_args, dispatch_json, external_commands, Caller, CommandCtx,
+    CommandSpec, ExternalAccess,
 };
 use noter_protocol::{Ack, ExternalGrantId, Rev};
 
@@ -80,10 +82,6 @@ struct Authenticate {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ListCommands {}
-
-/// The generated dispatcher validates arguments on this inert target before provenance lookup.
-struct ValidateArguments;
-impl CoreApi for ValidateArguments {}
 
 fn digest(token: &str) -> [u8; 32] {
     use sha2::{Digest, Sha256};
@@ -324,7 +322,7 @@ impl Core {
                 if prepared
                     .result
                     .as_ref()
-                    .is_err_and(|e| e.message == "external snapshot exceeds assembly budget")
+                    .is_err_and(|error| matches!(error, InvocationError::Command(error) if error.message == "external snapshot exceeds assembly budget"))
                 {
                     return Err(TOO_LARGE);
                 }
@@ -342,7 +340,7 @@ impl Core {
         provenance: &mut Arc<Provenance>,
         delete_operation: &mut Option<String>,
         deadline: Instant,
-    ) -> Result<Value, CoreError> {
+    ) -> Result<Value, InvocationError> {
         // @cpt-begin:cpt-noter-flow-core-external-mcp-read:p1:inst-read-request
         // @cpt-begin:cpt-noter-flow-core-external-mcp-edit:p1:inst-edit-request
         // @cpt-begin:cpt-noter-flow-core-external-mcp-delete:p1:inst-delete-request
@@ -363,11 +361,16 @@ impl Core {
                 grant_id: grant.id.clone(),
             },
         };
-        match dispatch_json(&ValidateArguments, &ctx, spec.name, args.clone(), None).await {
-            Err(error) if error.code == ErrorCode::NotImplemented => {}
-            Err(error) => return Err(error),
-            Ok(_) => return Err(internal("inert external dispatch returned a value")),
-        }
+        let metadata = external_commands()
+            .iter()
+            .find(|row| row.name == spec.name)
+            .ok_or_else(|| internal("missing external command schema"))?;
+        let schema = WireSchema::new(&metadata.args_schema);
+        schema.normalize_integers(&mut args);
+        let mut track = serde_path_to_error::Track::new();
+        let decoder = serde_path_to_error::Deserializer::new(&args, &mut track);
+        let mut args = decode_command_args(spec.name, decoder)
+            .map_err(|_| InvocationError::ArgumentPath(schema.decode_path(&args, &track.path())))?;
         // @cpt-end:cpt-noter-algo-core-external-mcp-authorize:p1:inst-authorize-typed-dispatch
         // @cpt-begin:cpt-noter-algo-core-external-mcp-authorize:p1:inst-authorize-privacy
         let affected = self.store().read(|conn| {
@@ -424,7 +427,7 @@ impl Core {
                 )
             })?;
             if over {
-                return Err(internal("external snapshot exceeds assembly budget"));
+                return Err(internal("external snapshot exceeds assembly budget").into());
             }
         }
         // @cpt-end:cpt-noter-algo-core-external-mcp-authorize:p1:inst-authorize-privacy
@@ -501,10 +504,15 @@ impl Core {
                     }
                     let segments = external_views::segment_rows(&tx, data)?;
                     let mut redactor = gate.redactor(mode, pseudonyms);
+                    let metadata = external_commands()
+                        .iter()
+                        .find(|row| row.name == command)
+                        .ok_or_else(|| internal("missing external result schema"))?;
                     let redacted = external_views::redact(
                         &mut redactor,
                         &segments,
                         data,
+                        WireSchema::new(&metadata.result_schema),
                         &mut views,
                         deadline,
                     )?;
@@ -590,10 +598,21 @@ impl<'a> ReleaseTarget<'a, Prepared> for (&'a mut ExternalSession, Arc<OwnedWrit
     }
 }
 
+enum InvocationError {
+    Command(CoreError),
+    ArgumentPath(String),
+}
+
+impl From<CoreError> for InvocationError {
+    fn from(error: CoreError) -> Self {
+        Self::Command(error)
+    }
+}
+
 struct Prepared {
     id: u64,
     command: Option<&'static CommandSpec>,
-    result: Result<Value, CoreError>,
+    result: Result<Value, InvocationError>,
     provenance: Arc<Provenance>,
     delete_operation: Option<String>,
 }
@@ -683,21 +702,32 @@ impl Prepared {
                 }
             }
             Err(error) => {
-                if let Some(spec) = self.command {
-                    if !permitted(live.access_level, spec.external_access)
+                let refused = self.command.is_some_and(|spec| {
+                    !permitted(live.access_level, spec.external_access)
                         || mode == PrivacyMode::LocalOnly
+                });
+                match error {
+                    _ if refused => denied(),
+                    InvocationError::ArgumentPath(field) => {
+                        let error = CoreError::new(
+                            ErrorCode::InvalidInput,
+                            "unknown command or invalid arguments",
+                        )
+                        .with_detail(ErrorDetail::Validation {
+                            field,
+                            rule: ValidationRule::InvalidFormat,
+                        });
+                        return Ok((json!({"error": error}), name, None));
+                    }
+                    InvocationError::Command(error)
+                        if self.command.is_some() && error.code == ErrorCode::Conflict =>
                     {
-                        denied()
-                    } else if error.code == ErrorCode::Conflict {
                         match self.provenance.verify(conn, true) {
                             Ok(()) => error,
                             Err(refused) => refused,
                         }
-                    } else {
-                        error
                     }
-                } else {
-                    error
+                    InvocationError::Command(error) => error,
                 }
             }
         };
@@ -857,29 +887,14 @@ fn permitted(level: ExternalGrantLevel, command: ExternalAccess) -> bool {
 fn external_command_list(level: ExternalGrantLevel) -> ListCommandsOutput {
     // @cpt-begin:cpt-noter-algo-core-external-mcp-authorize:p1:inst-authorize-discovery
     // @cpt-begin:cpt-noter-flow-core-external-mcp-discover:p1:inst-discover-filter
-    let allowed = COMMANDS
+    let allowed = external_commands()
         .iter()
-        .filter(|spec| permitted(level, spec.external_access));
+        .filter(|row| permitted(level, row.access_level));
     // @cpt-end:cpt-noter-flow-core-external-mcp-discover:p1:inst-discover-filter
     // @cpt-end:cpt-noter-algo-core-external-mcp-authorize:p1:inst-authorize-discovery
     // @cpt-begin:cpt-noter-flow-core-external-mcp-discover:p1:inst-discover-metadata
     ListCommandsOutput {
-        commands: allowed
-            .map(|spec| ExternalCommand {
-                name: spec.name.into(),
-                args: spec.args.into(),
-                result: match spec.name {
-                    "item_get" => "ExternalItemDetail",
-                    "call_get" => "ExternalCallDetail",
-                    "outputs_get" => "ExternalCallOutputs",
-                    "proposals_list" => "Page<ExternalProposalRow>",
-                    "today_get" => "ExternalTodayView",
-                    _ => spec.result,
-                }
-                .into(),
-                access_level: spec.external_access,
-            })
-            .collect(),
+        commands: allowed.cloned().collect(),
     }
     // @cpt-end:cpt-noter-flow-core-external-mcp-discover:p1:inst-discover-metadata
 }
@@ -887,6 +902,7 @@ fn external_command_list(level: ExternalGrantLevel) -> ListCommandsOutput {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+    use noter_protocol::ipc::COMMANDS;
     use std::sync::mpsc;
     use std::time::Duration;
     use tokio::io::BufStream;

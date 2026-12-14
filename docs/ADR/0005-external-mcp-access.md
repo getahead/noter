@@ -71,7 +71,7 @@ Eligible clients read, edit and delete directly through the core as single write
 
 ### Tool schemas
 
-Use generic MCP tools to discover available commands and invoke one by name with JSON arguments. Discovery draws on the contract and lists only commands the grant permits. Invocation delegates typed argument validation and dispatch to `dispatch_json`. The current registry carries type names and exposes Specta types, but it does not export a JSON schema per command. Generic tools avoid adding `JsonSchema` derives across the reachable types or building a Specta-to-JSON-Schema exporter. The trade-off is less precise input guidance in the MCP tool schema.
+Use generic MCP tools to discover available commands and invoke one by name with JSON arguments. Discovery draws on the contract and lists only commands the grant permits. Each entry includes type names and separate `args_schema` and `result_schema` JSON Schema objects. The result schema describes the released projection for commands that remove local-only fields. Invocation uses typed argument decoding. A decoding failure returns `invalid_input` with the failing field path and omits submitted values. Argument schemas include positional forms for nested structs and describe the external edit constraints, including required release tokens and references to people already named on a speaker of the same call. The core normalizes integral JSON numbers within the destination type’s range and checks record-dependent rules during invocation. Typed decoding errors use the existing `invalid_format` validation rule. Redaction preserves typed enum values in released results.
 
 ### Access level per command
 

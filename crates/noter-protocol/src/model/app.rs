@@ -1,6 +1,7 @@
 //! App-level state every window needs: the snapshot a window asks for when it
 //! opens, reloads or comes back after a crash (snapshot, then stream).
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -186,7 +187,7 @@ pub enum NotificationAuth {
     Authorized,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct PermissionRow {
     pub kind: PermissionKind,
     pub state: PermissionState,

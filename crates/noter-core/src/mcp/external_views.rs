@@ -6,6 +6,7 @@ use noter_protocol::TextRange;
 use serde_json::{json, Value};
 use tokio::time::Instant;
 
+use super::external_schema::WireSchema;
 use super::{Connection, CoreError, ErrorCode, OptionalExtension};
 
 #[derive(Clone)]
@@ -404,11 +405,16 @@ pub(super) fn redact(
     redactor: &mut ExternalRedactor<'_>,
     stored_segments: &SegmentRows,
     value: &mut Value,
+    schema: WireSchema<'_>,
     views: &mut Views,
     deadline: Instant,
 ) -> Result<bool, CoreError> {
     if Instant::now() > deadline {
         return Err(internal("external deadline elapsed"));
+    }
+    let schema = schema.select(value);
+    if schema.is_discriminant(value) {
+        return Ok(false);
     }
     let mut changed = false;
     match value {
@@ -490,12 +496,26 @@ pub(super) fn redact(
                 {
                     continue;
                 }
-                changed |= redact(redactor, stored_segments, entry, views, deadline)?;
+                changed |= redact(
+                    redactor,
+                    stored_segments,
+                    entry,
+                    schema.field(key),
+                    views,
+                    deadline,
+                )?;
             }
         }
         Value::Array(array) => {
             for entry in array {
-                changed |= redact(redactor, stored_segments, entry, views, deadline)?;
+                changed |= redact(
+                    redactor,
+                    stored_segments,
+                    entry,
+                    schema.element(),
+                    views,
+                    deadline,
+                )?;
             }
         }
         Value::String(text) => {

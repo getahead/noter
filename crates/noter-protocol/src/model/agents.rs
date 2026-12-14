@@ -1,12 +1,13 @@
 //! Agents of the role council and their skills (stability: draft).
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::common::*;
 use crate::model::CouncilMode;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AgentStatus {
     Ok,
@@ -31,7 +32,7 @@ pub enum AgentStatus {
     Disabled,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct AgentStats {
     pub cards_7d: u32,
     /// 0..1 of its cards rated useful or used and of its reviews rated useful
@@ -39,7 +40,7 @@ pub struct AgentStats {
     pub useful_share: Option<f32>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct AgentView {
     pub id: AgentId,
     pub rev: Rev,
@@ -67,7 +68,7 @@ pub struct AgentView {
     pub stats: AgentStats,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct CouncilModeRow {
     pub call_type: CallTypeId,
     pub live: CouncilMode,
@@ -75,7 +76,7 @@ pub struct CouncilModeRow {
     pub agents: Vec<AgentId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ModelOption {
     pub id: String,
     pub label: String,
@@ -83,7 +84,7 @@ pub struct ModelOption {
     pub live_ok: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct RuntimeAvailability {
     pub runtime: RuntimeChoice,
     pub available: bool,
@@ -91,7 +92,7 @@ pub struct RuntimeAvailability {
     pub models: Vec<ModelOption>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct AgentsView {
     pub agents: Vec<AgentView>,
     pub council: Vec<CouncilModeRow>,
@@ -118,7 +119,7 @@ pub struct AgentCreateArgs {
     pub name: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct AgentIdArgs {
     pub agent_id: AgentId,
 }
@@ -181,7 +182,7 @@ pub struct AgentSharesMutation {
     pub batch_id: BatchId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct AgentSkill {
     pub agent_id: AgentId,
     pub rev: Rev,
@@ -193,13 +194,13 @@ pub struct AgentSkill {
     pub change_id: Option<ChangeId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct AgentCallTypeArgs {
     pub agent_id: AgentId,
     pub call_type: CallTypeId,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SkillVersionKind {
     /// The shipped text of a built-in agent or a template; a reset adds another.
@@ -208,7 +209,7 @@ pub enum SkillVersionKind {
     Imported,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct AgentSkillVersion {
     pub rev: Rev,
     pub kind: SkillVersionKind,
@@ -217,25 +218,25 @@ pub struct AgentSkillVersion {
 }
 
 /// Newest first.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct AgentSkillVersions {
     pub agent_id: AgentId,
     pub versions: Vec<AgentSkillVersion>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct AgentSkillVersionArgs {
     pub agent_id: AgentId,
     pub rev: Rev,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct AgentSkillVersionBody {
     pub version: AgentSkillVersion,
     pub body_md: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct AgentSkillSaveArgs {
     pub agent_id: AgentId,
     pub rev: Rev,

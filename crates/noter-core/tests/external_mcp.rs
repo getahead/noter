@@ -523,6 +523,273 @@ async fn external_socket_binds_one_grant_and_revokes_open_and_future_connections
 }
 
 #[tokio::test]
+async fn external_discovery_returns_schemas_for_the_current_grant() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    let created = create(&core, ExternalGrantLevel::Delete).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &created.token).await;
+    let discovery = send(&mut socket, request("list_commands", json!({})))
+        .await
+        .unwrap();
+    let rows = discovery["result"]["commands"].as_array().unwrap();
+    assert!(!rows.is_empty());
+    for row in rows {
+        assert!(row["args_schema"]
+            .as_object()
+            .is_some_and(|obj| !obj.is_empty()));
+        assert!(row["result_schema"]
+            .as_object()
+            .is_some_and(|obj| !obj.is_empty()));
+    }
+    let review = rows
+        .iter()
+        .find(|row| row["name"] == "items_review_all")
+        .unwrap();
+    assert_eq!(
+        review["args_schema"]["properties"]["kinds"]["type"],
+        "array"
+    );
+    let item = rows.iter().find(|row| row["name"] == "item_get").unwrap();
+    assert_eq!(item["result"], "ExternalItemDetail");
+    assert!(!has_key(&item["result_schema"], "history"));
+}
+
+#[tokio::test]
+async fn external_invalid_arguments_identify_the_field_without_echoing_values() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    let created = create(&core, ExternalGrantLevel::Edit).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &created.token).await;
+    for (command, malformed, path) in [
+        (
+            "items_review_all",
+            json!({"call_id": "call_x", "kinds": "private text"}),
+            "kinds",
+        ),
+        (
+            "items_review_all",
+            json!({"call_id": "call_x", "kinds": ["private text"]}),
+            "kinds[0]",
+        ),
+        ("items_review_all", json!({"call_id": "call_x"}), "kinds"),
+        (
+            "item_edit",
+            json!({"item_id": "itm_x", "rev": 1, "patch": {"text": ["private text"]}}),
+            "patch.text",
+        ),
+    ] {
+        let reply = invoke(&mut socket, command, malformed).await;
+        assert_eq!(reply["result"]["error"]["code"], "invalid_input");
+        assert_eq!(
+            reply["result"]["error"]["detail"],
+            json!({"type": "validation", "field": path, "rule": "invalid_format"})
+        );
+        let wire = reply.to_string();
+        assert!(!wire.contains("private text"));
+        assert!(!wire.contains("call_x"));
+    }
+}
+
+#[tokio::test]
+async fn external_calls_list_accepts_integral_decimals_and_exponents() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    transcript_fixture(&core);
+    let grant = create(&core, ExternalGrantLevel::Read).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &grant.token).await;
+    for (number, accepted) in [
+        ("1.0", true),
+        ("10e-1", true),
+        ("4294967295.0", true),
+        ("1.5", false),
+        ("4294967296.0", false),
+        ("-1.0", false),
+    ] {
+        let message = request(
+            "invoke_command",
+            json!({"command": "calls_list", "args": {
+                "filter": {}, "sort": "newest", "page": {"limit": "WIRE_NUMBER"}
+            }}),
+        )
+        .to_string()
+        .replace("\"WIRE_NUMBER\"", number);
+        socket
+            .write_all(format!("{message}\n").as_bytes())
+            .await
+            .unwrap();
+        socket.flush().await.unwrap();
+        let mut frame = String::new();
+        tokio::time::timeout(Duration::from_secs(3), socket.read_line(&mut frame))
+            .await
+            .unwrap()
+            .unwrap();
+        let reply: Value = serde_json::from_str(&frame).unwrap();
+        if accepted {
+            assert!(
+                reply["result"]["result"]["rows"].is_array(),
+                "{number}: {reply}"
+            );
+        } else {
+            assert_eq!(
+                reply["result"]["error"]["code"], "invalid_input",
+                "{number}: {reply}"
+            );
+            assert_eq!(reply["result"]["error"]["detail"]["field"], "page.limit");
+        }
+    }
+}
+
+#[tokio::test]
+async fn external_positional_structs_use_the_same_gate_as_named_structs() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    transcript_fixture(&core);
+    let grant = create(&core, ExternalGrantLevel::Read).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &grant.token).await;
+    for (command, object, positional, sensitive) in [
+        (
+            "calls_list",
+            json!({"filter": {}, "sort": "newest", "page": {"limit": 1}}),
+            json!({"filter": [], "sort": "newest", "page": [null, 1]}),
+            false,
+        ),
+        (
+            "transcript_span",
+            json!({"span": {"call_id": "call_visible", "t0_ms": 1, "t1_ms": 1000}}),
+            json!({"span": ["call_visible", null, 1, 1000]}),
+            false,
+        ),
+        (
+            "transcript_span",
+            json!({"span": {"call_id": "call_private", "t0_ms": 1, "t1_ms": 1000}}),
+            json!({"span": ["call_private", null, 1, 1000]}),
+            true,
+        ),
+    ] {
+        if sensitive {
+            core.capture_set_sensitive(
+                &window(WindowLabel::Main),
+                SensitiveArgs {
+                    call_id: CallId::new("call_private"),
+                    sensitive: true,
+                },
+            )
+            .await
+            .unwrap();
+        }
+        let mut expected = invoke(&mut socket, command, object).await;
+        let mut actual = invoke(&mut socket, command, positional).await;
+        if sensitive {
+            assert_eq!(expected["result"]["error"]["code"], "permission_denied");
+        } else {
+            assert!(
+                expected["result"]["result"].is_object(),
+                "{command}: {expected}"
+            );
+        }
+        for reply in [&mut expected, &mut actual] {
+            if let Some(segments) = reply["result"]["result"]["segments"].as_array_mut() {
+                for segment in segments {
+                    assert!(segment["release_token"].is_string());
+                    segment["release_token"] = Value::Null;
+                }
+            }
+        }
+        assert_eq!(actual, expected, "{command}");
+    }
+}
+
+#[tokio::test]
+async fn external_decode_error_is_compatible_with_the_2_50_typed_client() {
+    #[derive(Debug, PartialEq, serde::Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum LegacyValidationRule {
+        Required,
+        TooLong,
+        TooShort,
+        Duplicate,
+        InvalidFormat,
+        OutOfRange,
+        NoModifier,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(tag = "type", rename_all = "snake_case")]
+    enum LegacyDetail {
+        Validation {
+            field: String,
+            rule: LegacyValidationRule,
+        },
+    }
+
+    #[derive(serde::Deserialize)]
+    struct LegacyError {
+        code: ErrorCode,
+        detail: Option<LegacyDetail>,
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    let grant = create(&core, ExternalGrantLevel::Read).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &grant.token).await;
+    let reply = invoke(
+        &mut socket,
+        "item_get",
+        json!({"item_id": ["private text"]}),
+    )
+    .await;
+    let decoded: LegacyError = serde_json::from_value(reply["result"]["error"].clone()).unwrap();
+    assert_eq!(decoded.code, ErrorCode::InvalidInput);
+    let Some(LegacyDetail::Validation { field, rule }) = decoded.detail else {
+        panic!("missing validation detail");
+    };
+    assert_eq!(field, "item_id");
+    assert_eq!(rule, LegacyValidationRule::InvalidFormat);
+}
+
+#[tokio::test]
+async fn external_decode_error_identifies_fields_inside_tagged_variants() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    let grant = create(&core, ExternalGrantLevel::Edit).await;
+    let mut socket = connect(&core).await;
+    auth(&mut socket, &grant.token).await;
+    for (command, args, field) in [
+        (
+            "transcript_rename_speaker",
+            json!({"call_id": "call_x", "speaker_id": "spk_x", "scope": {"type": "whole_call"},
+                "person": {"type": "new", "display_name": ["private text"]}}),
+            "person.display_name",
+        ),
+        (
+            "transcript_name_speakers",
+            json!({"call_id": "call_x", "assignments": [{"speaker_id": "spk_x", "person":
+                {"type": "existing", "person_id": ["private text"]}}]}),
+            "assignments[0].person.person_id",
+        ),
+        (
+            "transcript_rename_speaker",
+            json!({"call_id": "call_x", "speaker_id": "spk_x", "scope": {"type": "private text"},
+                "person": {"type": "existing", "person_id": "per_x"}}),
+            "scope.type",
+        ),
+    ] {
+        let reply = invoke(&mut socket, command, args).await;
+        assert_eq!(reply["result"]["error"]["code"], "invalid_input");
+        assert_eq!(
+            reply["result"]["error"]["detail"]["field"], field,
+            "{reply}"
+        );
+        assert!(!reply.to_string().contains("private text"));
+    }
+}
+
+#[tokio::test]
 async fn external_invocation_checks_exact_names_and_current_grant_before_dispatch() {
     let dir = tempfile::tempdir().unwrap();
     let core = open(dir.path());
