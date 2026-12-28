@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.34.1](https://github.com/getahead/noter/compare/v0.34.0...v0.34.1) (2026-12-13)
+
+
+### Bug fixes
+
+* **db:** stamp change rows with the core clock, not the wall clock ([#1663](https://github.com/getahead/noter/issues/1663)) ([2264232](https://github.com/getahead/noter/commit/226423294b6fd7d7b9abb9356bbb1f27067b9433))
+* **settings:** refresh external grants after an in-flight read ([#1681](https://github.com/getahead/noter/issues/1681)) ([2d2d91b](https://github.com/getahead/noter/commit/2d2d91b2b9219fb11b69adf344ab1d00788c4725))
+* undoing Always for This Term takes the rule back and the proposal waits again ([#1658](https://github.com/getahead/noter/issues/1658)) ([40281f6](https://github.com/getahead/noter/commit/40281f6b67b4e4cfea8fecfa499a9cdfb877465c))
+
 ## [0.34.0](https://github.com/getahead/noter/compare/v0.33.0...v0.34.0) (2026-12-12)
 
 
